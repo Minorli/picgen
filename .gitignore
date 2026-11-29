@@ -1,15 +1,27 @@
 __pycache__/
+*.py[cod]
 .DS_Store
 .env
+.env.*
+!.env.example
 .idea/
+.vscode/
 .codex
+.agents/
+.claude/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 .playwright-mcp/
-*.pyc
-picgen-*.png
-reference-agent6.png
+.tmp*
+*.bak
+*.bak-*
+TASK-*.md
+scratch/
+acceptance-shots/
 data/auth.sqlite3*
 data/outputs/
-# Root-level dev/test artifacts (already-tracked images like demo1.png stay tracked)
+# Root-level dev/test image artifacts (tracked demo1.png stays tracked)
 /*.png
 /*.jpg
 /*.jpeg

@@ -6,9 +6,7 @@ Phase 0 source snapshot:
 - `arco-design/color` commit `d882db3e3e2574e7c8bc62146aedea21e96c78ec`, package `@arco-design/color` `0.4.0`.
 - Both repositories are MIT licensed. The icon sprite retains ByteDance's copyright and MIT text in `static/icons.svg`.
 - Values below were read from the official repositories, chiefly `components/style/theme`, each component's `style/token.less` and `style/*.less`, and `icon/_svgs`. The official web spec was also requested, but its response could not be decoded in this environment; no secondary source or remembered value was substituted.
-- Phase 0 visual proof: `acceptance-shots/arco-style-tile.png` (1440px review surface, 30 visible icons, no horizontal overflow).
-
-The `--ux-*` variables at the top of `static/styles.css` are the normative implementation. Values labeled “PicGen mapping” are deliberate adaptations required by `TASK-UX-IMPLEMENT.md`; all other measurements are direct Arco values.
+The `--ux-*` variables at the top of `static/styles.css` are the normative implementation. Values labeled “PicGen mapping” are deliberate PicGen adaptations; all other measurements are direct Arco values.
 
 ## 1. Color System
 
