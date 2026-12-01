@@ -543,3 +543,9 @@
 - **根因定位**：专业模式下 `.app-topbar` 启用了 `backdrop-filter: blur(18px)` 但未声明 `position` 与 `z-index`，浏览器为其创建了 `z-index: auto` 的局部层叠上下文，导致内部 `.account-dropdown-menu`（`z-index: 45`）被困在顶栏上下文中，在 DOM 顺序上被后续 `<main class="app-grid">` 中的 `#resultPanel` / `.mode-tabs` 遮挡；此前浏览器走查仅在简洁模式（`backdrop-filter: none`）下打开了账号菜单，遗漏了专业模式下的真实像素命中校验。
 - **修复方案**：为 `.app-topbar` 显式设置 `position: relative; z-index: 40`（高于主工作区全部卡片与粘性标签栏 `z-index <= 8`，低于全屏模态框 `z-index: 50–62` 及全局 Toast `z-index: 80`）；同时为 `#accountDropdownMenu` 增加窄屏/移动端折行时的视口左右边界自适应对齐（`syncAccountDropdownAlignment` + `.align-left`）。
 - **回归加固**：`tests/test_audit_fixes.py` 新增顶栏层叠上下文契约断言；Playwright 真实 Chrome 走查新增 `document.elementFromPoint` 逐菜单项像素级无遮挡命中断言，同时覆盖专业模式与简洁模式下的 `1440x900`、`1120x800`、`375x812` 全视口。
+
+## 0.1.79 全面落地 6人游海报设计规范 v1.9.2 与 OpenAI 原生图形通道（2026-12-01）
+
+- **品牌规范深度内化**：新增 `src/picgen/brand_rules.py`、`static/brand-designer.mjs` 并重构 `src/picgen/recipes.py`，落地产品营销海报、行程概览图（带地图概览/纯概览/独立路线图）、用车车型介绍图、产品对比海报（A1 实色双卡紧贴 + 头卡接缝固定 VS + 左右严格等数配对校验）及一键出无字底图，涵盖 14 组目的地主色、宋体主导双字体字阶、母版 `2.6%/2.4% W` 字号下限、紧凑封面自动降维、内部栏目标题省略与全幅通透不压黑红线。
+- **四变体官方 Logo 与产品编号升级**：接入 `static/logos/logo-{standard,compact}-{black,white}.{png,svg}`，按左上角真实亮度与画幅自动选用黑字或反白字（保留彩色图形）官方透明 PNG 并强制 `≥1/2 A` 安全距；右上角 `ID:xxxx` 改用 60% 不透明度常规细字重对齐 Logo 中线，并在用车介绍图中自动屏蔽。
+- **OpenAI 图形模型直连与多场景真实验收**：默认锁定 `gpt-image-2.6-sunburst` 及 `images-generate` / `images-edit` 原生通道；全量 700 项 Pytest、Ruff、Mypy、7 项 Node 语法检查、Chrome 双模式三视口像素命中走查，以及 5 组真实 OpenAI 生图/局部改图实测全部通过。

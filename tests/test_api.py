@@ -284,15 +284,50 @@ def test_recipes_endpoint_exposes_five_simple_mode_scene_cards(make_client, sett
         for recipe in scene_recipes
     ] == [
         ("竖版海报", "scene-poster.jpg", "generate"),
-        ("行程路线图", "scene-itinerary.jpg", "itinerary"),
+        ("行程概览图", "scene-itinerary.jpg", "generate"),
+        ("用车车型图", "scene-vehicle.jpg", "generate"),
+        ("产品对比图", "scene-compare.jpg", "generate"),
         ("清单/榜单", "scene-ranking.jpg", "generate"),
         ("改一张图", "scene-edit.jpg", "edit"),
         ("自由创作", "scene-free.jpg", "generate"),
     ]
 
     expected_fields = {
-        "竖版海报": {"title", "subtitle", "highlights", "price", "atmosphere", "reference_image", "size"},
-        "行程路线图": {"title", "subtitle", "itinerary"},
+        "竖版海报": {
+            "title",
+            "subtitle",
+            "english_decor",
+            "highlights",
+            "special_arrangements",
+            "group_type",
+            "departure_date",
+            "price",
+            "atmosphere",
+            "reference_image",
+            "size",
+        },
+        "行程概览图": {"variant", "title", "subtitle", "cities", "itinerary", "size"},
+        "用车车型图": {
+            "title",
+            "subtitle",
+            "badge_tag",
+            "bg_tone",
+            "tiers",
+            "disclaimer",
+            "reference_image",
+            "size",
+        },
+        "产品对比图": {
+            "title",
+            "subtitle",
+            "color_route",
+            "our_header",
+            "other_header",
+            "our_items",
+            "other_items",
+            "footer_note",
+            "size",
+        },
         "清单/榜单": {"title", "items", "style", "size"},
         "改一张图": {"image", "instruction", "quick_actions"},
         "自由创作": {"prompt", "size"},
@@ -307,9 +342,9 @@ def test_recipes_endpoint_exposes_five_simple_mode_scene_cards(make_client, sett
         assert {"name", "label", "kind", "required"} <= set(card["fields"][0])
         assert {field["name"] for field in card["fields"]} == expected_fields[card["title"]]
 
-    itinerary = next(recipe for recipe in scene_recipes if recipe["scene_card"]["title"] == "行程路线图")
-    itinerary_fields = {field["name"]: field for field in itinerary["scene_card"]["fields"]}
-    assert itinerary_fields["subtitle"]["required"] is True
+    overview = next(recipe for recipe in scene_recipes if recipe["scene_card"]["title"] == "行程概览图")
+    overview_fields = {field["name"]: field for field in overview["scene_card"]["fields"]}
+    assert overview_fields["subtitle"]["required"] is True
 
 
 def test_removed_prompt_detour_endpoints_are_not_exposed(make_client, settings_factory):

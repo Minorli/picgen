@@ -13,7 +13,7 @@ def test_legacy_responses_model_storage_is_migrated_once() -> None:
     settings_js = (ROOT_DIR / "static" / "responses-settings.mjs").read_text(encoding="utf-8")
 
     assert 'const DEPRECATED_RESPONSES_MODELS = new Set(["gpt-5.4"])' in app_js
-    assert 'from "./responses-settings.mjs?v=0.1.78"' in app_js
+    assert 'from "./responses-settings.mjs?v=0.1.79"' in app_js
     assert 'const LEGACY_DEFAULT_RESPONSES_MODEL = "gpt-5.5"' in settings_js
     assert "const RESPONSES_MODEL_STORAGE_VERSION = 5" in settings_js
     assert "function migrateStoredResponsesSettings" in settings_js
@@ -38,7 +38,7 @@ def test_logo_overlay_uses_uploaded_asset_without_ai_guidance() -> None:
     assert 'const COMPANY_LOGO_URL = "6renyou.png"' in app_js
     assert "composeLogoOverlayForCandidates" in app_js
     assert "createOfficialLogoCanvas" in app_js
-    assert 'from "./logo-placement.mjs?v=0.1.78"' in app_js
+    assert 'from "./logo-placement.mjs?v=0.1.79"' in app_js
     assert "chooseLogoPlacement" in app_js
     assert "calculateLogoPlacementScore" in app_js
     assert "calculateOfficialLogoPixelMatch" in app_js
@@ -920,10 +920,9 @@ def test_image_prompts_require_exact_user_text_rendering() -> None:
     assert "必须逐字使用用户提供的文字" in app_js
     assert "不得改写、翻译、替换、增删或自行纠错" in app_js
     assert "主标题/核心标题" in app_js
-    assert "高识别度商业美术字" in app_js
-    assert "手写标题" in app_js
-    assert "立体描边" in app_js
-    assert "金属或笔刷字效" in app_js
+    assert "6人游双字体规范" in app_js
+    assert "衬线宋体为主导" in app_js
+    assert "严禁使用粗黑无衬线体大标题" in app_js
     assert "不能被压成普通正文印刷字" in app_js
     assert "正文/地名/日期/序号/说明/贴士" in app_js
     assert "继续严格清晰逐字" in app_js
@@ -2360,6 +2359,8 @@ def test_simple_mode_scene_covers_and_official_icon_sprite_are_real_assets() -> 
     for filename in (
         "scene-poster.jpg",
         "scene-itinerary.jpg",
+        "scene-vehicle.jpg",
+        "scene-compare.jpg",
         "scene-ranking.jpg",
         "scene-edit.jpg",
         "scene-free.jpg",

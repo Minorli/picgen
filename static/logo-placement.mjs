@@ -12,6 +12,36 @@ const SAFETY_PADDING = Object.freeze({
   bottom: 1,
 })
 
+export const OFFICIAL_LOGO_DARK_LUMINANCE_CUTOFF = 136
+export const OFFICIAL_LOGO_COMPACT_SIDE_CUTOFF = 780
+
+export const OFFICIAL_LOGO_VARIANTS = Object.freeze({
+  "standard-black": Object.freeze({
+    key: "standard-black",
+    url: "logos/logo-standard-black.png",
+    tone: "black",
+    density: "standard",
+  }),
+  "standard-white": Object.freeze({
+    key: "standard-white",
+    url: "logos/logo-standard-white.png",
+    tone: "white",
+    density: "standard",
+  }),
+  "compact-black": Object.freeze({
+    key: "compact-black",
+    url: "logos/logo-compact-black.png",
+    tone: "black",
+    density: "compact",
+  }),
+  "compact-white": Object.freeze({
+    key: "compact-white",
+    url: "logos/logo-compact-white.png",
+    tone: "white",
+    density: "compact",
+  }),
+})
+
 function toPositiveInteger(value) {
   return Math.max(1, Math.floor(Number(value) || 0))
 }
@@ -236,14 +266,101 @@ export function calculateRegionTextEdgePenalty(ctx, region) {
   return analyzeRegion(ctx, region).penalty
 }
 
-export function calculateLogoPlacementScore(ctx, canvas, placement) {
+export function analyzePlacementLuminance(ctx, region) {
+  return analyzeRegion(ctx, region).averageLuminance
+}
+
+export function validateLogoHalfHeightClearance(canvasWidth, canvasHeight, placement) {
+  const safeCanvasWidth = toPositiveInteger(canvasWidth)
+  const safeCanvasHeight = toPositiveInteger(canvasHeight)
+  const width = toPositiveInteger(placement?.width)
+  const height = toPositiveInteger(placement?.height)
+  const x = Math.max(0, Math.floor(Number(placement?.x) || 0))
+  const y = Math.max(0, Math.floor(Number(placement?.y) || 0))
+  const minClearance = Math.ceil(height * 0.5)
+  const rightClearance = safeCanvasWidth - (x + width)
+  const bottomClearance = safeCanvasHeight - (y + height)
+  return {
+    minClearance,
+    leftClearance: x,
+    topClearance: y,
+    rightClearance,
+    bottomClearance,
+    compliant: (
+      x >= minClearance
+      && y >= minClearance
+      && rightClearance >= minClearance
+      && bottomClearance >= minClearance
+    ),
+  }
+}
+
+export function selectOfficialLogoVariant({
+  averageLuminance = 220,
+  canvasWidth = 1088,
+  canvasHeight = 2240,
+  compactPreferred = false,
+} = {}) {
+  const minSide = Math.min(toPositiveInteger(canvasWidth), toPositiveInteger(canvasHeight))
+  const density = compactPreferred || minSide < OFFICIAL_LOGO_COMPACT_SIDE_CUTOFF
+    ? "compact"
+    : "standard"
+  const tone = Number(averageLuminance) < OFFICIAL_LOGO_DARK_LUMINANCE_CUTOFF ? "white" : "black"
+  const key = `${density}-${tone}`
+  return OFFICIAL_LOGO_VARIANTS[key] || OFFICIAL_LOGO_VARIANTS["standard-black"]
+}
+
+export function resolveProductIdOverlaySpec(
+  ctx,
+  canvasWidth,
+  canvasHeight,
+  logoPlacement,
+  productId,
+) {
+  const cleanId = String(productId || "").trim().replace(/^ID\s*[:：]\s*/i, "").replace(/\s+/g, "")
+  if (!cleanId) {
+    return null
+  }
+  const safeCanvasWidth = toPositiveInteger(canvasWidth)
+  const safeCanvasHeight = toPositiveInteger(canvasHeight)
+  const logoX = Math.max(16, Math.floor(Number(logoPlacement?.x) || 42))
+  const logoY = Math.max(16, Math.floor(Number(logoPlacement?.y) || 42))
+  const logoHeight = Math.max(24, Math.floor(Number(logoPlacement?.height) || 54))
+  const fontSize = Math.max(15, Math.min(26, Math.round(safeCanvasWidth * 0.02)))
+  const text = `ID:${cleanId}`
+  const estimatedWidth = Math.max(fontSize * 3, Math.round(text.length * fontSize * 0.62))
+  const rightX = Math.max(estimatedWidth + 8, safeCanvasWidth - logoX)
+  const centerY = Math.min(safeCanvasHeight - fontSize, Math.round(logoY + logoHeight / 2))
+  const sampleRegion = {
+    x: Math.max(0, rightX - estimatedWidth),
+    y: Math.max(0, Math.round(centerY - fontSize * 0.75)),
+    width: estimatedWidth,
+    height: Math.max(12, Math.round(fontSize * 1.5)),
+  }
+  const averageLuminance = ctx ? analyzeRegion(ctx, sampleRegion).averageLuminance : 220
+  const tone = averageLuminance < OFFICIAL_LOGO_DARK_LUMINANCE_CUTOFF ? "white" : "black"
+  return {
+    text,
+    x: rightX,
+    y: centerY,
+    fontSize,
+    fontWeight: 400,
+    fontFamily: '"PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif',
+    tone,
+    fillStyle: tone === "white" ? "rgba(255, 255, 255, 0.6)" : "rgba(0, 0, 0, 0.6)",
+    sampleRegion,
+  }
+}
+
+export function calculateLogoPlacementScore(ctx, canvas, placement, options = {}) {
   const safetyRegion = expandLogoSafetyRegion(canvas.width, canvas.height, placement)
   const coreAnalysis = analyzeRegion(ctx, placement)
   const safetyAnalysis = analyzeRegion(ctx, safetyRegion)
-  // 官方 LOGO 文字为深色（黑色字标），极暗背景（亮度 < 48）会导致字标不可见。
-  const darkBackgroundPenalty = coreAnalysis.averageLuminance < 48
-    ? ((48 - coreAnalysis.averageLuminance) / 48) * 6
-    : 0
+  const allowDarkVariant = Boolean(options?.allowDarkVariant)
+  // 未启用反白版时，深色字标在极暗背景（亮度 < 48）不可见；启用四变体官方 LOGO 后深底自动切反白版，仅对临界灰底做轻微惩罚。
+  const darkBackgroundPenalty = allowDarkVariant
+    ? (Math.abs(coreAnalysis.averageLuminance - OFFICIAL_LOGO_DARK_LUMINANCE_CUTOFF) < 16 ? 1.2 : 0)
+    : (coreAnalysis.averageLuminance < 48 ? ((48 - coreAnalysis.averageLuminance) / 48) * 6 : 0)
   return coreAnalysis.penalty * 0.55
     + safetyAnalysis.penalty * 0.35
     + safetyAnalysis.complexity * 0.10

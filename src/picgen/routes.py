@@ -37,6 +37,7 @@ from .auth import (
     UserExistsError,
     normalize_username,
 )
+from .brand_rules import BRAND_SPEC_VERSION, build_upstream_brand_guard
 from .config import (
     DEFAULT_RESPONSES_MODEL,
     LEGACY_DEFAULT_RESPONSES_MODEL,
@@ -1970,6 +1971,9 @@ def create_router() -> APIRouter:
             default_responses_model=settings.default_responses_model,
             default_responses_reasoning_effort=settings.default_responses_reasoning_effort,
             default_size=settings.default_size,
+            prefer_images_for_generation=settings.prefer_images_for_generation,
+            prefer_images_for_editing=settings.prefer_images_for_editing,
+            brand_spec_version=BRAND_SPEC_VERSION,
             has_default_api_key=bool(settings.default_api_key),
             storage_dir=str(settings.outputs_dir),
             max_image_bytes=settings.max_image_bytes,
@@ -3493,7 +3497,10 @@ def _text_fidelity_prompt(parsed: TextFidelityRequest) -> str:
             "1) 图中来自原文的每个短语必须逐字一致；"
             "换字、漏字、同音替换、繁简误换、数字或符号错误都算不通过（标题允许美术字造型但不允许改字）。\n"
             "2) 原文中明显要求出现的标题、列表项、名称、价格和日期是否都出现在图中。\n"
-            "3) 左上角“6人游定制旅行 / Friends & Family”是官方 LOGO，属于正常品牌元素，不要当作问题；"
+            "3) 左上角“6人游定制旅行 / Friends & Family / 6人游定制旅行®”是官方 LOGO、"
+            "右上角“ID:xxxx”为内部产品编号，均属于正常品牌元素，不要当作问题；"
+            "同时按 6人游规范，「行程亮点 / 体验活动 / 每日行程概览」等内部栏目标题默认省略不印出，"
+            "不要把省略内部栏目标题判为漏字；"
             "图中如出现原文没有的装饰性短语，只在“说明”里提一句，不要因此判不通过，除非它与原文内容矛盾或包含错字。\n"
             f"{_TEXT_FIDELITY_OUTPUT_FORMAT}\n"
             f"用户提示词原文：\n{parsed.prompt.strip()}\n\n"
@@ -4134,16 +4141,23 @@ def _resolve_itinerary_id(*, explicit_id: str | None, prompt: str) -> str:
     return _clean_itinerary_id(explicit_id or "") or _extract_itinerary_id_from_prompt(prompt)
 
 
-def _append_itinerary_id_badge_prompt(prompt: str, itinerary_id: str) -> str:
+def _append_itinerary_id_badge_prompt(
+    prompt: str,
+    itinerary_id: str,
+    *,
+    recipe_id: str = "",
+) -> str:
     clean_id = _clean_itinerary_id(itinerary_id)
-    if not clean_id:
+    if not clean_id or recipe_id == "vehicle-guide-poster":
         return prompt
     return (
         f"{prompt.rstrip()}\n\n"
-        "行程 ID 角标要求：\n"
-        f"- 请把“行程 ID：{clean_id}”作为克制的品牌信息角标放在画面右上角。\n"
-        "- 右上角行程 ID 要和左上角 LOGO 安全区形成对称关系，字号、基线、留白和视觉重量保持协调。\n"
-        "- 角标应融入整体海报风格，可使用半透明底、细线、轻微阴影或同色系文字；不要做成突兀红字、硬贴纸或大标题。\n"
+        "产品编号（行程 ID）规范要求：\n"
+        f"- 请把“行程 ID：{clean_id}”（画面建议极简呈现为“ID:{clean_id}”）作为内部定位编号放在画面右上角。\n"
+        "- 右上角行程 ID 要和左上角 LOGO 保持同一水平高度对齐，字号、基线、留白和视觉重量保持协调。\n"
+        "- 仅用于旅行顾问内部快速定位，非营销卖点：必须使用常规细黑体（Regular）、辅助小字号；"
+        "浅色背景用 60% 不透明度纯黑，深色背景用 60% 不透明度纯白；"
+        "严禁添加底板色块、圆角胶囊、边框、阴影或亮色强调。\n"
         "- 不要在其它位置重复出现行程 ID。"
     )
 
@@ -4854,9 +4868,6 @@ async def handle_generate(
     recipe_id = parsed.recipe_id or ""
     recipe_version = parsed.recipe_version or ""
     recipe = recipe_public_dict(recipe_id) if recipe_id else None
-    itinerary_id = _resolve_itinerary_id(explicit_id=parsed.itinerary_id, prompt=original_prompt)
-    effective_prompt = _append_itinerary_id_badge_prompt(parsed.prompt, itinerary_id)
-
     _ensure_no_restricted_destination_text(parsed.prompt, original_prompt)
     _ensure_not_legacy_program_layout_background_prompt(parsed.prompt, original_prompt)
     if not api_key:
@@ -4866,8 +4877,26 @@ async def handle_generate(
     if prompt_mode != "recipe":
         recipe_id = ""
         recipe_version = ""
+    itinerary_id = "" if recipe_id == "vehicle-guide-poster" else _resolve_itinerary_id(
+        explicit_id=parsed.itinerary_id,
+        prompt=original_prompt,
+    )
+    effective_prompt = _append_itinerary_id_badge_prompt(
+        parsed.prompt,
+        itinerary_id,
+        recipe_id=recipe_id,
+    )
 
     upstream_prompt = append_restricted_destination_guard(effective_prompt)
+    if mode != "itinerary":
+        upstream_prompt = build_upstream_brand_guard(
+            upstream_prompt,
+            mode=mode,
+            size=size,
+            recipe_id=recipe_id,
+            has_reference_image=False,
+            logo_requested=parsed.logo_requested,
+        )
     if strict_size:
         upstream_prompt = _append_generation_canvas_prompt(upstream_prompt, size)
     upstream_payload: dict[str, Any] = {
@@ -4981,6 +5010,14 @@ async def handle_edit(
     strict_size = _strict_requested_size(size)
     image_options = _highest_quality_image_options(openai_image_options(payload))
     upstream_prompt = append_restricted_destination_guard(effective_prompt)
+    upstream_prompt = build_upstream_brand_guard(
+        upstream_prompt,
+        mode=parsed.mode or "edit",
+        size=size,
+        recipe_id="",
+        has_reference_image=True,
+        logo_requested=parsed.logo_requested,
+    )
     if strict_size:
         upstream_prompt = _append_generation_canvas_prompt(upstream_prompt, size)
     fields: dict[str, Any] = {
@@ -5115,7 +5152,13 @@ async def handle_responses_image(
         recipe_id = ""
         recipe_version = ""
     itinerary_id = _resolve_itinerary_id(explicit_id=parsed.itinerary_id, prompt=original_prompt)
-    effective_prompt = _append_itinerary_id_badge_prompt(parsed.prompt, itinerary_id)
+    if recipe_id == "vehicle-guide-poster":
+        itinerary_id = ""
+    effective_prompt = _append_itinerary_id_badge_prompt(
+        parsed.prompt,
+        itinerary_id,
+        recipe_id=recipe_id,
+    )
     if not api_key:
         raise APIError(HTTPStatus.BAD_REQUEST, "缺少 API Key", code="bad_request")
 
@@ -5173,6 +5216,14 @@ async def handle_responses_image(
         tool["input_image_mask"] = {"image_url": f"data:{mask_mime};base64,{mask_b64}"}
 
     guarded_prompt = append_restricted_destination_guard(effective_prompt)
+    guarded_prompt = build_upstream_brand_guard(
+        guarded_prompt,
+        mode=parsed.mode or ("reference" if image_parts else "generate"),
+        size=size,
+        recipe_id=recipe_id,
+        has_reference_image=bool(image_parts),
+        logo_requested=parsed.logo_requested,
+    )
     guarded_prompt = (
         f"{guarded_prompt.rstrip()}\n\n"
         f"图像数量要求：只调用 image_generation 工具 {parsed.sample_count} 次，"

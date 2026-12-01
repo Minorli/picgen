@@ -25,8 +25,11 @@ __pycache__
 /*.jpg
 /*.jpeg
 /*.webp
+/*.zip
 !static/*.png
 !static/*.jpg
+!static/logos/*.png
+!static/logos/*.svg
 
 data/
 *.sqlite3

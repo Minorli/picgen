@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.78">
+    <link rel="stylesheet" href="styles.css?v=0.1.79">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -456,11 +456,13 @@
                 <h2 class="compact-title">图像尺寸</h2>
                 <div class="size-picker">
                   <label><input type="radio" name="visualSize" value="1088x2240"><span>6人游<small>1088x2240</small></span></label>
+                  <label><input type="radio" name="visualSize" value="1152x1536"><span>3:4 封面<small>1152x1536</small></span></label>
                   <label><input type="radio" name="visualSize" value="1024x1536"><span>2:3<small>1024x1536</small></span></label>
                   <label><input type="radio" name="visualSize" value="1536x1024"><span>3:2<small>1536x1024</small></span></label>
+                  <label><input type="radio" name="visualSize" value="1536x864"><span>16:9 横幅<small>1536x864</small></span></label>
                   <label><input type="radio" name="visualSize" value="1024x1024"><span>1:1<small>1024x1024</small></span></label>
                   <label><input type="radio" name="visualSize" value="2048x2048"><span>2K 方图<small>2048x2048</small></span></label>
-                  <label><input type="radio" name="visualSize" value="3840x2160"><span>16:9<small>3840x2160</small></span></label>
+                  <label><input type="radio" name="visualSize" value="3840x2160"><span>4K 横版<small>3840x2160</small></span></label>
                   <label><input type="radio" name="visualSize" value="2160x3840"><span>4K 竖版<small>2160x3840</small></span></label>
                   <label><input type="radio" name="visualSize" value="auto"><span>智能比例<small>Auto</small></span></label>
                   <label><input type="radio" name="visualSize" value="custom"><span>自定义<small>W × H</small></span></label>
@@ -476,8 +478,10 @@
                       <option value="512x512">512 x 512</option>
                       <option value="768x768">768 x 768</option>
                       <option value="1024x1024">1024 x 1024</option>
+                      <option value="1536x864">16:9 横版 1536 x 864</option>
                       <option value="1536x1024">横版 1536 x 1024</option>
                       <option value="1024x1536">竖版 1024 x 1536</option>
+                      <option value="1152x1536">3:4 封面 1152 x 1536</option>
                       <option value="1088x2240">6人游 1088 x 2240</option>
                       <option value="2048x2048">2K 2048 x 2048</option>
                       <option value="3840x2160">4K 横版 3840 x 2160</option>
@@ -1019,6 +1023,8 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
                 </label>
               </div>
               <datalist id="openaiImagesModels">
+                <option value="gpt-image-2.6-sunburst"></option>
+                <option value="gpt-image-2.6-flare"></option>
                 <option value="gpt-image-2.5-sunburst"></option>
                 <option value="gpt-image-2.5-flare"></option>
                 <option value="gpt-image-2"></option>
@@ -1057,7 +1063,7 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
       </div>
 
       <footer class="system-footer">
-        <span>PicGen Console　v0.1.78</span>
+        <span>PicGen Console　v0.1.79</span>
         <span>本地代理保存结果到 <strong>data/outputs</strong></span>
       </footer>
     </div>
@@ -1520,6 +1526,6 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.78" type="module"></script>
+    <script src="app.js?v=0.1.79" type="module"></script>
   </body>
 </html>

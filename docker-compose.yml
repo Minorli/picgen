@@ -1,6 +1,6 @@
 services:
   picgen:
-    image: minorli/picgen:0.1.78
+    image: minorli/picgen:0.1.79
     build:
       context: .
     ports:
@@ -20,6 +20,9 @@ services:
       PICGEN_DEFAULT_GENERATE_URL: "https://sub.tidba.com/v1/images/generations"
       PICGEN_DEFAULT_EDIT_URL: "https://sub.tidba.com/v1/images/edits"
       PICGEN_DEFAULT_RESPONSES_URL: "https://sub.tidba.com/v1/responses"
+      PICGEN_DEFAULT_MODEL: "${PICGEN_DEFAULT_MODEL:-gpt-image-2.6-sunburst}"
+      PICGEN_PREFER_IMAGES_FOR_GENERATION: "${PICGEN_PREFER_IMAGES_FOR_GENERATION:-true}"
+      PICGEN_PREFER_IMAGES_FOR_EDITING: "${PICGEN_PREFER_IMAGES_FOR_EDITING:-true}"
       PICGEN_DEFAULT_RESPONSES_REASONING_EFFORT: "${PICGEN_DEFAULT_RESPONSES_REASONING_EFFORT:-xhigh}"
     volumes:
       - picgen-data:/app/data

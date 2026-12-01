@@ -1,10 +1,19 @@
 import {
+  OFFICIAL_LOGO_VARIANTS,
+  analyzePlacementLuminance,
   calculateLogoPlacementScore,
   calculateOfficialLogoPixelMatch,
   chooseLogoPlacement,
   createLogoPreservationDiagnostic,
+  resolveProductIdOverlaySpec,
   scaleLogoDetectionPlacements,
-} from "./logo-placement.mjs?v=0.1.78"
+  selectOfficialLogoVariant,
+  validateLogoHalfHeightClearance,
+} from "./logo-placement.mjs?v=0.1.79"
+import {
+  compileBrandScenarioPrompt,
+  validateBrandScenarioValues,
+} from "./brand-designer.mjs?v=0.1.79"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -12,21 +21,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.78"
+} from "./responses-settings.mjs?v=0.1.79"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.78"
+} from "./url-safety.mjs?v=0.1.79"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.78"
+} from "./simple-preview.mjs?v=0.1.79"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.78"
+} from "./admin-console.mjs?v=0.1.79"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -39,6 +48,9 @@ const SIMPLE_CHECKLIST_KEY = "picgen-simple-checklist-v1"
 const UI_MODES = new Set(["simple", "professional"])
 const SIMPLE_SCENE_ICONS = Object.freeze({
   "travel-poster-premium": "image",
+  "itinerary-overview-poster": "location",
+  "vehicle-guide-poster": "file-image",
+  "product-compare-poster": "check",
   "route-map-comic": "location",
   "list-ranking": "list",
   "image-edit": "edit",
@@ -46,6 +58,10 @@ const SIMPLE_SCENE_ICONS = Object.freeze({
 })
 const PROFESSIONAL_PROMPT_RECIPE_IDS = new Set([
   "travel-poster-premium",
+  "itinerary-overview-poster",
+  "vehicle-guide-poster",
+  "product-compare-poster",
+  "list-ranking",
   "hotel-texture",
   "wild-retreat",
 ])
@@ -61,8 +77,8 @@ const COMPANY_LOGO_MAX_MARGIN = 42
 const COMPANY_LOGO_EXISTING_MATCH_THRESHOLD = 0.9
 const COMPANY_LOGO_EXISTING_MATCH_MIN_PIXELS = 128
 const COMPANY_LOGO_LAYOUT_PROMPT = [
-  "LOGO 布局要求：请在画面左上角为 6 人游 LOGO 预留自然干净的留白，避免人物、文字、建筑边缘、产品主体或高对比元素与 LOGO 位置发生重合。",
-  "最终 LOGO 将使用官方透明 PNG 原样贴入，图标、字体、颜色和比例均不得改动。",
+  "LOGO 与品牌留白要求：必须在画面顶部左上角与画面底部同时预留充足、自然干净的品牌留白区域（Logo 四周安全距离不少于 1/2 个 Logo 高度），避免人物头部、主标题、建筑尖顶、产品主体或高对比边缘与 LOGO 位置发生重合。",
+  "最终 LOGO 将根据深浅底色与画幅空间自动选用官方透明 PNG 原样贴入（深底反白字版保留彩色图形），图标、字体、颜色和比例均不得改动；严禁 AI 自行绘制 Logo 或书写“6人游”占位文字。",
   "LOGO 位置附近保留自然干净背景，背景尽量简单；不要绘制 LOGO 占位框、边框、描边、白色底板、贴纸底座或任何临时标识。",
 ].join("\n")
 const EDIT_PRESERVE_PROMPT = [
@@ -73,8 +89,8 @@ const EDIT_PRESERVE_PROMPT = [
 const TEXT_RENDERING_FIDELITY_PROMPT = [
   "文字渲染分层要求：画面中出现的标题、地名、日期、序号、说明正文、贴士和所有可读文字，必须逐字使用用户提供的文字。",
   "不得改写、翻译、替换、增删或自行纠错用户文字；不得把相近字、同音字、繁简字、英文或拼音替换进画面。",
-  "主标题/核心标题：在逐字准确和高识别度前提下，允许使用高识别度商业美术字、手写标题、立体描边、金属或笔刷字效、适度阴影和版式装饰；标题要有视觉记忆点，不能被压成普通正文印刷字。",
-  "正文/地名/日期/序号/说明/贴士：继续严格清晰逐字，优先保证可读性、层级和排版秩序；不要为了装饰牺牲正文准确性。",
+  "主标题/核心标题：严格遵循 6人游双字体规范，全图以高级衬线宋体为主导（主标题粗宋体，副标题/宣传语细一级宋体，条目小标题与价格数字用粗宋体且价格字号不超过主标题的 0.68 倍），要有典雅杂志视觉记忆点，不能被压成普通正文印刷字；严禁使用粗黑无衬线体大标题、文字描边、投影发光、金属立体字或廉价促销贴纸。",
+  "正文/地名/日期/序号/说明/贴士：统一使用细至中等字重黑体（Regular/Medium）继续严格清晰逐字，优先保证可读性、字号下限（正文不小于画布宽度的 2.6%，底部辅助信息不小于 2.4%）和排版秩序；严禁生造“行程亮点/体验活动”等内部沟通栏目标题。",
 ].join("\n")
 const VISIBLE_TEXT_CONTRACT_HEADING = "可见文字合同（必须逐字验收）："
 const TEXT_CONTRACT_MAX_ITEMS = 48
@@ -145,8 +161,10 @@ const SIZE_PRESETS = [
   "512x512",
   "768x768",
   "1024x1024",
+  "1536x864",
   "1536x1024",
   "1024x1536",
+  "1152x1536",
   "1088x2240",
   "2048x2048",
   "3840x2160",
@@ -517,6 +535,7 @@ const state = {
   persistenceReady: false,
   isBusy: false,
   companyLogoCanvas: null,
+  officialLogoCanvases: null,
   lastFeedbackPayload: null,
   lastFeedbackRating: null,
   lastRegenerationRequest: null,
@@ -2322,7 +2341,7 @@ function formatVisibleTextContractPrompt(contract) {
   }
   const lines = [
     VISIBLE_TEXT_CONTRACT_HEADING,
-    "必须出现以下文字，逐字一致；主标题/核心标题可以使用高识别度商业美术字、手写标题、立体描边、金属或笔刷字效，但不能换字、漏字、增字或改顺序；正文、地名、日期、序号、说明和贴士必须清晰可读。",
+    "必须出现以下文字，逐字一致；主标题/核心标题必须遵循 6人游衬线宋体主导双字体规范（严禁粗黑方块标题、描边、投影发光或金属立体字），不能换字、漏字、增字或改顺序；正文、地名、日期、序号、说明和贴士统一用细黑体清晰可读。",
     ...required.map((item) => `- ${item}`),
   ]
   if (forbidden.length) {
@@ -2478,10 +2497,13 @@ function initialSimpleFieldValue(field, sceneCard) {
   if (field.kind === "chips") {
     return []
   }
-  if (field.kind === "size") {
-    return field.options?.[0]?.value || sceneCard.default_size || "1024x1024"
+  if (field.kind === "select") {
+    return field.default_value || field.options?.[0]?.value || ""
   }
-  return ""
+  if (field.kind === "size") {
+    return field.default_value || field.options?.[0]?.value || sceneCard.default_size || "1024x1024"
+  }
+  return typeof field.default_value === "string" ? field.default_value : ""
 }
 
 function initialSimpleValues(recipe) {
@@ -2514,7 +2536,7 @@ function renderSimpleScenarioLoading() {
   }
   refs.simpleScenarioGrid.setAttribute("aria-busy", "true")
   refs.simpleScenarioGrid.replaceChildren()
-  for (let index = 0; index < 5; index += 1) {
+  for (let index = 0; index < 7; index += 1) {
     const skeleton = document.createElement("div")
     skeleton.className = "simple-scenario-loading"
     skeleton.setAttribute("aria-hidden", "true")
@@ -2687,7 +2709,7 @@ function openSimpleScenario(recipeId) {
 function simpleFieldLabel(field) {
   const row = document.createElement("div")
   row.className = "simple-field-label"
-  const isTextControl = !field.kind || field.kind === "text" || field.kind === "textarea"
+  const isTextControl = !field.kind || field.kind === "text" || field.kind === "textarea" || field.kind === "select"
   const label = document.createElement(isTextControl ? "label" : "span")
   if (isTextControl) {
     label.htmlFor = `simple-field-${field.name}`
@@ -2819,6 +2841,27 @@ function renderSimpleChipsField(field, value) {
     wrapper.append(chip)
   })
   return wrapper
+}
+
+function renderSimpleSelectField(field, value) {
+  const select = document.createElement("select")
+  select.className = "simple-select"
+  select.id = `simple-field-${field.name}`
+  select.dataset.simpleField = field.name
+  select.name = field.name
+  select.required = Boolean(field.required)
+  const currentValue = typeof value === "string" && value
+    ? value
+    : field.default_value || field.options?.[0]?.value || ""
+  ;(field.options || []).forEach((option) => {
+    const opt = document.createElement("option")
+    opt.value = option.value
+    opt.textContent = option.description ? `${option.label} — ${option.description}` : option.label
+    opt.selected = option.value === currentValue
+    select.append(opt)
+  })
+  select.addEventListener("change", () => updateSimpleFieldValue(field.name, select.value))
+  return select
 }
 
 function renderSimpleSizeField(field, value, recipe) {
@@ -3128,6 +3171,8 @@ function renderSimpleScenarioForm() {
       control = renderSimpleListField(field, value)
     } else if (field.kind === "chips") {
       control = renderSimpleChipsField(field, value)
+    } else if (field.kind === "select") {
+      control = renderSimpleSelectField(field, value)
     } else if (field.kind === "size") {
       control = renderSimpleSizeField(field, value, recipe)
     } else if (field.kind === "image") {
@@ -3178,6 +3223,10 @@ function assembleSimpleScenarioPrompt(recipe = simpleSceneRecipe()) {
   if (!recipe?.scene_card) {
     return ""
   }
+  const brandPrompt = compileBrandScenarioPrompt(recipe, state.simpleDraft.values)
+  if (brandPrompt) {
+    return brandPrompt
+  }
   const fields = new Map((recipe.scene_card.fields || []).map((field) => [field.name, field]))
   const renderedValues = new Map(
     [...fields].map(([fieldName, field]) => [
@@ -3217,15 +3266,26 @@ function simpleRequiredFieldMissing(field, recipe) {
 
 function validateSimpleScenario(recipe) {
   const missing = (recipe.scene_card?.fields || []).find((field) => simpleRequiredFieldMissing(field, recipe))
-  if (!missing) {
-    return true
+  if (missing) {
+    const fieldWrap = refs.simpleScenarioFields?.querySelector(`[data-simple-field-wrap="${missing.name}"]`)
+    const input = fieldWrap?.querySelector("input, textarea, select, button")
+    input?.classList.add("invalid")
+    input?.focus()
+    setSimpleFormAlert(`请填写${missing.label}。`)
+    return false
   }
-  const fieldWrap = refs.simpleScenarioFields?.querySelector(`[data-simple-field-wrap="${missing.name}"]`)
-  const input = fieldWrap?.querySelector("input, textarea, button")
-  input?.classList.add("invalid")
-  input?.focus()
-  setSimpleFormAlert(`请填写${missing.label}。`)
-  return false
+  const brandValidation = validateBrandScenarioValues(recipe, state.simpleDraft.values)
+  if (!brandValidation.ok) {
+    const fieldWrap = brandValidation.fieldName
+      ? refs.simpleScenarioFields?.querySelector(`[data-simple-field-wrap="${brandValidation.fieldName}"]`)
+      : null
+    const input = fieldWrap?.querySelector("input, textarea, select, button")
+    input?.classList.add("invalid")
+    input?.focus()
+    setSimpleFormAlert(brandValidation.message)
+    return false
+  }
+  return true
 }
 
 function simpleEditSourceSize(asset = state.editImage) {
@@ -3479,7 +3539,7 @@ function renderSimpleGenerateButton() {
 }
 
 function syncSimpleBusyControls(isBusy) {
-  const controls = refs.simpleScenarioFields?.querySelectorAll("input, textarea, button") || []
+  const controls = refs.simpleScenarioFields?.querySelectorAll("input, textarea, select, button") || []
   controls.forEach((control) => {
     if (control.matches(".simple-upload-zone, input[data-simple-image-field]")) {
       const channel = control.dataset.latestFileReadChannel || ""
@@ -10887,6 +10947,30 @@ async function loadCompanyLogoCanvas() {
   return state.companyLogoCanvas
 }
 
+async function loadOfficialLogoCanvases() {
+  if (state.officialLogoCanvases) {
+    return state.officialLogoCanvases
+  }
+  const entries = await Promise.all(
+    Object.values(OFFICIAL_LOGO_VARIANTS).map(async (variant) => {
+      try {
+        const image = await loadImageElement(variant.url, `无法读取官方 LOGO（${variant.key}）。`)
+        return [variant.key, createOfficialLogoCanvas(image)]
+      } catch (_error) {
+        return null
+      }
+    }),
+  )
+  const loaded = Object.fromEntries(entries.filter(Boolean))
+  const fallbackCanvas = await loadCompanyLogoCanvas()
+  loaded.legacy = fallbackCanvas
+  if (!loaded["standard-black"]) {
+    loaded["standard-black"] = fallbackCanvas
+  }
+  state.officialLogoCanvases = loaded
+  return loaded
+}
+
 function companyLogoCandidatePlacements(canvas, logoCanvas) {
   const targetWidth = Math.round(
     Math.min(
@@ -10895,10 +10979,14 @@ function companyLogoCandidatePlacements(canvas, logoCanvas) {
     ),
   )
   const targetHeight = Math.max(1, Math.round(targetWidth * (logoCanvas.height / logoCanvas.width)))
+  const minHalfHeightMargin = Math.ceil(targetHeight * 0.5)
   const margin = Math.round(
-    Math.min(
-      COMPANY_LOGO_MAX_MARGIN,
-      Math.max(COMPANY_LOGO_MIN_MARGIN, Math.min(canvas.width, canvas.height) * COMPANY_LOGO_MARGIN_RATIO),
+    Math.max(
+      minHalfHeightMargin,
+      Math.min(
+        COMPANY_LOGO_MAX_MARGIN,
+        Math.max(COMPANY_LOGO_MIN_MARGIN, Math.min(canvas.width, canvas.height) * COMPANY_LOGO_MARGIN_RATIO),
+      ),
     ),
   )
   const candidates = [
@@ -10917,7 +11005,7 @@ function companyLogoDetectionPlacements(canvas, logoCanvas, sourceCanvasSize = n
   return scaleLogoDetectionPlacements(sourcePlacements, sourceCanvasSize, canvas)
 }
 
-function calculateLogoPlacement(canvas, logoCanvas) {
+function calculateLogoPlacement(canvas, logoCanvas, options = {}) {
   const candidates = companyLogoCandidatePlacements(canvas, logoCanvas)
 
   const ctx = canvas.getContext("2d")
@@ -10926,7 +11014,7 @@ function calculateLogoPlacement(canvas, logoCanvas) {
   }
   const scoredCandidates = candidates.map((placement) => ({
     placement,
-    score: calculateLogoPlacementScore(ctx, canvas, placement),
+    score: calculateLogoPlacementScore(ctx, canvas, placement, options),
   }))
   return chooseLogoPlacement(scoredCandidates) || candidates[0]
 }
@@ -10969,24 +11057,29 @@ function resizeCanvasHighQuality(sourceCanvas, targetWidth, targetHeight) {
   return finalCanvas
 }
 
-function findExistingOfficialLogo(canvas, logoCanvas, sourceCanvasSize = null) {
+function findExistingOfficialLogo(canvas, logoCanvasOrMap, sourceCanvasSize = null) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true })
   if (!ctx) {
     return null
   }
+  const candidateLogoCanvases = logoCanvasOrMap && typeof logoCanvasOrMap.width === "number"
+    ? [["legacy", logoCanvasOrMap]]
+    : Object.entries(logoCanvasOrMap || {}).filter(([, item]) => item && typeof item.width === "number")
   let bestMatch = null
-  for (const placement of companyLogoDetectionPlacements(canvas, logoCanvas, sourceCanvasSize)) {
-    const scaledLogoCanvas = resizeCanvasHighQuality(logoCanvas, placement.width, placement.height)
-    const scaledLogoCtx = scaledLogoCanvas.getContext("2d", { willReadFrequently: true })
-    if (!scaledLogoCtx) {
-      continue
-    }
-    const match = calculateOfficialLogoPixelMatch(
-      ctx.getImageData(placement.x, placement.y, placement.width, placement.height),
-      scaledLogoCtx.getImageData(0, 0, placement.width, placement.height),
-    )
-    if (!bestMatch || match.score > bestMatch.score) {
-      bestMatch = { ...match, placement }
+  for (const [variantKey, logoCanvas] of candidateLogoCanvases) {
+    for (const placement of companyLogoDetectionPlacements(canvas, logoCanvas, sourceCanvasSize)) {
+      const scaledLogoCanvas = resizeCanvasHighQuality(logoCanvas, placement.width, placement.height)
+      const scaledLogoCtx = scaledLogoCanvas.getContext("2d", { willReadFrequently: true })
+      if (!scaledLogoCtx) {
+        continue
+      }
+      const match = calculateOfficialLogoPixelMatch(
+        ctx.getImageData(placement.x, placement.y, placement.width, placement.height),
+        scaledLogoCtx.getImageData(0, 0, placement.width, placement.height),
+      )
+      if (!bestMatch || match.score > bestMatch.score) {
+        bestMatch = { ...match, placement, variantKey }
+      }
     }
   }
   if (
@@ -10999,34 +11092,38 @@ function findExistingOfficialLogo(canvas, logoCanvas, sourceCanvasSize = null) {
   return bestMatch
 }
 
-async function applyLogoOverlayToDataUrl(dataUrl, sourceCanvasSize = null) {
+async function applyLogoOverlayToDataUrl(dataUrl, sourceCanvasSize = null, options = {}) {
   if (!dataUrl) {
     return null
   }
 
-  const [baseImage, logoCanvas] = await Promise.all([
+  const [baseImage, officialLogoCanvases] = await Promise.all([
     loadImageElement(dataUrl, "无法读取上游返回图片。"),
-    loadCompanyLogoCanvas(),
+    loadOfficialLogoCanvases(),
   ])
+  const baseLogoCanvas = officialLogoCanvases["standard-black"] || officialLogoCanvases.legacy
+  const hasDarkVariant = Boolean(officialLogoCanvases["standard-white"] || officialLogoCanvases["compact-white"])
   const width = baseImage.naturalWidth || baseImage.width
   const height = baseImage.naturalHeight || baseImage.height
   const canvas = document.createElement("canvas")
   canvas.width = width
   canvas.height = height
-  const ctx = canvas.getContext("2d")
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })
   if (!ctx) {
     throw new Error("当前浏览器无法合成 LOGO。")
   }
 
   ctx.drawImage(baseImage, 0, 0, width, height)
-  const existingLogo = findExistingOfficialLogo(canvas, logoCanvas, sourceCanvasSize)
+  const existingLogo = findExistingOfficialLogo(canvas, officialLogoCanvases, sourceCanvasSize)
   if (existingLogo) {
     return {
       dataUrl,
       width,
       height,
+      logoSource: OFFICIAL_LOGO_VARIANTS[existingLogo.variantKey]?.url || COMPANY_LOGO_NAME,
       placement: {
         ...existingLogo.placement,
+        variantKey: existingLogo.variantKey || "standard-black",
         textColor: "original",
       },
       preserved: true,
@@ -11035,16 +11132,48 @@ async function applyLogoOverlayToDataUrl(dataUrl, sourceCanvasSize = null) {
       comparedPixels: existingLogo.comparedPixels,
     }
   }
-  const placement = calculateLogoPlacement(canvas, logoCanvas)
-  const scaledLogoCanvas = resizeCanvasHighQuality(logoCanvas, placement.width, placement.height)
+  const initialPlacement = calculateLogoPlacement(canvas, baseLogoCanvas, {
+    allowDarkVariant: hasDarkVariant,
+  })
+  const averageLuminance = analyzePlacementLuminance(ctx, initialPlacement)
+  const selectedVariant = selectOfficialLogoVariant({
+    averageLuminance,
+    canvasWidth: width,
+    canvasHeight: height,
+    compactPreferred: Boolean(options?.compactPreferred),
+  })
+  const selectedLogoCanvas = officialLogoCanvases[selectedVariant.key] || baseLogoCanvas
+  const placement = calculateLogoPlacement(canvas, selectedLogoCanvas, {
+    allowDarkVariant: hasDarkVariant,
+  })
+  const clearance = validateLogoHalfHeightClearance(width, height, placement)
+  const scaledLogoCanvas = resizeCanvasHighQuality(selectedLogoCanvas, placement.width, placement.height)
   ctx.drawImage(scaledLogoCanvas, placement.x, placement.y)
+
+  if (options?.renderProductIdOverlay && options?.productId) {
+    const idSpec = resolveProductIdOverlaySpec(ctx, width, height, placement, options.productId)
+    if (idSpec) {
+      ctx.save()
+      ctx.font = `${idSpec.fontWeight} ${idSpec.fontSize}px ${idSpec.fontFamily}`
+      ctx.fillStyle = idSpec.fillStyle
+      ctx.textAlign = "right"
+      ctx.textBaseline = "middle"
+      ctx.fillText(idSpec.text, idSpec.x, idSpec.y)
+      ctx.restore()
+    }
+  }
+
   return {
     dataUrl: canvas.toDataURL(COMPANY_LOGO_MIME),
     width,
     height,
+    logoSource: selectedVariant.url || COMPANY_LOGO_NAME,
     placement: {
       ...placement,
-      textColor: "original",
+      variantKey: selectedVariant.key,
+      averageLuminance: Math.round(averageLuminance),
+      halfHeightClearanceOk: clearance.compliant,
+      textColor: selectedVariant.tone === "white" ? "official-white" : "original",
     },
   }
 }
@@ -11059,7 +11188,7 @@ async function persistFinalLogoImage(candidate, asset, composed, composedName) {
     source_saved_image_path: candidate.saved_image_path || asset.savedPath || asset.originalSavedPath || "",
     source_saved_image_url: candidate.saved_image_url || asset.savedUrl || asset.originalSavedUrl || "",
     logo_overlay_applied: true,
-    logo_overlay_source: COMPANY_LOGO_NAME,
+    logo_overlay_source: composed.logoSource || COMPANY_LOGO_NAME,
     logo_text_color: composed.placement?.textColor || "original",
     image: {
       name: composedName,

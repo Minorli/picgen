@@ -5266,6 +5266,7 @@ body.ui-simple-mode .simple-mode-panel {
 
 .simple-input,
 .simple-textarea,
+.simple-select,
 .simple-dynamic-input {
   width: 100%;
   min-width: 0;
@@ -5305,6 +5306,7 @@ body.ui-simple-mode .simple-mode-panel {
 }
 
 .simple-input,
+.simple-select,
 .simple-dynamic-input {
   min-height: var(--ux-control-height-touch);
   padding: var(--ux-space-2) var(--ux-control-padding-x);
@@ -5324,12 +5326,14 @@ body.ui-simple-mode .simple-mode-panel {
 
 .simple-input:hover:not(:disabled),
 .simple-textarea:hover:not(:disabled),
+.simple-select:hover:not(:disabled),
 .simple-dynamic-input:hover:not(:disabled) {
   background: var(--ux-fill-3);
 }
 
 .simple-input:focus:not(:disabled),
 .simple-textarea:focus:not(:disabled),
+.simple-select:focus:not(:disabled),
 .simple-dynamic-input:focus:not(:disabled) {
   border-color: var(--ux-primary-6);
   background: var(--ux-bg-2);
@@ -5338,6 +5342,7 @@ body.ui-simple-mode .simple-mode-panel {
 
 .simple-input:active:not(:disabled),
 .simple-textarea:active:not(:disabled),
+.simple-select:active:not(:disabled),
 .simple-dynamic-input:active:not(:disabled) {
   border-color: var(--ux-primary-7);
   background: var(--ux-bg-2);
@@ -5353,6 +5358,7 @@ body.ui-simple-mode .simple-mode-panel {
 
 .simple-input:disabled,
 .simple-textarea:disabled,
+.simple-select:disabled,
 .simple-dynamic-input:disabled {
   background: var(--ux-fill-2);
   color: var(--ux-text-4);
@@ -5368,12 +5374,14 @@ body.ui-simple-mode .simple-mode-panel {
 
 .simple-input.invalid,
 .simple-textarea.invalid,
+.simple-select.invalid,
 .simple-dynamic-input.invalid {
   background: var(--ux-danger-light);
 }
 
 .simple-input.invalid:focus:not(:disabled),
 .simple-textarea.invalid:focus:not(:disabled),
+.simple-select.invalid:focus:not(:disabled),
 .simple-dynamic-input.invalid:focus:not(:disabled) {
   border-color: var(--ux-danger);
   background: var(--ux-bg-2);

@@ -670,6 +670,9 @@ class ConfigResponse(BaseModel):
     default_responses_model: str
     default_responses_reasoning_effort: ReasoningEffort
     default_size: str
+    prefer_images_for_generation: bool = False
+    prefer_images_for_editing: bool = False
+    brand_spec_version: str = "1.9.2"
     has_default_api_key: bool
     storage_dir: str
     max_image_bytes: int

@@ -5,6 +5,9 @@ const NON_VISIBLE_FIELD_NAMES = new Set([
   "reference_image",
   "image",
   "size",
+  "variant",
+  "bg_tone",
+  "color_route",
 ])
 
 export function resolveSimpleScenarioBadge(recipe) {
@@ -21,6 +24,15 @@ export function resolveSimpleScenarioBadge(recipe) {
   }
   if (recipe.id === "travel-poster-premium") {
     return "9:19 手机海报"
+  }
+  if (recipe.id === "itinerary-overview-poster") {
+    return "9:16 概览海报"
+  }
+  if (recipe.id === "vehicle-guide-poster") {
+    return "9:16 车型介绍"
+  }
+  if (recipe.id === "product-compare-poster") {
+    return "A1 实色双卡"
   }
   if (recipe.id === "list-ranking") {
     return "9:19 信息长图"
@@ -56,7 +68,7 @@ export function extractSimpleVisibleTextItems(recipe, values = {}, maxItems = 8)
     if (!field?.name || NON_VISIBLE_FIELD_NAMES.has(field.name)) {
       continue
     }
-    if (field.kind === "image" || field.kind === "size" || field.kind === "chips") {
+    if (field.kind === "image" || field.kind === "size" || field.kind === "chips" || field.kind === "select") {
       continue
     }
     const rawValue = values?.[field.name]
