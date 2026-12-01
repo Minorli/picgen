@@ -68,14 +68,36 @@ export function validateBrandScenarioValues(recipe, values = {}) {
   return { ok: true, message: "" }
 }
 
+export function resolveEffectiveScenarioSize(recipe, values = {}) {
+  const rawSize = String(values.size || recipe?.scene_card?.default_size || recipe?.default_size || "1088x2240").trim()
+  if (recipe?.id === "vehicle-guide-poster") {
+    const tiers = cleanList(values.tiers)
+    if (tiers.length >= 4 && rawSize === "1152x1536") {
+      return "1088x2240"
+    }
+  }
+  return rawSize || "1088x2240"
+}
+
+function resolveHeroTitleStyleSpec(titleStyle = "artistic-serif") {
+  if (titleStyle === "calligraphy") {
+    return "东方书法行楷商业美术字（富有毛笔飞白、顿挫笔锋与洒脱气韵的定制手写艺术大标题，逐字清晰易认，视觉冲击力强，绝非呆板印刷体）"
+  }
+  if (titleStyle === "editorial-song") {
+    return "典雅宋刻高定衬线标题字（端庄修长衬线笔锋与杂志级字距编排）"
+  }
+  return "国际旅行杂志封面级定制商业美术字（结合高级宋刻衬线笔锋变形、错落字阶节奏与艺术化结构设计，极具视觉记忆点与审美张力，绝不排成呆板平庸的普通电脑宋体）"
+}
+
 export function compileBrandScenarioPrompt(recipe, values = {}) {
   if (!recipe?.id) {
     return ""
   }
-  const size = String(values.size || recipe.default_size || "1088x2240").trim()
+  const size = resolveEffectiveScenarioSize(recipe, values)
 
   if (recipe.id === "travel-poster-premium") {
     const title = String(values.title || "").trim()
+    const titleStyle = String(values.title_style || "artistic-serif").trim()
     const subtitle = String(values.subtitle || "").trim()
     const englishDecor = String(values.english_decor || "").trim()
     const highlights = cleanList(values.highlights)
@@ -86,17 +108,18 @@ export function compileBrandScenarioPrompt(recipe, values = {}) {
     const atmosphere = cleanList(values.atmosphere).join("、")
     const compact = isCompactCoverSize(size)
     const palette = matchDestinationPalette([title, subtitle, ...highlights, ...specials].join(" "))
+    const heroFontSpec = resolveHeroTitleStyleSpec(titleStyle)
 
     const lines = [
       `【6人游海报设计规范 v${BRAND_SPEC_VERSION} · 产品营销海报】`,
-      `画幅与媒介：${size} ${compact ? "紧凑视觉封面（非长清单海报）" : "竖版全幅商业旅行海报"}，国际旅行杂志大片级真实摄影质感与呼吸感排版。`,
-      "主视觉与空间层次：一张连续真实目的地实景贯通全版（包含前景自然框景、中景核心主体与环境、远景地貌与天际云层三层纵深），主背景保留自然光影与通透明度，严禁整体压黑，严禁上半截照片+下半截纯色底板两段割裂；主视觉场景不得与下方任何体验小图重复同一机位。",
+      `画幅与媒介：${size} ${compact ? "紧凑视觉封面（非长清单海报）" : "竖版全幅商业旅行海报"}，国际奢华旅行杂志封面级电影感实景摄影与高定美术字海报设计。`,
+      "主视觉与空间戏剧张力：一张极具光影层次与黄金时刻氛围的真实目的地大片贯通全版（前景自然框景、中景核心人文/地标主体、远景壮阔地貌与天际流云），主背景通透明亮不压黑，严禁上半截照片+下半截纯色底板两段割裂；主视觉场景不得与下方任何体验小图重复同一机位。",
       "顶部与底部品牌留白：画面顶部与底部固定预留干净低纹理品牌安全区，严禁模型自行绘制任何 Logo、伪图标、二维码或品牌文字占位。",
-      `标题区（压在天空/远景低细节净区）：中文大标题 “${title}”（思源宋体 Bold 厚重衬线，第一焦点，留足左右各5%安全边距）`
+      `标题视觉核心区（压在天空/远景开阔净区，成为全图第一艺术焦点）：中文大标题 “${title}” —— 采用${heroFontSpec}（留足左右各5%安全边距，禁止廉价五彩描边或爆炸贴）`
         + (englishDecor
-          ? `；小号低饱和装饰英文 “${englishDecor}” 紧随标题组中轴或左对齐排布（绝不模板化放右上角）`
+          ? `；精致装饰英文 “${englishDecor}” 与主标题组形成高低错落或中轴/左对齐呼应（绝不死板贴右上角）`
           : "")
-        + (subtitle ? `；副标题 “${subtitle}”（思源宋体轻量一档，明显小于主标题）` : "") + "。",
+        + (subtitle ? `；副标题 “${subtitle}”（雅致轻量衬线体，字号明显收小烘托主标题）` : "") + "。",
     ]
 
     if (specials.length > 0 && highlights.length > 0) {
@@ -218,7 +241,7 @@ export function compileBrandScenarioPrompt(recipe, values = {}) {
     const bgTone = String(values.bg_tone || "light").trim()
     const tiers = cleanList(values.tiers)
     const disclaimer = String(values.disclaimer || "").trim()
-    const effectiveSize = tiers.length >= 4 && size === "1152x1536" ? "1088x2240" : size
+    const effectiveSize = size
 
     const lines = [
       `【6人游海报设计规范 v${BRAND_SPEC_VERSION} · 对客用车/车型介绍图】`,

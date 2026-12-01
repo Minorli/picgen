@@ -8,6 +8,7 @@ const NON_VISIBLE_FIELD_NAMES = new Set([
   "variant",
   "bg_tone",
   "color_route",
+  "title_style",
 ])
 
 export function resolveSimpleScenarioBadge(recipe) {
@@ -26,10 +27,10 @@ export function resolveSimpleScenarioBadge(recipe) {
     return "9:19 手机海报"
   }
   if (recipe.id === "itinerary-overview-poster") {
-    return "9:16 概览海报"
+    return "9:19 概览海报"
   }
   if (recipe.id === "vehicle-guide-poster") {
-    return "9:16 车型介绍"
+    return "9:19 车型介绍"
   }
   if (recipe.id === "product-compare-poster") {
     return "A1 实色双卡"

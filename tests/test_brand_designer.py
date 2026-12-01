@@ -231,7 +231,7 @@ def test_backend_brand_guard_and_vehicle_id_suppression(make_client, settings_fa
         logo_requested=True,
     )
     assert build_upstream_brand_guard(guarded) == guarded
-    assert "重点层严禁出现粗黑方块字" in guarded
+    assert "定制商业美术字" in guarded
     assert "顶部与底部必须固定预留干净" in guarded
 
     settings = settings_factory(
@@ -271,7 +271,26 @@ def test_backend_brand_guard_and_vehicle_id_suppression(make_client, settings_fa
     assert gen_body["model"] == "gpt-image-2.6-sunburst"
     sent_gen_prompt = fake.run_json.await_args.args[2]["prompt"]
     assert "998877" not in sent_gen_prompt
-    assert "6人游字体分工与字阶红线" in sent_gen_prompt
+    assert "6人游字体审美与主标题美术字规范" in sent_gen_prompt
+
+    # Verify upstream 1.57MP 848x1855 bucket cleanly normalizes to requested 1088x2240 without mismatch
+    tall_buf = BytesIO()
+    Image.new("RGB", (848, 1855), (80, 120, 160)).save(tall_buf, format="PNG")
+    fake.run_json.return_value = {"data": [{"b64_json": base64.b64encode(tall_buf.getvalue()).decode("ascii")}]}
+    tall_resp = client.post(
+        "/api/image-jobs",
+        json={
+            "mode": "generate",
+            "prompt": "瑞士阿尔卑斯高山海报",
+            "size": "1088x2240",
+        },
+    )
+    assert tall_resp.status_code == 200
+    tall_body = tall_resp.json()
+    assert tall_body["saved_image_width"] == 1088
+    assert tall_body["saved_image_height"] == 2240
+    assert tall_body["image_size_normalized"] is True
+    assert not tall_body.get("size_mismatch")
 
     edit_resp = client.post(
         "/api/image-jobs",

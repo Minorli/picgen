@@ -206,10 +206,13 @@ def _parse_exact_size(size: Any) -> tuple[int, int] | None:
     return int(match.group(1)), int(match.group(2))
 
 
-# cover-fit 归一化只允许"接近等比"的偏差：超过这个比例说明上游换了画幅，
-# 裁剪会切掉海报边缘的文字/装饰（实测出现过 1088x2240 请求返回 1024x1536，
-# cover 裁剪要砍掉 27% 宽度），这种情况必须保留原图走尺寸不一致提示。
+# cover-fit 归一化分方向控制容差：
+# - 源图比目标更宽（需裁左右两侧）保持 3% 严控，避免侵占海报左右 ≥5% 文字安全边距；
+# - 竖版海报源图比目标更修长（如上游 1.57MP 像素池对 1088x2240 返回 848x1855，比例偏差
+#   5.88%，仅需在后期叠加 Logo 前的上下留白安全区各微裁约 2.8%）放宽至 7.5%，同时仍拒绝
+#   9:16（15.8%）、2:3（37.2%）等错误画幅。
 _NORMALIZE_MAX_ASPECT_DELTA = 0.03
+_NORMALIZE_MAX_TALLER_PORTRAIT_DELTA = 0.075
 
 
 def _normalize_strict_size_image(
@@ -226,7 +229,11 @@ def _normalize_strict_size_image(
     if source_size is not None and source_size[1] > 0:
         source_ratio = source_size[0] / source_size[1]
         target_ratio = target_size[0] / target_size[1]
-        if abs(source_ratio - target_ratio) / target_ratio > _NORMALIZE_MAX_ASPECT_DELTA:
+        is_taller_portrait = target_size[1] > target_size[0] and source_ratio < target_ratio
+        max_delta = (
+            _NORMALIZE_MAX_TALLER_PORTRAIT_DELTA if is_taller_portrait else _NORMALIZE_MAX_ASPECT_DELTA
+        )
+        if abs(source_ratio - target_ratio) / target_ratio > max_delta:
             log_event(
                 logger,
                 logging.WARNING,

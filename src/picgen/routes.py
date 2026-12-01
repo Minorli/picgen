@@ -221,12 +221,28 @@ def _append_generation_canvas_prompt(prompt: str, size: str) -> str:
     if dimensions is None:
         return prompt
     width, height = dimensions
-    orientation = "竖版长图" if height > width else "横版宽图" if width > height else "方形画布"
+    ratio = width / height
+    if height > width:
+        ratio_hint = (
+            "修长约 9:19 手机全面屏竖版"
+            if ratio <= 0.50
+            else "标准 9:16 竖版"
+            if ratio <= 0.60
+            else "竖版 2:3 画幅"
+            if ratio <= 0.70
+            else "竖版 3:4 封面画幅"
+        )
+        orientation = f"竖版长图（{ratio_hint}）"
+    elif width > height:
+        ratio_hint = "横版 16:9 宽屏" if ratio >= 1.70 else "横版 3:2 画幅"
+        orientation = f"横版宽图（{ratio_hint}）"
+    else:
+        orientation = "方形画布（1:1 正方形）"
     return (
         f"{prompt.rstrip()}\n\n"
         f"画布尺寸要求：最终输出图片必须精确为 {width}x{height} 像素（宽x高）。"
         f"构图必须为{orientation}，宽高比为 {width}:{height}；"
-        "请按这个画幅安排全部主体与文字，不得更换宽高比或裁掉内容。"
+        "请严格按该纵横比安排全部主体与文字，不得横竖颠倒、更换宽高比或裁掉内容。"
     )
 
 

@@ -295,6 +295,7 @@ def test_recipes_endpoint_exposes_five_simple_mode_scene_cards(make_client, sett
     expected_fields = {
         "竖版海报": {
             "title",
+            "title_style",
             "subtitle",
             "english_decor",
             "highlights",

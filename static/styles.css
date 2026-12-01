@@ -207,10 +207,14 @@
   box-sizing: border-box;
 }
 
-html,
+html {
+  min-height: 100%;
+  scroll-padding-top: 74px;
+}
+
 body {
   min-height: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -372,8 +376,16 @@ body.app-shell .auth-page {
   max-width: 100vw;
   min-height: 100vh;
   display: grid;
-  grid-template-rows: 64px minmax(0, 1fr) 32px;
-  overflow-x: hidden;
+  grid-template-rows: minmax(64px, auto) minmax(0, 1fr) auto;
+  overflow-x: clip;
+}
+
+@media (min-width: 1281px) {
+  body.ui-professional-mode:not(.auth-gate) .desktop-shell {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
 }
 
 .app-topbar {
@@ -1142,8 +1154,12 @@ select:focus,
   position: absolute;
   right: 12px;
   bottom: 9px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.86);
   color: var(--muted);
   font-size: 12px;
+  pointer-events: none;
 }
 
 .prompt-mode-panel {
@@ -2044,6 +2060,14 @@ select:focus,
   opacity: 1;
   pointer-events: auto;
   transform: translate(-50%, 0);
+}
+
+@media (hover: none) {
+  .result-hover-actions {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+  }
 }
 
 .result-hover-actions .ghost-button {
@@ -3231,19 +3255,30 @@ select:focus,
   display: grid;
   place-items: center;
   padding: 24px;
+  overscroll-behavior: contain;
 }
 
 .bug-report-modal,
 .change-password-modal,
 .profile-modal,
-.team-chat-modal,
-.prompt-confirm-modal {
+.team-chat-modal {
   position: fixed;
   inset: 0;
   z-index: 60;
   display: grid;
   place-items: center;
   padding: 24px;
+  overscroll-behavior: contain;
+}
+
+.prompt-confirm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overscroll-behavior: contain;
 }
 
 .bug-report-dialog,
@@ -3255,6 +3290,7 @@ select:focus,
   width: min(520px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 14px;
   background: white;
@@ -3881,6 +3917,11 @@ select:focus,
   box-shadow: 0 14px 32px rgba(15, 23, 42, 0.15);
 }
 
+.team-chat-message-menu.align-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
 .team-chat-message-menu button {
   border: 0;
   border-bottom: 1px solid rgba(226, 232, 240, 0.86);
@@ -4097,6 +4138,7 @@ body.chat-open .desktop-shell {
   width: min(1240px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 14px;
   background: white;
@@ -4106,6 +4148,8 @@ body.chat-open .desktop-shell {
 
 .preview-modal-header {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 14px;
@@ -4136,22 +4180,27 @@ body.chat-open .desktop-shell {
   background-size: 18px 18px;
 }
 
-.preview-modal-single-wrap {
+.preview-modal-single-wrap,
+.preview-modal-compare-frame {
   overflow: hidden;
   cursor: default;
   touch-action: none;
 }
 
-.preview-modal-single-wrap.is-zoomed {
+.preview-modal-single-wrap.is-zoomed,
+.preview-modal-compare-frame.is-zoomed {
   cursor: grab;
 }
 
 .preview-modal-single-wrap.is-dragging,
-.preview-modal-pane.is-dragging .preview-modal-single-wrap {
+.preview-modal-compare-frame.is-dragging,
+.preview-modal-pane.is-dragging .preview-modal-single-wrap,
+.preview-modal-pane.is-dragging .preview-modal-compare-frame {
   cursor: grabbing;
 }
 
 .preview-modal-single-wrap.is-dragging .preview-modal-image,
+.preview-modal-compare-frame.is-dragging .preview-modal-image,
 .preview-modal-pane.is-dragging .preview-modal-image {
   transition: none;
 }
@@ -4192,8 +4241,11 @@ body.chat-open .desktop-shell {
   display: none !important;
 }
 
-body.modal-open {
-  overflow: hidden;
+html.modal-open,
+body.modal-open,
+html:has(body.modal-open),
+html:has(body.auth-gate) {
+  overflow: hidden !important;
 }
 
 button:disabled {
@@ -4584,6 +4636,7 @@ button:disabled {
   display: grid;
   place-items: center;
   padding: 20px;
+  overscroll-behavior: contain;
 }
 
 .admin-console-dialog {
@@ -4651,6 +4704,7 @@ button:disabled {
   border-radius: 0;
   background: var(--ux-bg-1);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .admin-tab-pane {
@@ -6566,7 +6620,7 @@ body.ui-simple-mode .toast-message .ux-icon {
   }
 }
 
-@media (min-width: 821px) and (max-width: 1260px) {
+@media (min-width: 821px) and (max-width: 880px) {
   .app-topbar,
   .topbar-tools {
     flex-wrap: wrap;
@@ -6684,7 +6738,14 @@ body.ui-simple-mode .toast-message .ux-icon {
 
 @media (max-width: 1280px) {
   .desktop-shell {
-    overflow: auto;
+    overflow: visible;
+    overflow-x: clip;
+  }
+
+  .app-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
   }
 
   .app-grid {
@@ -6780,13 +6841,21 @@ body.ui-simple-mode .toast-message .ux-icon {
     display: grid;
   }
 
-  .mode-tabs,
+  .mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .primary-run-row,
   .canvas-header {
     flex-wrap: wrap;
   }
 
-  .mode-tab,
+  .mode-tab {
+    min-width: 0;
+    padding: 0 10px;
+  }
+
   .primary-button {
     flex: 1;
   }
@@ -6896,9 +6965,27 @@ body.ui-simple-mode .toast-message .ux-icon {
   }
 
   .account-dropdown-menu {
-    left: 0;
-    right: auto;
-    width: min(244px, calc(100vw - 24px));
+    width: min(244px, calc(100vw - 16px));
+  }
+
+  .preview-modal,
+  .bug-report-modal,
+  .change-password-modal,
+  .profile-modal,
+  .team-chat-modal,
+  .prompt-confirm-modal,
+  .admin-console-modal {
+    padding: 10px;
+  }
+
+  .preview-modal-dialog,
+  .bug-report-dialog,
+  .change-password-dialog,
+  .profile-dialog,
+  .prompt-confirm-dialog {
+    width: calc(100vw - 20px);
+    max-height: calc(100vh - 20px);
+    padding: 14px;
   }
 
   .primary-run-row {

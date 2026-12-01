@@ -9,11 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.79"
+} from "./logo-placement.mjs?v=0.1.80"
 import {
   compileBrandScenarioPrompt,
+  resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.79"
+} from "./brand-designer.mjs?v=0.1.80"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -21,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.79"
+} from "./responses-settings.mjs?v=0.1.80"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.79"
+} from "./url-safety.mjs?v=0.1.80"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.79"
+} from "./simple-preview.mjs?v=0.1.80"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.79"
+} from "./admin-console.mjs?v=0.1.80"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -89,7 +90,7 @@ const EDIT_PRESERVE_PROMPT = [
 const TEXT_RENDERING_FIDELITY_PROMPT = [
   "文字渲染分层要求：画面中出现的标题、地名、日期、序号、说明正文、贴士和所有可读文字，必须逐字使用用户提供的文字。",
   "不得改写、翻译、替换、增删或自行纠错用户文字；不得把相近字、同音字、繁简字、英文或拼音替换进画面。",
-  "主标题/核心标题：严格遵循 6人游双字体规范，全图以高级衬线宋体为主导（主标题粗宋体，副标题/宣传语细一级宋体，条目小标题与价格数字用粗宋体且价格字号不超过主标题的 0.68 倍），要有典雅杂志视觉记忆点，不能被压成普通正文印刷字；严禁使用粗黑无衬线体大标题、文字描边、投影发光、金属立体字或廉价促销贴纸。",
+  "主标题/核心标题：在逐字准确前提下，鼓励采用高识别度商业美术字、东方书法笔意标题、杂志封面级定制衬线艺术字或富有张力的主副字阶编排，标题必须有视觉记忆点与审美气韵，不能被压成呆板平庸的普通正文印刷字；严禁廉价五彩促销爆炸贴、厚重塑料描边或刺眼霓虹发光。",
   "正文/地名/日期/序号/说明/贴士：统一使用细至中等字重黑体（Regular/Medium）继续严格清晰逐字，优先保证可读性、字号下限（正文不小于画布宽度的 2.6%，底部辅助信息不小于 2.4%）和排版秩序；严禁生造“行程亮点/体验活动”等内部沟通栏目标题。",
 ].join("\n")
 const VISIBLE_TEXT_CONTRACT_HEADING = "可见文字合同（必须逐字验收）："
@@ -185,9 +186,37 @@ function syncAccountDropdownAlignment() {
   }
   const triggerRect = refs.accountMenuTrigger.getBoundingClientRect()
   const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1440
-  const menuWidth = Math.min(244, Math.max(180, viewportWidth - 24))
-  const shouldAlignLeft = triggerRect.right - menuWidth < 12 && triggerRect.left + menuWidth <= viewportWidth - 8
+  const menuWidth = Math.min(244, Math.max(180, viewportWidth - 16))
+  const shouldAlignLeft = triggerRect.right - menuWidth < 8 && triggerRect.left + menuWidth <= viewportWidth - 8
   refs.accountDropdownMenu.classList.toggle("align-left", shouldAlignLeft)
+}
+
+function getAllModalElements() {
+  return [
+    refs.previewModal,
+    refs.adminConsoleModal,
+    refs.teamChatModal,
+    refs.profileModal,
+    refs.changePasswordModal,
+    refs.bugReportModal,
+    refs.promptConfirmModal,
+  ].filter(Boolean)
+}
+
+function syncModalOpenState() {
+  const anyOpen = getAllModalElements().some((modal) => !modal.classList.contains("hidden"))
+  document.body?.classList?.toggle("modal-open", anyOpen)
+  document.documentElement?.classList?.toggle("modal-open", anyOpen)
+  const shell = document.querySelector(".desktop-shell")
+  if (shell) {
+    shell.inert = anyOpen
+  }
+  return anyOpen
+}
+
+function prepareModalOpen() {
+  closeAccountDropdownMenu()
+  closeSimpleMoreActions()
 }
 
 function closeAccountDropdownMenu() {
@@ -272,13 +301,16 @@ async function openAdminConsoleModal(initialTab = "users") {
   if (!isAdmin && !canManageExecutionSettings()) {
     return
   }
-  closeAccountDropdownMenu()
+  prepareModalOpen()
   refs.adminPanel?.classList.remove("hidden")
   refs.adminConsoleModal?.classList.remove("hidden")
   refs.adminConsoleModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   mountConnectionSettingsIntoAdminConsole(true)
   switchAdminConsoleTab(isAdmin ? initialTab : "models")
+  window.setTimeout(() => {
+    refs.adminConsoleModal?.querySelector("button:not(.hidden):not(:disabled), input:not(:disabled)")?.focus()
+  }, 0)
   if (isAdmin) {
     await Promise.allSettled([
       refreshAdminUsers(),
@@ -294,7 +326,7 @@ function closeAdminConsoleModal() {
   mountConnectionSettingsIntoAdminConsole(false)
   refs.adminConsoleModal?.classList.add("hidden")
   refs.adminConsoleModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
 }
 
 function populateAdminOrgUserSelect(users = state.adminUsersCache) {
@@ -847,6 +879,12 @@ const refs = {
   clearGenerateButton: document.querySelector("#clearGenerateButton"),
   generateButton: document.querySelector("#generateButton"),
   cancelRequestButton: document.querySelector("#cancelRequestButton"),
+  simpleCancelButton: document.querySelector("#simpleCancelButton"),
+  editCancelButton: document.querySelector("#editCancelButton"),
+  itineraryCancelButton: document.querySelector("#itineraryCancelButton"),
+  closeVersionHistoryButton: document.querySelector("#closeVersionHistoryButton"),
+  closeGalleryEditorButton: document.querySelector("#closeGalleryEditorButton"),
+  closeShareResultButton: document.querySelector("#closeShareResultButton"),
   imageDropzone: document.querySelector("#imageDropzone"),
   imageDropzoneTitle: document.querySelector("#imageDropzoneTitle"),
   imageDropzoneSubtitle: document.querySelector("#imageDropzoneSubtitle"),
@@ -2341,7 +2379,7 @@ function formatVisibleTextContractPrompt(contract) {
   }
   const lines = [
     VISIBLE_TEXT_CONTRACT_HEADING,
-    "必须出现以下文字，逐字一致；主标题/核心标题必须遵循 6人游衬线宋体主导双字体规范（严禁粗黑方块标题、描边、投影发光或金属立体字），不能换字、漏字、增字或改顺序；正文、地名、日期、序号、说明和贴士统一用细黑体清晰可读。",
+    "必须出现以下文字，逐字一致；主标题/核心标题支持高识别度商业美术字、东方书法笔意标题或杂志封面级定制艺术字造型（严禁廉价促销爆炸贴与刺眼霓虹描边），但不能换字、漏字、增字或改顺序；正文、地名、日期、序号、说明和贴士统一用细黑体清晰可读。",
     ...required.map((item) => `- ${item}`),
   ]
   if (forbidden.length) {
@@ -2743,6 +2781,11 @@ function renderSimpleTextField(field, value) {
   input.value = typeof value === "string" ? value : ""
   if (field.kind !== "textarea") {
     input.type = "text"
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing && !(event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+      }
+    })
   }
   input.addEventListener("input", () => updateSimpleFieldValue(field.name, input.value))
   const spinner = document.createElement("span")
@@ -2777,6 +2820,19 @@ function renderSimpleListField(field, value) {
       const nextValues = currentSimpleListValues()
         .map((current, currentIndex) => currentIndex === index ? input.value : current)
       updateSimpleFieldValue(field.name, nextValues)
+    })
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) {
+        return
+      }
+      event.preventDefault()
+      const currentRows = currentSimpleListValues()
+      if (currentRows.length < maxItems) {
+        const nextValues = [...currentRows, ""]
+        updateSimpleFieldValue(field.name, nextValues)
+        renderSimpleScenarioForm()
+        refs.simpleScenarioFields?.querySelectorAll(`[data-simple-field="${field.name}"]`)?.item(nextValues.length - 1)?.focus()
+      }
     })
 
     const remove = document.createElement("button")
@@ -3345,9 +3401,8 @@ function syncSimpleScenarioToProfessional(recipe, prompt, { preserveSceneRecipe 
     setMode("generate", { autoLoadLatest: false })
     setGenerateIntent("fresh")
     refs.generatePromptInput.value = prompt
-    const sizeField = (scene.fields || []).find((field) => field.kind === "size")
-    const size = sizeField ? state.simpleDraft.values[sizeField.name] : scene.default_size
-    setGenerateSize(String(size || scene.default_size || "auto"))
+    const effectiveSize = resolveEffectiveScenarioSize(recipe, state.simpleDraft.values)
+    setGenerateSize(String(effectiveSize || scene.default_size || "auto"))
   }
   updatePromptCounters()
   updatePromptModeUI()
@@ -3595,6 +3650,7 @@ function updateSimpleMoreActionStates() {
     Array.from(refs.simpleMoreActionsMenu?.querySelectorAll("[data-simple-result-action]") || [])
       .map((button) => [button.dataset.simpleResultAction, button]),
   )
+  if (actions.zoom) actions.zoom.disabled = !state.resultPreview?.src
   if (actions.original) actions.original.disabled = refs.downloadOriginalButton?.disabled !== false
   if (actions.versions) actions.versions.disabled = sharedResult || refs.showVersionsButton?.disabled !== false
   if (actions.group) actions.group.disabled = sharedResult || refs.saveGroupAssetButton?.disabled !== false
@@ -4572,6 +4628,7 @@ async function refreshSharedResults() {
 function resetReviewStateForExternalResult() {
   // Historical/shared images do not carry the current form's replay snapshot.
   state.lastRegenerationRequest = null
+  state.currentComparisonSource = null
   state.resultGenerationSeq += 1
   state.copyrightRiskRequestSeq += 1
   state.textFidelityRequestSeq += 1
@@ -4581,6 +4638,13 @@ function resetReviewStateForExternalResult() {
   state.lastReviewPayload = null
   state.lastFeedbackPayload = null
   state.lastFeedbackRating = null
+  if (typeof refs !== "undefined") {
+    refs?.versionHistoryPanel?.classList?.add("hidden")
+    refs?.galleryEditorPanel?.classList?.add("hidden")
+  }
+  if (typeof clearSourcePreview === "function" && state.activeMode !== "edit") {
+    clearSourcePreview()
+  }
   setResultCountNotice("")
   setResultSizeWarning("")
   setError("")
@@ -5041,7 +5105,10 @@ async function refreshGenerationJobs({ append = false } = {}) {
 }
 
 async function openGeneratedImageDetail(generatedImageId) {
-  if (!generatedImageId) {
+  if (!generatedImageId || state.isBusy) {
+    if (state.isBusy) {
+      setStatusMessage("当前任务生成中，完成后再打开任务结果。")
+    }
     return
   }
   const requestSeq = state.generatedImageDetailRequestSeq += 1
@@ -5065,6 +5132,10 @@ async function openGeneratedImageDetail(generatedImageId) {
 }
 
 function openGalleryLikeImage(item, label = "作品库") {
+  if (state.isBusy) {
+    setStatusMessage("当前任务生成中，完成后再查看其它作品。")
+    return
+  }
   const asset = galleryItemToAsset(item)
   if (!item || !asset) {
     setError("这条记录没有可打开的图片。")
@@ -5275,9 +5346,10 @@ async function saveGalleryMeta() {
 }
 
 function openBugReportModal() {
+  prepareModalOpen()
   refs.bugReportModal?.classList.remove("hidden")
   refs.bugReportModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   if (refs.bugReportStatus) {
     refs.bugReportStatus.textContent = ""
   }
@@ -5287,13 +5359,14 @@ function openBugReportModal() {
 function closeBugReportModal() {
   refs.bugReportModal?.classList.add("hidden")
   refs.bugReportModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
 }
 
 function openChangePasswordModal() {
+  prepareModalOpen()
   refs.changePasswordModal?.classList.remove("hidden")
   refs.changePasswordModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   refs.changePasswordForm?.reset()
   if (refs.changePasswordStatus) {
     refs.changePasswordStatus.textContent = ""
@@ -5305,7 +5378,7 @@ function openChangePasswordModal() {
 function closeChangePasswordModal() {
   refs.changePasswordModal?.classList.add("hidden")
   refs.changePasswordModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
 }
 
 function renderProfileOrgAssignment(user) {
@@ -5378,9 +5451,10 @@ function openProfileModal() {
   if (!state.currentUser) {
     return
   }
+  prepareModalOpen()
   refs.profileModal?.classList.remove("hidden")
   refs.profileModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   fillProfileForm()
   if (refs.profileStatus) {
     refs.profileStatus.textContent = ""
@@ -5392,7 +5466,7 @@ function openProfileModal() {
 function closeProfileModal() {
   refs.profileModal?.classList.add("hidden")
   refs.profileModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
 }
 
 async function submitProfile(event) {
@@ -5653,16 +5727,7 @@ function resetTeamChatState() {
   refs.teamChatModal?.classList.add("hidden")
   refs.teamChatModal?.setAttribute("aria-hidden", "true")
   document.body.classList.remove("chat-open")
-  const hasOtherOpenModal = [
-    refs.profileModal,
-    refs.bugReportModal,
-    refs.changePasswordModal,
-    refs.promptConfirmModal,
-    refs.previewModal,
-  ].some((modal) => modal && !modal.classList.contains("hidden"))
-  if (!hasOtherOpenModal) {
-    document.body.classList.remove("modal-open")
-  }
+  syncModalOpenState()
 }
 
 function renderTeamChatMemberAvatar(container, member) {
@@ -6160,6 +6225,14 @@ function openTeamChatMessageMenu(messageId) {
   }
   state.teamChatOpenMenuId = String(state.teamChatOpenMenuId) === String(messageId) ? null : messageId
   renderTeamChatMessages({ scrollToBottom: false })
+  if (state.teamChatOpenMenuId && refs.teamChatMessages) {
+    const openMenu = refs.teamChatMessages.querySelector(".team-chat-message-menu")
+    if (openMenu) {
+      const containerRect = refs.teamChatMessages.getBoundingClientRect()
+      const menuRect = openMenu.getBoundingClientRect()
+      openMenu.classList.toggle("align-up", menuRect.bottom > containerRect.bottom - 6)
+    }
+  }
 }
 
 function closeTeamChatMessageMenu() {
@@ -6492,9 +6565,11 @@ async function openTeamChatModal() {
   if (!state.currentUser) {
     return
   }
+  prepareModalOpen()
   refs.teamChatModal?.classList.remove("hidden")
   refs.teamChatModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open", "chat-open")
+  document.body.classList.add("chat-open")
+  syncModalOpenState()
   setTeamChatStatus("读取中")
   await refreshTeamChatMembers()
   updateTeamChatRoomHeader()
@@ -6510,7 +6585,8 @@ function closeTeamChatModal() {
   state.teamChatOpenMenuId = null
   refs.teamChatModal?.classList.add("hidden")
   refs.teamChatModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open", "chat-open")
+  document.body.classList.remove("chat-open")
+  syncModalOpenState()
   void refreshTeamChatUnread()
 }
 
@@ -8055,7 +8131,7 @@ function closePromptConfirmModal() {
   refs.promptConfirmModal?.classList.add("hidden")
   refs.promptConfirmModal?.setAttribute("aria-hidden", "true")
   refs.promptConfirmCheckbox && (refs.promptConfirmCheckbox.checked = false)
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
   updatePromptConfirmButtonState()
 }
 
@@ -8076,6 +8152,7 @@ function openPromptConfirmModal({ title, description, text }) {
     // 让旧流程的闭包在下一次确认时带着过期参数复活。
     return Promise.resolve(null)
   }
+  prepareModalOpen()
   refs.promptConfirmTitle.textContent = title || "提交前确认提示词"
   refs.promptConfirmDescription.textContent = description || "请检查标题、地名、日期、正文和标点。"
   refs.promptConfirmTextInput.value = String(text || "").trim()
@@ -8084,7 +8161,7 @@ function openPromptConfirmModal({ title, description, text }) {
   }
   refs.promptConfirmModal.classList.remove("hidden")
   refs.promptConfirmModal.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   updatePromptConfirmButtonState()
   refs.promptConfirmTextInput.focus()
   refs.promptConfirmTextInput.setSelectionRange(0, 0)
@@ -8759,6 +8836,9 @@ function setBusy(isBusy, label, options = {}) {
     if (refs.overlayCancelButton) {
       refs.overlayCancelButton.textContent = "中断生成"
     }
+    ;[refs.simpleCancelButton, refs.editCancelButton, refs.itineraryCancelButton].forEach((btn) => {
+      if (btn) btn.textContent = "中断生成"
+    })
   }
   refs.generateButton.disabled = isBusy
   refs.editButton.disabled = isBusy
@@ -8767,6 +8847,26 @@ function setBusy(isBusy, label, options = {}) {
   if (refs.itineraryTab) {
     refs.itineraryTab.disabled = isBusy
   }
+  if (refs.uiModeToggleButton) {
+    refs.uiModeToggleButton.disabled = isBusy
+  }
+  if (refs.simpleBackButton) {
+    refs.simpleBackButton.disabled = isBusy
+  }
+  if (refs.clearGenerateButton) {
+    refs.clearGenerateButton.disabled = isBusy
+  }
+  if (refs.clearEditButton) {
+    refs.clearEditButton.disabled = isBusy
+  }
+  if (refs.clearItineraryMapButton) {
+    refs.clearItineraryMapButton.disabled = isBusy
+  }
+  refs.simpleScenarioGrid?.querySelectorAll(".simple-scenario-card").forEach((card) => {
+    if (!card.dataset.latestFileReadChannel) {
+      card.disabled = isBusy
+    }
+  })
   refs.navModeButtons?.forEach((button) => {
     button.disabled = isBusy
   })
@@ -8779,8 +8879,17 @@ function setBusy(isBusy, label, options = {}) {
   refs.resultPanel?.setAttribute("aria-busy", String(isBusy))
   syncSimpleBusyControls(isBusy)
   syncLatestFileReadControls()
-  refs.cancelRequestButton?.classList.toggle("hidden", !isBusy)
-  refs.cancelRequestButton.disabled = !isBusy
+  ;[
+    refs.cancelRequestButton,
+    refs.simpleCancelButton,
+    refs.editCancelButton,
+    refs.itineraryCancelButton,
+  ].forEach((btn) => {
+    btn?.classList.toggle("hidden", !isBusy)
+    if (btn) {
+      btn.disabled = !isBusy
+    }
+  })
   refs.overlayCancelButton?.classList.toggle("hidden", !isBusy)
   if (refs.overlayCancelButton) {
     refs.overlayCancelButton.disabled = !isBusy
@@ -8940,17 +9049,24 @@ function simpleReviewText(kind, status, text) {
   if (state.uiMode !== "simple") {
     return text
   }
+  const cleanStatus = String(status || "").trim()
+  if (cleanStatus === "未检查") {
+    return text || ""
+  }
+  const tone = classifyReviewPanelTone(cleanStatus, text)
   const count = String(text || "").match(/(\d+)\s*处/)
-  const positive = /通过|正常|低风险|未发现|无需/.test(`${status} ${text}`)
+  if (tone === "pending") {
+    return kind === "text" ? "正在自动核对画面文字…" : "正在自动检查素材版权风险…"
+  }
   const lead = kind === "text"
     ? count
       ? `检查了图里的字，有 ${count[1]} 处要注意。`
-      : positive
+      : tone === "pass"
         ? "检查了图里的字，暂未发现明显问题。"
-        : "检查了图里的字，结论见下方。"
-    : positive
+        : "画面文字建议人工复核。"
+    : tone === "pass"
       ? "检查了图片版权，暂未发现明显风险。"
-      : "检查了图片版权，结论见下方。"
+      : "图片版权建议人工复核。"
   return `${lead}${text ? ` ${text}` : ""}`
 }
 
@@ -9228,6 +9344,12 @@ function setEditImage(
     invalidateLatestFileReadChannel(FILE_READ_CHANNELS.editImage)
   }
   state.editImage = cloneImageAsset(asset)
+  if (
+    state.editMaskImage
+    && (!asset || (asset.width && state.editMaskImage.width && (asset.width !== state.editMaskImage.width || asset.height !== state.editMaskImage.height)))
+  ) {
+    clearEditMaskImage()
+  }
   updateEditSourceUI()
   if (state.activeMode === "edit" && typeof syncEditSizeFromStrategy === "function") {
     syncEditSizeFromStrategy()
@@ -9360,7 +9482,14 @@ function updatePreviewAvailability() {
   refs.previewCompareButton.disabled = !canComparePreviews()
   refs.previewCompareModeButton.disabled = !canComparePreviews()
   refs.continueEditButton.disabled = !state.lastResultImage
-  refs.startVariantButton.disabled = !state.lastResultImage || sharedResult
+  const canRerunInSimple = state.uiMode !== "simple" || Boolean(state.lastRegenerationRequest)
+  refs.startVariantButton.disabled = !state.lastResultImage || sharedResult || !canRerunInSimple
+  if (refs.hoverVariantButton) {
+    refs.hoverVariantButton.disabled = !state.lastResultImage || sharedResult
+  }
+  if (refs.regenerateFromBadFeedbackButton) {
+    refs.regenerateFromBadFeedbackButton.disabled = !state.lastRegenerationRequest
+  }
   refs.saveGroupAssetButton.disabled = !selectedGeneratedImageId() || sharedResult
   updateFeedbackPanelVisibility()
   updateWorkflowStatus()
@@ -9369,7 +9498,7 @@ function updatePreviewAvailability() {
 function closePreview() {
   refs.previewModal.classList.add("hidden")
   refs.previewModal.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
   stopPreviewDrag()
 }
 
@@ -9387,15 +9516,65 @@ function resetPreviewZoom() {
   applyPreviewZoom()
 }
 
-function applyPreviewZoom() {
+function activePreviewFrameAndImage() {
+  const isCompare = state.preview.mode === "compare" && canComparePreviews()
+  if (isCompare) {
+    return {
+      frame: refs.previewComparePane?.querySelector?.(".preview-modal-compare-frame") || null,
+      images: [refs.previewCompareSourceImage, refs.previewCompareResultImage].filter(Boolean),
+    }
+  }
+  return {
+    frame: refs.previewSinglePane?.querySelector?.(".preview-modal-single-wrap") || null,
+    images: [refs.previewSingleImage].filter(Boolean),
+  }
+}
+
+function getPreviewPanBounds(scale = state.previewZoom.scale) {
+  if (scale <= 1.01) {
+    return { maxX: 0, maxY: 0 }
+  }
+  const { frame, images } = activePreviewFrameAndImage()
+  const primaryImage = images[0]
+  if (!frame || !primaryImage) {
+    return { maxX: 800, maxY: 1600 }
+  }
+  const frameWidth = Math.max(1, frame.clientWidth - 24)
+  const frameHeight = Math.max(1, frame.clientHeight - 24)
+  const imgWidth = primaryImage.offsetWidth || primaryImage.clientWidth || frameWidth
+  const imgHeight = primaryImage.offsetHeight || primaryImage.clientHeight || frameHeight
+  const maxX = Math.max(0, Math.round((imgWidth * scale - frameWidth) / 2))
+  const maxY = Math.max(0, Math.round((imgHeight * scale - frameHeight) / 2))
+  return { maxX, maxY }
+}
+
+function clampPreviewPan() {
   const zoom = state.previewZoom
-  if (!refs.previewSingleImage) {
+  if (zoom.scale <= 1.01) {
+    zoom.x = 0
+    zoom.y = 0
     return
   }
+  const { maxX, maxY } = getPreviewPanBounds(zoom.scale)
+  zoom.x = Math.max(-maxX, Math.min(maxX, Math.round(zoom.x)))
+  zoom.y = Math.max(-maxY, Math.min(maxY, Math.round(zoom.y)))
+}
+
+function applyPreviewZoom() {
+  const zoom = state.previewZoom
+  clampPreviewPan()
   const isZoomed = zoom.scale > 1.01
-  refs.previewSingleImage.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`
-  refs.previewSingleImage.classList.toggle("is-zoomed", isZoomed)
+  const transformValue = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`
+  ;[refs.previewSingleImage, refs.previewCompareSourceImage, refs.previewCompareResultImage]
+    .filter(Boolean)
+    .forEach((img) => {
+      img.style.transform = transformValue
+      img.classList.toggle("is-zoomed", isZoomed)
+    })
   refs.previewSinglePane?.querySelector?.(".preview-modal-single-wrap")?.classList.toggle("is-zoomed", isZoomed)
+  refs.previewComparePane?.querySelectorAll?.(".preview-modal-compare-frame")?.forEach((frame) => {
+    frame.classList.toggle("is-zoomed", isZoomed)
+  })
   refs.previewZoomOutButton.disabled = !isZoomed
   refs.previewZoomResetButton.disabled = !isZoomed && zoom.x === 0 && zoom.y === 0
 }
@@ -9410,12 +9589,25 @@ function isLikelyLongImageAsset(asset = state.lastResultImage) {
   return name.includes("1088x2240") || name.includes("2160x3840")
 }
 
-function changePreviewZoom(delta) {
-  const nextScale = Math.max(1, Math.min(4, Number((state.previewZoom.scale + delta).toFixed(2))))
-  state.previewZoom.scale = nextScale
+function changePreviewZoom(delta, { alignTopIfFreshZoom = false } = {}) {
+  const previousScale = state.previewZoom.scale || 1
+  const nextScale = Math.max(1, Math.min(4, Number((previousScale + delta).toFixed(2))))
   if (nextScale <= 1.01) {
+    state.previewZoom.scale = 1
     state.previewZoom.x = 0
     state.previewZoom.y = 0
+    applyPreviewZoom()
+    return
+  }
+  const ratio = nextScale / previousScale
+  state.previewZoom.scale = nextScale
+  if (alignTopIfFreshZoom && previousScale <= 1.01) {
+    const { maxY } = getPreviewPanBounds(nextScale)
+    state.previewZoom.x = 0
+    state.previewZoom.y = maxY
+  } else {
+    state.previewZoom.x *= ratio
+    state.previewZoom.y *= ratio
   }
   applyPreviewZoom()
 }
@@ -9423,11 +9615,15 @@ function changePreviewZoom(delta) {
 function stopPreviewDrag() {
   state.previewZoom.dragging = false
   refs.previewSinglePane?.classList.remove("is-dragging")
+  refs.previewComparePane?.classList.remove("is-dragging")
   refs.previewSinglePane?.querySelector?.(".preview-modal-single-wrap")?.classList.remove("is-dragging")
+  refs.previewComparePane?.querySelectorAll?.(".preview-modal-compare-frame")?.forEach((frame) => {
+    frame.classList.remove("is-dragging")
+  })
 }
 
 function startPreviewDrag(event) {
-  if (state.preview.mode === "compare" || state.previewZoom.scale <= 1.01 || event.button !== 0) {
+  if (state.previewZoom.scale <= 1.01 || event.button !== 0) {
     return
   }
   event.preventDefault()
@@ -9437,7 +9633,11 @@ function startPreviewDrag(event) {
   state.previewZoom.startX = state.previewZoom.x
   state.previewZoom.startY = state.previewZoom.y
   refs.previewSinglePane?.classList.add("is-dragging")
+  refs.previewComparePane?.classList.add("is-dragging")
   refs.previewSinglePane?.querySelector?.(".preview-modal-single-wrap")?.classList.add("is-dragging")
+  refs.previewComparePane?.querySelectorAll?.(".preview-modal-compare-frame")?.forEach((frame) => {
+    frame.classList.add("is-dragging")
+  })
 }
 
 function movePreviewDrag(event) {
@@ -9451,14 +9651,17 @@ function movePreviewDrag(event) {
 }
 
 function handlePreviewWheel(event) {
-  if (state.preview.mode === "compare") {
-    return
-  }
-  if (!(event.ctrlKey || event.metaKey)) {
-    return
-  }
   event.preventDefault()
-  changePreviewZoom(event.deltaY < 0 ? 0.2 : -0.2)
+  event.stopPropagation()
+  if (event.ctrlKey || event.metaKey) {
+    changePreviewZoom(event.deltaY < 0 ? 0.2 : -0.2)
+    return
+  }
+  if (state.previewZoom.scale > 1.01) {
+    state.previewZoom.x -= event.deltaX
+    state.previewZoom.y -= event.deltaY
+    applyPreviewZoom()
+  }
 }
 
 function getPreviewItem(target) {
@@ -9518,17 +9721,21 @@ function openPreview(target = "result", mode = "single") {
     return
   }
 
+  prepareModalOpen()
   state.preview.target = target
   state.preview.mode = mode
   resetPreviewZoom()
-  if (mode === "cinema") {
-    state.previewZoom.scale = isLikelyLongImageAsset() ? 1.35 : 1.2
-  }
   renderPreviewModal()
   refs.previewModal.classList.remove("hidden")
   refs.previewModal.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
+  if (mode === "cinema") {
+    state.previewZoom.scale = isLikelyLongImageAsset() ? 1.35 : 1.2
+    const { maxY } = getPreviewPanBounds(state.previewZoom.scale)
+    state.previewZoom.y = maxY
+  }
   applyPreviewZoom()
+  window.setTimeout(() => refs.closePreviewButton?.focus(), 0)
 }
 
 function clearResult() {
@@ -9988,6 +10195,8 @@ function selectResultCandidate(index, { persist = true } = {}) {
   }
   setGalleryEditorMeta(candidate)
   updateSelectedCandidateStorageText(candidate)
+  const candidateActualSize = formatActualSize(candidate)
+  setResultSizeWarning(resolveSizeMismatchWarning(candidate, candidateActualSize))
   renderResultCandidates()
   updateFeedbackPanelVisibility()
   updatePreviewAvailability()
@@ -11424,14 +11633,42 @@ async function useMaskFile(file, { commitGuard = null } = {}) {
   validateClientImageFile(file)
 
   const dataUrl = await fileToDataURL(file)
+  const maskImg = await loadImageElement(dataUrl, "无法解码这张 mask 图片。")
+  const width = maskImg.naturalWidth || maskImg.width
+  const height = maskImg.naturalHeight || maskImg.height
+  const checkCanvas = document.createElement("canvas")
+  checkCanvas.width = width
+  checkCanvas.height = height
+  const checkCtx = checkCanvas.getContext("2d", { willReadFrequently: true })
+  if (checkCtx) {
+    checkCtx.drawImage(maskImg, 0, 0, width, height)
+    const imgData = checkCtx.getImageData(0, 0, width, height)
+    let hasTransparent = false
+    for (let i = 3; i < imgData.data.length; i += 4) {
+      if (imgData.data[i] < 250) {
+        hasTransparent = true
+        break
+      }
+    }
+    if (!hasTransparent) {
+      throw new Error("Mask 图片必须包含透明区域（Alpha 通道），透明部分才会被重新生成。")
+    }
+  }
+  if (state.editImage?.width && state.editImage?.height) {
+    if (width !== state.editImage.width || height !== state.editImage.height) {
+      throw new Error(`Mask 尺寸（${width}×${height}）必须与待编辑原图（${state.editImage.width}×${state.editImage.height}）一致。`)
+    }
+  }
   commitGuard?.()
   setEditMaskImage(
     {
       name: file.name,
       type: file.type,
       dataUrl,
+      width,
+      height,
       origin: "mask",
-      description: `${file.name} · ${formatFileSize(file.size)}`,
+      description: `${file.name} · ${width}×${height} · ${formatFileSize(file.size)}`,
     },
     { preserveLatestFileRead: true },
   )
@@ -11871,7 +12108,7 @@ async function submitEdit() {
   let prompt = refs.editPromptInput.value
   const settings = getSettings()
   const logoRequested = shouldUseCompanyLogo()
-  const itineraryId = getExplicitItineraryId()
+  const itineraryId = state.uiMode === "simple" ? "" : ""
   let confirmedPrompt = ""
   let size
   let imageOptions
@@ -12151,16 +12388,21 @@ function startVariantFromResult() {
 }
 
 async function handleClipboardPaste(event) {
-  const simplePaste = state.uiMode === "simple"
-  if (!simplePaste && state.activeMode !== "edit") {
-    return
-  }
-  // 聊天/反馈等弹窗打开时，用户是想往弹窗里贴图，不能被这里
-  // 截走去替换编辑源图。
+  // 聊天/反馈等弹窗打开时，用户是想往弹窗里贴图，不能被这里截走
   if (document.body.classList.contains("modal-open") || document.body.classList.contains("auth-gate")) {
     return
   }
   if (state.isBusy) {
+    return
+  }
+  // 焦点在文本输入框且剪贴板带有纯文本（例如从飞书/Excel复制单元格含截图），优先放行原生文本粘贴
+  const plainText = event.clipboardData?.getData?.("text/plain") || ""
+  if (isTypingElement(event.target) && plainText.trim()) {
+    return
+  }
+
+  const simplePaste = state.uiMode === "simple"
+  if (!simplePaste && state.activeMode !== "edit" && state.activeMode !== "generate") {
     return
   }
 
@@ -12175,14 +12417,34 @@ async function handleClipboardPaste(event) {
     return
   }
 
-  event.preventDefault()
   if (simplePaste) {
     const recipe = simpleSceneRecipe()
     const imageField = recipe?.scene_card?.fields?.find((field) => field.kind === "image")
-    if (recipe && imageField && state.simpleDraft.view === "form") {
+    if (state.simpleDraft.view === "form") {
+      if (!recipe || !imageField) {
+        return
+      }
+      event.preventDefault()
       await useSimpleImageFieldFile(recipe, imageField, file)
-    } else {
-      await handleSimpleEditImageFile(file)
+      return
+    }
+    event.preventDefault()
+    await handleSimpleEditImageFile(file)
+    return
+  }
+
+  event.preventDefault()
+  if (state.activeMode === "generate") {
+    const isStyleFocus = refs.styleReferenceDropzone?.contains(document.activeElement)
+    const channel = isStyleFocus ? FILE_READ_CHANNELS.styleReference : FILE_READ_CHANNELS.materialReference
+    const handler = isStyleFocus ? useStyleReferenceFile : useMaterialReferenceFile
+    try {
+      const applied = await runLatestFileRead(channel, file, handler)
+      if (applied) {
+        setError("")
+      }
+    } catch (error) {
+      setError(error.message, error.details)
     }
     return
   }
@@ -12197,8 +12459,21 @@ async function handleClipboardPaste(event) {
 }
 
 function bindPreviewTrigger(element, target) {
-  element.addEventListener("click", () => openPreview(target, "single"))
+  const isNestedInteractive = (event) => (
+    event.target instanceof Element
+    && event.target !== element
+    && Boolean(event.target.closest("button, a, #resultHoverActions, #generationOverlay"))
+  )
+  element.addEventListener("click", (event) => {
+    if (isNestedInteractive(event)) {
+      return
+    }
+    openPreview(target, "single")
+  })
   element.addEventListener("keydown", (event) => {
+    if (isNestedInteractive(event)) {
+      return
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
       openPreview(target, "single")
@@ -12483,14 +12758,36 @@ function bindEvents() {
   refs.previewCompareButton.addEventListener("click", () => openPreview("result", "compare"))
   refs.showVersionsButton?.addEventListener("click", showImageVersions)
   refs.saveGroupAssetButton?.addEventListener("click", saveCurrentResultToGroupAssets)
-  refs.hoverContinueEditButton?.addEventListener("click", continueEditingFromResult)
-  refs.hoverVariantButton?.addEventListener("click", startVariantFromResult)
-  refs.inspectLongImageButton?.addEventListener("click", () => openPreview("result", "cinema"))
-  refs.hoverShareButton?.addEventListener("click", () => {
+  refs.hoverContinueEditButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    continueEditingFromResult()
+  })
+  refs.hoverVariantButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    startVariantFromResult()
+  })
+  refs.inspectLongImageButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    openPreview("result", "cinema")
+  })
+  refs.hoverShareButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
     if (selectedGeneratedImageId() && !currentResultIsShared()) {
       showSharePanel()
       refs.shareRecipientSearchInput?.focus()
     }
+  })
+  ;[refs.simpleCancelButton, refs.editCancelButton, refs.itineraryCancelButton].forEach((btn) => {
+    btn?.addEventListener("click", cancelActiveRequest)
+  })
+  refs.closeVersionHistoryButton?.addEventListener("click", () => {
+    refs.versionHistoryPanel?.classList.add("hidden")
+  })
+  refs.closeGalleryEditorButton?.addEventListener("click", () => {
+    refs.galleryEditorPanel?.classList.add("hidden")
+  })
+  refs.closeShareResultButton?.addEventListener("click", () => {
+    refs.shareResultPanel?.classList.add("hidden")
   })
   refs.simpleShareResultButton?.addEventListener("click", () => {
     if (!selectedGeneratedImageId() || currentResultIsShared()) {
@@ -12520,9 +12817,13 @@ function bindEvents() {
       group: refs.saveGroupAssetButton,
       copy: refs.copyPromptButton,
     }
-    if (target.dataset.simpleResultAction === "organize") {
-      refs.galleryEditorPanel?.classList.remove("hidden")
-      refs.galleryEditorPanel?.scrollIntoView({ block: "nearest" })
+    if (target.dataset.simpleResultAction === "zoom") {
+      openPreview("result", isLikelyLongImageAsset() ? "cinema" : "single")
+    } else if (target.dataset.simpleResultAction === "organize") {
+      refs.galleryEditorPanel?.classList.toggle("hidden")
+      if (!refs.galleryEditorPanel?.classList.contains("hidden")) {
+        refs.galleryEditorPanel?.scrollIntoView({ block: "nearest" })
+      }
     } else {
       commands[target.dataset.simpleResultAction]?.click()
     }
@@ -12888,6 +13189,9 @@ function bindEvents() {
     refs.editMaskInput.click()
   })
   refs.maskDropzone.addEventListener("keydown", (event) => {
+    if (event.target !== refs.maskDropzone) {
+      return
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
       if (latestFileReadInteractionBlocked(FILE_READ_CHANNELS.editMask)) {
@@ -12993,6 +13297,7 @@ function bindEvents() {
 
   refs.previewSingleModeButton.addEventListener("click", () => {
     state.preview.mode = "single"
+    resetPreviewZoom()
     renderPreviewModal()
   })
   refs.previewCompareModeButton.addEventListener("click", () => {
@@ -13003,25 +13308,58 @@ function bindEvents() {
     resetPreviewZoom()
     renderPreviewModal()
   })
-  refs.previewZoomInButton?.addEventListener("click", () => changePreviewZoom(0.25))
+  refs.previewZoomInButton?.addEventListener("click", () => changePreviewZoom(0.25, { alignTopIfFreshZoom: isLikelyLongImageAsset() }))
   refs.previewZoomOutButton?.addEventListener("click", () => changePreviewZoom(-0.25))
   refs.previewZoomResetButton?.addEventListener("click", resetPreviewZoom)
-  refs.previewSinglePane?.addEventListener("wheel", handlePreviewWheel, { passive: false })
-  refs.previewSinglePane?.addEventListener("pointerdown", (event) => {
-    startPreviewDrag(event)
-    if (state.previewZoom.dragging) {
-      refs.previewSinglePane.setPointerCapture(event.pointerId)
-    }
+  ;[refs.previewSinglePane, refs.previewComparePane].filter(Boolean).forEach((pane) => {
+    pane.addEventListener("wheel", handlePreviewWheel, { passive: false })
+    pane.addEventListener("dblclick", () => {
+      if (state.previewZoom.scale > 1.01) {
+        resetPreviewZoom()
+      } else {
+        changePreviewZoom(1, { alignTopIfFreshZoom: isLikelyLongImageAsset() })
+      }
+    })
+    pane.addEventListener("pointerdown", (event) => {
+      startPreviewDrag(event)
+      if (state.previewZoom.dragging && typeof pane.setPointerCapture === "function") {
+        pane.setPointerCapture(event.pointerId)
+      }
+    })
+    pane.addEventListener("pointermove", movePreviewDrag)
+    pane.addEventListener("pointerup", stopPreviewDrag)
+    pane.addEventListener("pointercancel", stopPreviewDrag)
   })
-  refs.previewSinglePane?.addEventListener("pointermove", movePreviewDrag)
-  refs.previewSinglePane?.addEventListener("pointerup", stopPreviewDrag)
-  refs.previewSinglePane?.addEventListener("pointercancel", stopPreviewDrag)
-  refs.previewSingleImage?.addEventListener("dragstart", (event) => event.preventDefault())
+  ;[refs.previewSingleImage, refs.previewCompareSourceImage, refs.previewCompareResultImage]
+    .filter(Boolean)
+    .forEach((img) => img.addEventListener("dragstart", (event) => event.preventDefault()))
+  refs.previewModalBackdrop?.addEventListener("wheel", (event) => event.preventDefault(), { passive: false })
   refs.closePreviewButton.addEventListener("click", closePreview)
-  refs.previewModalBackdrop.addEventListener("click", closePreview)
+  let previewBackdropPointerDown = false
+  refs.previewModalBackdrop.addEventListener("pointerdown", (event) => {
+    previewBackdropPointerDown = event.target === refs.previewModalBackdrop
+  })
+  refs.previewModalBackdrop.addEventListener("click", (event) => {
+    if (previewBackdropPointerDown && event.target === refs.previewModalBackdrop) {
+      closePreview()
+    }
+    previewBackdropPointerDown = false
+  })
   refs.previewModal.addEventListener("click", (event) => {
     if (event.target === refs.previewModal) {
       closePreview()
+    }
+  })
+
+  window.addEventListener("dragover", (event) => {
+    if (event.dataTransfer?.types?.includes?.("Files")) {
+      event.preventDefault()
+    }
+  })
+  window.addEventListener("drop", (event) => {
+    if (event.dataTransfer?.types?.includes?.("Files")) {
+      event.preventDefault()
+      document.querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"))
     }
   })
 
@@ -13032,52 +13370,64 @@ function bindEvents() {
   })
 
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && refs.profileModal && !refs.profileModal.classList.contains("hidden")) {
-      closeProfileModal()
-      return
-    }
-
-    if (event.key === "Escape" && refs.teamChatModal && !refs.teamChatModal.classList.contains("hidden")) {
-      if (state.teamChatOpenMenuId) {
-        closeTeamChatMessageMenu()
+    if (event.key === "Escape") {
+      const activeSearch = document.activeElement instanceof HTMLInputElement
+        && document.activeElement.type === "search"
+        && document.activeElement.value.length > 0
+      if (activeSearch) {
         return
       }
-      closeTeamChatModal()
-      return
-    }
-
-    if (event.key === "Escape" && refs.changePasswordModal && !refs.changePasswordModal.classList.contains("hidden")) {
-      closeChangePasswordModal()
-      return
-    }
-
-    if (event.key === "Escape" && refs.bugReportModal && !refs.bugReportModal.classList.contains("hidden")) {
-      closeBugReportModal()
-      return
-    }
-    if (event.key === "Escape" && refs.adminConsoleModal && !refs.adminConsoleModal.classList.contains("hidden")) {
-      closeAdminConsoleModal()
-      return
-    }
-    if (event.key === "Escape" && refs.accountDropdownMenu && !refs.accountDropdownMenu.classList.contains("hidden")) {
-      closeAccountDropdownMenu()
-      refs.accountMenuTrigger?.focus()
-      return
-    }
-    if (event.key === "Escape" && refs.promptConfirmModal && !refs.promptConfirmModal.classList.contains("hidden")) {
-      cancelPendingPromptConfirmation()
-      return
-    }
-
-    if (event.key === "Escape" && !refs.previewModal.classList.contains("hidden")) {
-      closePreview()
-      return
-    }
-
-    if (event.key === "Escape" && refs.simpleMoreActionsMenu && !refs.simpleMoreActionsMenu.classList.contains("hidden")) {
-      closeSimpleMoreActions()
-      refs.simpleMoreActionsButton?.focus()
-      return
+      if (refs.promptConfirmModal && !refs.promptConfirmModal.classList.contains("hidden")) {
+        event.preventDefault()
+        cancelPendingPromptConfirmation()
+        return
+      }
+      if (refs.adminConsoleModal && !refs.adminConsoleModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeAdminConsoleModal()
+        return
+      }
+      if (refs.teamChatModal && !refs.teamChatModal.classList.contains("hidden")) {
+        event.preventDefault()
+        if (state.teamChatOpenMenuId) {
+          closeTeamChatMessageMenu()
+          return
+        }
+        closeTeamChatModal()
+        return
+      }
+      if (refs.profileModal && !refs.profileModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeProfileModal()
+        return
+      }
+      if (refs.changePasswordModal && !refs.changePasswordModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeChangePasswordModal()
+        return
+      }
+      if (refs.bugReportModal && !refs.bugReportModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeBugReportModal()
+        return
+      }
+      if (!refs.previewModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closePreview()
+        return
+      }
+      if (refs.accountDropdownMenu && !refs.accountDropdownMenu.classList.contains("hidden")) {
+        event.preventDefault()
+        closeAccountDropdownMenu()
+        refs.accountMenuTrigger?.focus()
+        return
+      }
+      if (refs.simpleMoreActionsMenu && !refs.simpleMoreActionsMenu.classList.contains("hidden")) {
+        event.preventDefault()
+        closeSimpleMoreActions()
+        refs.simpleMoreActionsButton?.focus()
+        return
+      }
     }
 
     if (document.body.classList.contains("auth-gate") || document.body.classList.contains("modal-open")) {
