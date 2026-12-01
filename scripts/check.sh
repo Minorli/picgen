@@ -14,5 +14,6 @@ if command -v node >/dev/null 2>&1; then
   node --check static/url-safety.mjs
   node --check static/simple-preview.mjs
   node --check static/admin-console.mjs
+  node --check static/global-templates.mjs
 fi
 uv run pytest

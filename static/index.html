@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.81">
+    <link rel="stylesheet" href="styles.css?v=0.1.82">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -239,15 +239,105 @@
             </aside>
 
             <section id="simpleScenarioPicker" class="simple-scenario-picker">
-              <header class="simple-section-header">
-                <div>
-                  <h2>想做什么图？</h2>
-                  <p>选择一个场景开始</p>
-                </div>
-              </header>
+              <div class="simple-global-library">
+                <header class="simple-section-header simple-library-header">
+                  <div>
+                    <h2>✦ 6人游全球高定大片样板库</h2>
+                    <p>20 套全球目的地黄金母版 · 选样板换几个词即出杂志封面大片，告别空白许愿</p>
+                  </div>
+                  <input id="simpleTemplateSearchInput" class="simple-tpl-search" type="search" aria-label="搜索全球目的地样板" placeholder="搜目的地：如 冰岛 / 京都 / 北海道 / 敦煌 / 瑞士 / 马代...">
+                </header>
+                <div id="simpleTemplateCategoryBar" class="simple-tpl-category-bar" role="tablist" aria-label="全球样板分类"></div>
+                <div id="simpleGlobalTemplateGrid" class="simple-global-tpl-grid" aria-live="polite"></div>
+              </div>
+
+              <div class="simple-tools-divider">
+                <h3>专项制图与改图工具</h3>
+                <span>路线地图 · 车型选车 · 榜单长图 · 局部改字去字 · 自由描述</span>
+              </div>
               <div id="simpleScenarioGrid" class="simple-scenario-grid" aria-live="polite"></div>
               <input id="simpleEditImageInput" class="hidden" type="file" accept="image/*">
             </section>
+
+            <form id="simpleGlobalTemplateForm" class="simple-scenario-form simple-global-tpl-form hidden" novalidate>
+              <header class="simple-form-header simple-tpl-form-header">
+                <button id="simpleTplBackButton" class="ux-icon-button" type="button" title="返回样板库" aria-label="返回样板库">
+                  <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-arrow-left"></use></svg>
+                </button>
+                <div class="simple-tpl-title-wrap">
+                  <h2 id="simpleTplTitle">全球高定样板</h2>
+                  <p id="simpleTplRegions"></p>
+                </div>
+                <div class="simple-tpl-quick-btns">
+                  <button id="simpleTplRandomizeButton" class="ux-button ux-button-secondary ux-button-sm" type="button" title="随机切换一套不重样的光影、字风与下半部版式组合">↻ 换大片灵感</button>
+                  <button id="simpleTplClearSlotsButton" class="ux-button ux-button-secondary ux-button-sm" type="button" title="清空示范文案，直接按提示填写新目的地">清空填新线路</button>
+                  <button id="simpleTplResetButton" class="ux-button ux-button-secondary ux-button-sm" type="button">恢复示范</button>
+                </div>
+              </header>
+
+              <section id="simpleTplVisualKnobs" class="simple-tpl-knobs" aria-label="大片视觉组合旋钮">
+                <div class="simple-knob-group">
+                  <label for="simpleTplLayoutSelect">下半部版式（防千篇一律）</label>
+                  <select id="simpleTplLayoutSelect" class="simple-select"></select>
+                </div>
+                <div class="simple-knob-group">
+                  <label for="simpleTplLightingSelect">摄影光影时段</label>
+                  <select id="simpleTplLightingSelect" class="simple-select"></select>
+                </div>
+                <div class="simple-knob-group">
+                  <label for="simpleTplFontSelect">主标题美术字</label>
+                  <select id="simpleTplFontSelect" class="simple-select"></select>
+                </div>
+              </section>
+
+              <div id="simpleTplSlotsGrid" class="simple-tpl-slots-grid"></div>
+
+              <div class="simple-tpl-extra-row">
+                <label class="simple-field-block">
+                  <span class="simple-field-label">画幅比例</span>
+                  <select id="simpleTplSizeSelect" class="simple-select">
+                    <option value="1088x2240" selected>9:19 手机海报（1088×2240）</option>
+                    <option value="1152x1536">3:4 小红书封面（1152×1536）</option>
+                    <option value="1024x1536">2:3 经典竖版（1024×1536）</option>
+                    <option value="1536x864">16:9 横幅头图（1536×864）</option>
+                    <option value="1024x1024">1:1 方形封面（1024×1024）</option>
+                  </select>
+                </label>
+                <label class="simple-field-block">
+                  <span class="simple-field-label">产品/行程 ID（选填）</span>
+                  <input id="simpleTplProductIdInput" class="simple-input" type="text" maxlength="64" placeholder="如 100654（留空不显示）">
+                </label>
+              </div>
+
+              <div class="simple-tpl-ref-bar">
+                <input id="simpleTplRefInput" type="file" accept="image/*" hidden>
+                <button id="simpleTplRefButton" class="ux-button ux-button-secondary ux-button-sm" type="button">+ 上传实拍参考图（可选）</button>
+                <span id="simpleTplRefMeta" class="helper-text">未选参考图时由模型按目的地实景生成</span>
+                <button id="simpleTplRefClearButton" class="text-button hidden" type="button">移除</button>
+              </div>
+
+              <section id="simpleTplTextPreviewCard" class="simple-text-preview" aria-label="样板文字核对">
+                <div class="simple-text-preview-header">
+                  <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-check"></use></svg>
+                  <strong>上屏关键文字实时核对</strong>
+                  <span>自动叠印左上官方 Logo</span>
+                </div>
+                <div id="simpleTplTextPreviewList" class="simple-text-preview-list"></div>
+              </section>
+
+              <div id="simpleTplAlert" class="ux-alert ux-alert-error hidden" role="alert">
+                <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-exclamation-circle"></use></svg>
+                <span id="simpleTplAlertText"></span>
+              </div>
+
+              <div class="simple-form-actions">
+                <button id="simpleTplSubmitButton" class="ux-button ux-button-primary" type="submit">
+                  <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-send"></use></svg>
+                  <span>开始生成大片</span>
+                </button>
+                <button id="simpleTplCancelButton" class="ux-button ux-button-secondary hidden" type="button">中断生成</button>
+              </div>
+            </form>
 
             <form id="simpleScenarioForm" class="simple-scenario-form hidden" novalidate>
               <header class="simple-form-header">
@@ -327,224 +417,156 @@
             </div>
 
             <section id="generatePanel" class="studio-card command-card">
-              <div class="section-title">
+              <div class="section-title prompt-header-row">
                 <h2>提示词</h2>
+                <div class="prompt-header-actions">
+                  <button id="toggleProTemplateDrawerButton" class="ghost-button pro-tpl-trigger-btn" type="button" aria-expanded="false">✦ 全球样板库 (20)</button>
+                  <button id="clearGenerateButton" class="text-button" type="button">清空</button>
+                </div>
               </div>
 
-              <label class="prompt-field">
-                <textarea id="generatePromptInput" rows="6" placeholder="宁静的山间湖泊，清晨薄雾，湖边有一座木屋，周围是茂密的松树，远处是雪山，自然光，超写实，细节丰富"></textarea>
-                <strong id="generatePromptCount" class="field-meter">0 字</strong>
-              </label>
-              <section class="prompt-mode-panel" aria-label="提示词控制方式">
-                <div class="prompt-mode-tabs">
-                  <label>
-                    <input type="radio" name="promptMode" value="free" checked>
-                    <span>
-                      <strong>精确提示词</strong>
-                      <small>默认原样发送，适合专业用户自己控制完整画面。</small>
-                    </span>
-                  </label>
-                  <label>
-                    <input type="radio" name="promptMode" value="recipe">
-                    <span>
-                      <strong>配方辅助</strong>
-                      <small>选择一个创作配方，只追加质量要求，不覆盖你的意图。</small>
-                    </span>
-                  </label>
+              <section id="proTemplateDrawer" class="pro-template-drawer hidden" aria-label="6人游全球高定样板库">
+                <div class="pro-tpl-drawer-top">
+                  <input id="proTemplateSearchInput" class="pro-tpl-search" type="search" aria-label="搜索全球样板" placeholder="搜目的地或主题：冰岛 / 京都 / 北海道 / 敦煌 / 瑞士 / 马代 / 对比...">
+                  <button id="closeProTemplateDrawerButton" class="text-button" type="button">收起</button>
                 </div>
-                <div id="recipeAssistPanel" class="recipe-assist-panel hidden">
-                  <div class="recipe-selector-row">
-                    <label>
-                      <span>创作配方</span>
-                      <select id="promptRecipeSelect">
-                        <option value="">选择配方</option>
-                      </select>
-                    </label>
-                    <button id="applyPromptRecipeButton" class="ghost-button" type="button">追加配方要求</button>
-                  </div>
-                  <p id="promptRecipeSummary" class="helper-text">配方只作为可选辅助，不会自动重写提示词。</p>
-                  <div id="promptRecipeCards" class="prompt-recipe-cards" aria-label="创作配方库"></div>
-                  <details id="effectivePromptPanel" class="effective-prompt-panel">
-                    <summary>查看最终发送提示词</summary>
-                    <pre id="effectivePromptPreview"></pre>
-                  </details>
-                </div>
+                <div id="proTemplateCategoryBar" class="pro-tpl-cat-bar"></div>
+                <div id="proTemplateCardsGrid" class="pro-tpl-cards-grid"></div>
               </section>
 
-              <details id="creativeBriefPanel" class="creative-brief-panel">
-                <summary>创意辅助（可选）</summary>
-                <p class="helper-text">自由提示词仍是主路径；这里只把你已有文案补成更清晰的旅行创作上下文，不会替你重写整段提示词。</p>
-                <div class="creative-brief-grid">
+              <section id="proActiveTemplatePanel" class="pro-active-tpl-panel hidden" aria-label="当前套用样板槽位联动">
+                <div class="pro-active-tpl-bar">
+                  <div class="pro-active-tpl-meta">
+                    <strong id="proActiveTemplateName">已套用样板</strong>
+                    <span id="proTemplateSyncBadge" class="tpl-sync-badge">槽位实时联动</span>
+                  </div>
+                  <div class="pro-active-tpl-actions">
+                    <button id="proTplRandomizeButton" class="text-button" type="button" title="随机切换光影、美术字与下半部版式">↻ 换灵感</button>
+                    <button id="proTplClearSlotsButton" class="text-button" type="button">清空填新词</button>
+                    <button id="proTplDetachButton" class="text-button" type="button" title="关闭样板栏，保留当前提示词自由修改">× 仅留正文</button>
+                  </div>
+                </div>
+                <div id="proTplKnobsRow" class="pro-tpl-knobs-row">
                   <label>
-                    <span>目的地 / 产品</span>
-                    <input id="creativeBriefDestinationInput" type="text" maxlength="160" placeholder="例如：京都红叶私家团">
+                    <span>下半部版式</span>
+                    <select id="proTplLayoutSelect"></select>
                   </label>
                   <label>
-                    <span>目标人群</span>
-                    <input id="creativeBriefAudienceInput" type="text" maxlength="160" placeholder="例如：高净值家庭、蜜月客人">
+                    <span>摄影光影</span>
+                    <select id="proTplLightingSelect"></select>
                   </label>
                   <label>
-                    <span>投放渠道</span>
-                    <input id="creativeBriefChannelInput" type="text" maxlength="160" placeholder="例如：朋友圈海报、公众号头图">
-                  </label>
-                  <label>
-                    <span>气质方向</span>
-                    <input id="creativeBriefMoodInput" type="text" maxlength="200" placeholder="例如：酒店质感、色彩克制、电影光影">
-                  </label>
-                  <label>
-                    <span>必须保留</span>
-                    <input id="creativeBriefMustHaveInput" type="text" maxlength="300" placeholder="例如：真实目的地感、人物不过度摆拍">
-                  </label>
-                  <label>
-                    <span>避免出现</span>
-                    <input id="creativeBriefAvoidInput" type="text" maxlength="300" placeholder="例如：廉价旅行社风、夸张文字、过饱和">
+                    <span>标题美术字</span>
+                    <select id="proTplFontSelect"></select>
                   </label>
                 </div>
-                <div class="creative-brief-actions">
-                  <button id="applyCreativeBriefButton" class="ghost-button" type="button">补充到提示词</button>
-                  <button id="askBotCreativeBriefButton" class="text-button" type="button">@GPT-BOT 优化建议</button>
+                <details id="proTplSlotsDetails" class="pro-tpl-slots-details" open>
+                  <summary>替换关键字槽位（自动同步至下方提示词全文）</summary>
+                  <div id="proTplSlotsGrid" class="pro-tpl-slots-grid"></div>
+                </details>
+              </section>
+
+              <label class="prompt-field">
+                <textarea id="generatePromptInput" rows="6" placeholder="直接描述海报画面与文案，或点击右上角「✦ 全球样板库 (20)」选一套高定母版快速换词..."></textarea>
+                <strong id="generatePromptCount" class="field-meter">0 字</strong>
+              </label>
+
+              <div id="wishfulPromptGuardBar" class="wishful-guard-bar hidden" role="region" aria-label="简短提示词大片增强建议">
+                <span id="wishfulGuardText" class="wishful-guard-text">检测到简短主题词：直接生成将自动启用高定构图护栏，您也可以一键展开完整导演提示词。</span>
+                <div class="wishful-guard-actions">
+                  <button id="wishfulLoadMatchedTplButton" class="ghost-button compact-guard-btn hidden" type="button"></button>
+                  <button id="wishfulUpgradePromptButton" class="ghost-button compact-guard-btn" type="button">✦ 展开大片光影与美术字提示词</button>
                 </div>
-              </details>
-
-              <div class="tag-row" aria-label="生成提示词快捷片段">
-                <button class="prompt-chip" type="button" data-target="generate" data-snippet="高级旅行海报质感，商业摄影风格">高级旅行</button>
-                <button class="prompt-chip" type="button" data-target="generate" data-snippet="精致商业海报，构图稳定，主体突出">精致海报</button>
-                <button class="prompt-chip" type="button" data-target="generate" data-snippet="精品酒店场景，真实材质，精致光影">酒店质感</button>
-                <button class="prompt-chip" type="button" data-target="generate" data-snippet="山野度假氛围，户外自然，生活方式摄影">山野度假</button>
-                <button class="prompt-chip" type="button" data-target="generate" data-snippet="电影感构图，光影克制，氛围高级">电影光影</button>
-                <button class="prompt-chip" type="button" data-target="generate" data-snippet="色彩克制，统一色调，画面高级">色彩克制</button>
               </div>
 
-              <div class="intent-rail" aria-label="生成方式">
-                <button id="freshGenerateMode" class="intent-tab active" type="button">全新开题</button>
-                <button id="variantGenerateMode" class="intent-tab" type="button">基于当前结果延展</button>
-              </div>
-              <p id="generateIntentHint" class="helper-text">全新开题会忽略当前结果，适合重新换题。若只是想换风格、光线、材质或色调，请用“基于当前结果延展”。</p>
-              <div id="variantSourceCard" class="variant-source-card hidden">
-                <span>当前参考图</span>
-                <strong id="variantSourceName">尚未生成结果</strong>
-                <p id="variantSourceHint" class="helper-text">延展会优先保留主体和构图关系，只调整你这次说的变化方向。</p>
+              <div id="variantIntentContainer" class="variant-intent-container hidden">
+                <div class="intent-rail" aria-label="生成方式">
+                  <button id="freshGenerateMode" class="intent-tab active" type="button">全新开题</button>
+                  <button id="variantGenerateMode" class="intent-tab" type="button">基于当前结果延展</button>
+                </div>
+                <div id="variantSourceCard" class="variant-source-card hidden">
+                  <span>当前参考图</span>
+                  <strong id="variantSourceName">尚未生成结果</strong>
+                  <p id="variantSourceHint" class="helper-text">延展会优先保留主体和构图关系，只调整你这次说的变化方向。</p>
+                </div>
               </div>
               <p id="variantSuggestion" class="inline-hint hidden">检测到你像是在做续改。如果你希望“还是同一张图，只是换个风格/灯光/氛围”，请切到“基于当前结果延展”。</p>
 
-              <section class="studio-block">
-                <div class="section-title">
-                  <h2>参考图（可选）</h2>
-                  <button id="clearGenerateReferenceButton" class="icon-button hidden" type="button" aria-label="移除参考图">×</button>
-                </div>
-                <div class="reference-pair">
-                  <div id="styleReferenceDropzone" class="reference-dropzone" tabindex="0" role="button" aria-label="上传或替换风格模板">
-                    <input id="styleReferenceInput" type="file" accept="image/*" hidden>
-                    <div class="upload-icon" aria-hidden="true">▧</div>
-                    <div>
-                      <strong id="styleReferenceTitle">左：风格模板</strong>
-                      <p id="styleReferenceMeta" class="helper-text">取色调、材质、光影和版式氛围。</p>
-                    </div>
-                  </div>
-                  <div id="materialReferenceDropzone" class="reference-dropzone" tabindex="0" role="button" aria-label="上传或替换素材图">
-                    <input id="materialReferenceInput" type="file" accept="image/*" hidden>
-                    <div class="upload-icon" aria-hidden="true">▣</div>
-                    <div>
-                      <strong id="materialReferenceTitle">右：素材图</strong>
-                      <p id="materialReferenceMeta" class="helper-text">保留主体、结构、文字和可识别信息。</p>
-                    </div>
-                  </div>
-                </div>
-                <p id="generateReferenceMeta" class="helper-text">两张都上传时默认生成 3 张效果图；仅上传右侧素材时按单参考图生成。</p>
-              </section>
-
               <section class="studio-block model-block">
-                <h2 class="compact-title">图像尺寸</h2>
+                <div class="size-and-count-header">
+                  <h2 class="compact-title">画幅比例</h2>
+                  <div class="sample-count-segmented" role="group" aria-label="生成数量">
+                    <span class="sample-count-label">出图数</span>
+                    <button type="button" class="sample-seg-btn active" data-sample-count="1">1张</button>
+                    <button type="button" class="sample-seg-btn" data-sample-count="2">2张</button>
+                    <button type="button" class="sample-seg-btn" data-sample-count="3">3张</button>
+                    <input id="generateSampleCountInput" type="number" min="1" max="3" step="1" value="1" hidden>
+                  </div>
+                </div>
                 <div class="size-picker">
-                  <label><input type="radio" name="visualSize" value="1088x2240"><span>6人游<small>1088x2240</small></span></label>
-                  <label><input type="radio" name="visualSize" value="1152x1536"><span>3:4 封面<small>1152x1536</small></span></label>
-                  <label><input type="radio" name="visualSize" value="1024x1536"><span>2:3<small>1024x1536</small></span></label>
-                  <label><input type="radio" name="visualSize" value="1536x1024"><span>3:2<small>1536x1024</small></span></label>
-                  <label><input type="radio" name="visualSize" value="1536x864"><span>16:9 横幅<small>1536x864</small></span></label>
-                  <label><input type="radio" name="visualSize" value="1024x1024"><span>1:1<small>1024x1024</small></span></label>
-                  <label><input type="radio" name="visualSize" value="2048x2048"><span>2K 方图<small>2048x2048</small></span></label>
-                  <label><input type="radio" name="visualSize" value="3840x2160"><span>4K 横版<small>3840x2160</small></span></label>
-                  <label><input type="radio" name="visualSize" value="2160x3840"><span>4K 竖版<small>2160x3840</small></span></label>
-                  <label><input type="radio" name="visualSize" value="auto"><span>智能比例<small>Auto</small></span></label>
+                  <label><input type="radio" name="visualSize" value="1088x2240"><span>9:19 海报<small>1088×2240</small></span></label>
+                  <label><input type="radio" name="visualSize" value="1152x1536"><span>3:4 封面<small>1152×1536</small></span></label>
+                  <label><input type="radio" name="visualSize" value="1024x1536"><span>2:3 竖版<small>1024×1536</small></span></label>
+                  <label><input type="radio" name="visualSize" value="1536x1024"><span>3:2 横版<small>1536×1024</small></span></label>
+                  <label><input type="radio" name="visualSize" value="1536x864"><span>16:9 横幅<small>1536×864</small></span></label>
+                  <label><input type="radio" name="visualSize" value="1024x1024"><span>1:1 方图<small>1024×1024</small></span></label>
+                  <label><input type="radio" name="visualSize" value="auto"><span>自动比例<small>Auto</small></span></label>
                   <label><input type="radio" name="visualSize" value="custom"><span>自定义<small>W × H</small></span></label>
                 </div>
 
-                <div class="field size-field">
-                  <span>尺寸</span>
+                <div id="customSizeManualField" class="field size-field hidden">
                   <div class="size-stack">
                     <select id="generateSizePreset" hidden aria-hidden="true" tabindex="-1">
                       <option value="auto">自动</option>
-                      <option value="128x128">超小 128 x 128</option>
-                      <option value="256x256">256 x 256</option>
-                      <option value="512x512">512 x 512</option>
-                      <option value="768x768">768 x 768</option>
                       <option value="1024x1024">1024 x 1024</option>
                       <option value="1536x864">16:9 横版 1536 x 864</option>
                       <option value="1536x1024">横版 1536 x 1024</option>
                       <option value="1024x1536">竖版 1024 x 1536</option>
                       <option value="1152x1536">3:4 封面 1152 x 1536</option>
                       <option value="1088x2240">6人游 1088 x 2240</option>
-                      <option value="2048x2048">2K 2048 x 2048</option>
-                      <option value="3840x2160">4K 横版 3840 x 2160</option>
-                      <option value="2160x3840">4K 竖版 2160 x 3840</option>
                       <option value="custom">自定义尺寸</option>
                     </select>
                     <div class="size-manual-row">
-                      <input id="generateWidthInput" type="number" min="64" max="3840" step="2" aria-label="自定义宽度" placeholder="宽">
+                      <input id="generateWidthInput" type="number" min="64" max="3840" step="2" aria-label="自定义宽度" placeholder="宽 (px)">
                       <span class="size-divider" aria-hidden="true">×</span>
-                      <input id="generateHeightInput" type="number" min="64" max="3840" step="2" aria-label="自定义高度" placeholder="高">
+                      <input id="generateHeightInput" type="number" min="64" max="3840" step="2" aria-label="自定义高度" placeholder="高 (px)">
                     </div>
-                    <small class="helper-text">范围 64–3840 px，宽高比 ≤ 3:1，总像素 ≤ 829 万（如 3840×2160）。</small>
+                    <small class="helper-text">输入偶数像素宽高（宽高比 ≤ 3:1）。</small>
                   </div>
                 </div>
-
-                <details class="advanced-params">
-                  <summary>高级参数</summary>
-                  <div class="param-grid">
-                    <label>
-                      <span>质量</span>
-                      <select id="qualitySelect">
-                        <option value="auto">Auto</option>
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high" selected>High</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span>背景</span>
-                      <select id="backgroundSelect">
-                        <option value="auto">Auto</option>
-                        <option value="opaque">Opaque</option>
-                        <option value="transparent">Transparent</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span>输出格式</span>
-                      <select id="outputFormatSelect">
-                        <option value="png">PNG</option>
-                        <option value="jpeg">JPEG</option>
-                        <option value="webp">WebP</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span>压缩质量</span>
-                      <input id="outputCompressionInput" type="number" min="0" max="100" step="1" value="100">
-                    </label>
-                    <label>
-                      <span>内容审核</span>
-                      <select id="moderationSelect">
-                        <option value="auto">Auto</option>
-                        <option value="low">Low</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span>生成数量</span>
-                      <input id="generateSampleCountInput" type="number" min="1" max="3" step="1" inputmode="numeric" placeholder="默认 1">
-                      <small id="generateSampleCountHint">纯文字生图可填 1-3；其他模式按现有逻辑。</small>
-                    </label>
-                  </div>
-                </details>
               </section>
+
+              <details id="referenceAssetsDetails" class="studio-block reference-collapsible">
+                <summary class="reference-collapsible-summary">
+                  <span>参考图 / 实拍素材（可选，支持拖拽与 Ctrl+V）</span>
+                  <strong id="referenceSummaryBadge" class="ref-summary-badge">未添加</strong>
+                </summary>
+                <div class="reference-collapsible-body">
+                  <div class="section-title" style="margin-bottom:8px;">
+                    <span class="helper-text">左槽取色调风格，右槽保实景主体；可单传或双传</span>
+                    <button id="clearGenerateReferenceButton" class="icon-button hidden" type="button" aria-label="移除参考图">×</button>
+                  </div>
+                  <div class="reference-pair">
+                    <div id="styleReferenceDropzone" class="reference-dropzone" tabindex="0" role="button" aria-label="上传或替换风格模板">
+                      <input id="styleReferenceInput" type="file" accept="image/*" hidden>
+                      <div class="upload-icon" aria-hidden="true">▧</div>
+                      <div>
+                        <strong id="styleReferenceTitle">左：风格模板</strong>
+                        <p id="styleReferenceMeta" class="helper-text">取色调、材质、光影和版式氛围。</p>
+                      </div>
+                    </div>
+                    <div id="materialReferenceDropzone" class="reference-dropzone" tabindex="0" role="button" aria-label="上传或替换素材图">
+                      <input id="materialReferenceInput" type="file" accept="image/*" hidden>
+                      <div class="upload-icon" aria-hidden="true">▣</div>
+                      <div>
+                        <strong id="materialReferenceTitle">右：素材图</strong>
+                        <p id="materialReferenceMeta" class="helper-text">保留主体、结构、文字和可识别信息。</p>
+                      </div>
+                    </div>
+                  </div>
+                  <p id="generateReferenceMeta" class="helper-text">仅上传右侧素材时按单参考图生成。</p>
+                </div>
+              </details>
 
               <div class="run-options">
                 <div class="logo-run-toggle">
@@ -566,7 +588,6 @@
               <div class="primary-run-row">
                 <button id="generateButton" class="primary-button" type="button">▶ 开始海报生成 <kbd>Ctrl ↵</kbd></button>
                 <button id="cancelRequestButton" class="cancel-request-button hidden" type="button">中断生成</button>
-                <button id="clearGenerateButton" class="ghost-button" type="button">清空</button>
               </div>
             </section>
 
@@ -802,13 +823,19 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
                   </div>
                   <div id="resultActions" class="result-actions hidden">
                     <a id="downloadButton" class="primary-button result-primary-action disabled-link" href="#" download="picgen-output.png" aria-disabled="true">下载带 6 人游 LOGO 成品</a>
-                    <button id="downloadOriginalButton" class="ghost-button" type="button" disabled>原始底图</button>
                     <button id="continueEditButton" class="ghost-button emphasized-action" type="button" disabled>继续编辑</button>
-                    <button id="startVariantButton" class="ghost-button" type="button" disabled>基于结果再生成</button>
-                    <button id="previewCompareButton" class="ghost-button" type="button" disabled>前后对比</button>
-                    <button id="showVersionsButton" class="ghost-button" type="button" disabled>版本记录</button>
-                    <button id="saveGroupAssetButton" class="ghost-button" type="button" disabled>存入部门群</button>
-                    <button id="copyPromptButton" class="ghost-button" type="button">复制提示词</button>
+                    <button id="startVariantButton" class="ghost-button" type="button" disabled>基于结果延展</button>
+                    <button id="previewCompareButton" class="ghost-button pro-only-action" type="button" disabled>前后对比</button>
+                    <button id="proShareResultButton" class="ghost-button pro-only-action" type="button" disabled>分享</button>
+                    <div class="pro-more-actions pro-only-action">
+                      <button id="proMoreActionsButton" class="ghost-button" type="button" aria-haspopup="menu" aria-expanded="false">更多 ▾</button>
+                      <div id="proMoreActionsMenu" class="simple-more-menu pro-more-menu hidden" role="menu">
+                        <button id="downloadOriginalButton" type="button" role="menuitem" disabled>下载原始无标底图</button>
+                        <button id="showVersionsButton" type="button" role="menuitem" disabled>查看版本记录</button>
+                        <button id="saveGroupAssetButton" type="button" role="menuitem" disabled>存入部门群资产</button>
+                        <button id="copyPromptButton" type="button" role="menuitem">复制本次提示词</button>
+                      </div>
+                    </div>
                     <button id="simpleShareResultButton" class="ux-button ux-button-secondary simple-result-action" type="button" disabled>
                       <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-share-alt"></use></svg>
                       <span>分享</span>
@@ -893,189 +920,194 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
                       <button id="submitShareResultButton" class="primary-button" type="button">分享这张图</button>
                     </div>
                   </div>
+                  <div id="proInlineReviewRow" class="pro-inline-review-row">
+                    <div id="copyrightRiskPanel" class="risk-panel hidden">
+                      <div class="risk-panel-title">
+                        <span>版权风险提醒</span>
+                        <strong id="copyrightRiskStatus">等待检查</strong>
+                        <button id="retryResultReviewButton" class="text-button" type="button">重新检查</button>
+                      </div>
+                      <p id="copyrightRiskText">生成完成后自动检查。</p>
+                    </div>
+                    <div id="textFidelityPanel" class="risk-panel text-fidelity-panel hidden">
+                      <div class="risk-panel-title">
+                        <span>文字一致性</span>
+                        <strong id="textFidelityStatus">等待检查</strong>
+                      </div>
+                      <p id="textFidelityText">生成完成后自动检查用户文案。</p>
+                    </div>
+                  </div>
                 </article>
               </div>
+
+              <div class="feedback-strip">
+                <p id="errorMessage" class="error-text" role="alert"></p>
+                <details id="errorDetails" class="error-details hidden">
+                  <summary>技术详情（出问题时给技术同事看）</summary>
+                  <pre id="errorDetailsText"></pre>
+                </details>
+              </div>
             </section>
 
-            <section class="dashboard-row">
-              <section class="studio-card progress-card">
-                <div class="task-card-title">
-                  <h2>请求进度</h2>
-                  <button id="refreshJobsButton" class="text-button" type="button">刷新</button>
-                </div>
-                <div id="progressInspectorItem" class="progress-inspector hidden">
-                  <span id="progressStageLabel">等待阶段</span>
-                  <strong id="progressElapsed">0.0s</strong>
-                  <div class="request-progress-track" aria-hidden="true">
-                    <div id="requestProgressFill" class="request-progress-fill"></div>
-                  </div>
-                  <p id="progressHint" class="progress-hint">准备发送请求。</p>
-                </div>
-                <p class="idle-note">发起请求后，这里显示本地代理与上游响应进度。</p>
-                <div id="jobCenterList" class="job-center-list"></div>
-                <p id="jobCenterEmpty" class="empty-history">暂无任务。</p>
-                <button id="loadMoreJobsButton" class="text-button hidden" type="button">加载更早任务</button>
-              </section>
+            <details id="diagnosticsDrawer" class="studio-card diagnostics-drawer">
+              <summary class="diagnostics-drawer-summary">
+                <span>任务队列、参数摘要与运行诊断</span>
+                <small>点击展开任务历史、落盘信息与高级通道设置</small>
+              </summary>
+              <div class="diagnostics-drawer-body">
+                <section class="dashboard-row">
+                  <section class="studio-card progress-card">
+                    <div class="task-card-title">
+                      <h2>请求进度与任务</h2>
+                      <button id="refreshJobsButton" class="text-button" type="button">刷新</button>
+                    </div>
+                    <div id="progressInspectorItem" class="progress-inspector hidden">
+                      <span id="progressStageLabel">等待阶段</span>
+                      <strong id="progressElapsed">0.0s</strong>
+                      <div class="request-progress-track" aria-hidden="true">
+                        <div id="requestProgressFill" class="request-progress-fill"></div>
+                      </div>
+                      <p id="progressHint" class="progress-hint">准备发送请求。</p>
+                    </div>
+                    <p class="idle-note">这里记录您的生图与改图任务状态。</p>
+                    <div id="jobCenterList" class="job-center-list"></div>
+                    <p id="jobCenterEmpty" class="empty-history">暂无任务。</p>
+                    <button id="loadMoreJobsButton" class="text-button hidden" type="button">加载更早任务</button>
+                  </section>
 
-              <section class="studio-card inspector-card">
-                <h2>参数摘要</h2>
-                <div class="inspector-grid">
-                  <div class="inspector-item">
-                    <span>当前文案</span>
-                    <strong id="resultPrompt" class="result-prompt">还没有结果。</strong>
-                  </div>
-                  <div class="inspector-item">
-                    <span>元信息</span>
-                    <strong id="resultMeta"> </strong>
-                  </div>
-                  <div class="inspector-item">
-                    <span>请求耗时</span>
-                    <strong id="resultTiming"> </strong>
-                  </div>
-                  <div class="inspector-item">
-                    <span>本地落盘</span>
-                    <strong id="resultStorage"> </strong>
-                  </div>
-                  <div class="inspector-item">
-                    <span>用户用量</span>
-                    <strong id="userUsageSummary">登录后自动统计。</strong>
-                  </div>
-                </div>
-                <div id="copyrightRiskPanel" class="risk-panel hidden">
-                  <div class="risk-panel-title">
-                    <span>版权风险提醒</span>
-                    <strong id="copyrightRiskStatus">等待检查</strong>
-                    <button id="retryResultReviewButton" class="text-button" type="button">重新检查</button>
-                  </div>
-                  <p id="copyrightRiskText">生成完成后自动检查。</p>
-                </div>
-                <div id="textFidelityPanel" class="risk-panel text-fidelity-panel hidden">
-                  <div class="risk-panel-title">
-                    <span>文字一致性</span>
-                    <strong id="textFidelityStatus">等待检查</strong>
-                  </div>
-                  <p id="textFidelityText">生成完成后自动检查用户文案。</p>
-                </div>
-                <div id="adminQuickEntryCard" class="admin-quick-entry hidden">
-                  <div>
-                    <strong>平台管理与高级通道</strong>
-                    <span id="adminQuickSummary">用户组织、密码审批、满意度看板与模型路由已整合至独立控制台。</span>
-                  </div>
-                  <button id="openAdminQuickButton" class="ghost-button" type="button">打开控制台</button>
-                </div>
-              </section>
-            </section>
+                  <section class="studio-card inspector-card">
+                    <h2>参数摘要</h2>
+                    <div class="inspector-grid">
+                      <div class="inspector-item">
+                        <span>当前文案</span>
+                        <strong id="resultPrompt" class="result-prompt">还没有结果。</strong>
+                      </div>
+                      <div class="inspector-item">
+                        <span>元信息</span>
+                        <strong id="resultMeta"> </strong>
+                      </div>
+                      <div class="inspector-item">
+                        <span>请求耗时</span>
+                        <strong id="resultTiming"> </strong>
+                      </div>
+                      <div class="inspector-item">
+                        <span>本地落盘</span>
+                        <strong id="resultStorage"> </strong>
+                      </div>
+                      <div class="inspector-item">
+                        <span>用户用量</span>
+                        <strong id="userUsageSummary">登录后自动统计。</strong>
+                      </div>
+                    </div>
+                    <div id="adminQuickEntryCard" class="admin-quick-entry hidden">
+                      <div>
+                        <strong>平台管理与高级通道</strong>
+                        <span id="adminQuickSummary">用户组织、密码审批、满意度看板与模型路由已整合至独立控制台。</span>
+                      </div>
+                      <button id="openAdminQuickButton" class="ghost-button" type="button">打开控制台</button>
+                    </div>
+                  </section>
+                </section>
 
-            <div id="connectionSettingsAnchor" class="hidden" aria-hidden="true"></div>
-            <section id="connectionSettings" class="studio-card settings-drawer hidden">
-              <div class="section-title">
-                <h2>管理员高级设置</h2>
-                <button id="saveSettingsButton" class="ghost-button" type="button">保存本地配置</button>
+                <div id="connectionSettingsAnchor" class="hidden" aria-hidden="true"></div>
+                <section id="connectionSettings" class="studio-card settings-drawer hidden">
+                  <div class="section-title">
+                    <h2>管理员通道与模型覆盖</h2>
+                    <button id="saveSettingsButton" class="ghost-button" type="button">保存本地配置</button>
+                  </div>
+                  <div class="transport-toggle" role="radiogroup" aria-label="图像通道">
+                    <span class="transport-label">图像通道</span>
+                    <label class="transport-option">
+                      <input type="radio" name="imageTransport" value="auto" checked>
+                      <span>自动<small>按尺寸和输入图路由</small></span>
+                    </label>
+                    <label class="transport-option">
+                      <input type="radio" name="imageTransport" value="images">
+                      <span>Images API<small>原生尺寸优先</small></span>
+                    </label>
+                    <label class="transport-option">
+                      <input type="radio" name="imageTransport" value="responses">
+                      <span>Responses API<small>强制使用 Responses</small></span>
+                    </label>
+                  </div>
+                  <p id="imageTransportHint" class="helper-text">自动模式由服务端根据尺寸、模式和输入图选择实际通道。</p>
+                  <div class="settings-grid">
+                    <label>
+                      <span>自定义上游 API Key</span>
+                      <div class="secret-field">
+                        <input id="apiKeyInput" type="password" autocomplete="new-password" placeholder="填入新 key 后保存替换" spellcheck="false">
+                      </div>
+                    </label>
+                    <label>
+                      <span>生成接口 URL</span>
+                      <input id="generateUrlInput" type="url" placeholder="https://.../v1/images/generations" spellcheck="false">
+                    </label>
+                    <label>
+                      <span>编辑接口 URL</span>
+                      <input id="editUrlInput" type="url" placeholder="https://.../v1/images/edits" spellcheck="false">
+                    </label>
+                    <label>
+                      <span>Responses 图像接口 URL</span>
+                      <input id="responsesUrlInput" type="url" placeholder="https://.../v1/responses" spellcheck="false">
+                    </label>
+                    <label>
+                      <span>Images 生成模型</span>
+                      <input id="generateModelInput" type="text" placeholder="gpt-image-2.6-sunburst" spellcheck="false" list="openaiImagesModels">
+                    </label>
+                    <label>
+                      <span>Images 编辑模型</span>
+                      <input id="editModelInput" type="text" placeholder="gpt-image-2.6-sunburst" spellcheck="false" list="openaiImagesModels">
+                    </label>
+                    <label>
+                      <span>Responses 主模型</span>
+                      <input id="responsesModelInput" type="text" placeholder="gpt-6-astra" spellcheck="false" list="openaiResponsesModels">
+                    </label>
+                    <label>
+                      <span>Responses 思考等级</span>
+                      <select id="responsesReasoningEffortSelect">
+                        <option value="" selected>服务端默认</option>
+                        <option value="low">low</option>
+                        <option value="medium">medium</option>
+                        <option value="high">high</option>
+                        <option value="xhigh">xhigh</option>
+                        <option value="max">max</option>
+                        <option value="ultra">ultra</option>
+                      </select>
+                    </label>
+                  </div>
+                  <datalist id="openaiImagesModels">
+                    <option value="gpt-image-2.6-sunburst"></option>
+                    <option value="gpt-image-2.6-flare"></option>
+                    <option value="gpt-image-2.5-sunburst"></option>
+                    <option value="gpt-image-2.5-flare"></option>
+                    <option value="gpt-image-2"></option>
+                    <option value="gpt-image-1.5"></option>
+                    <option value="gpt-image-1"></option>
+                  </datalist>
+                  <datalist id="openaiResponsesModels">
+                    <option value="gpt-6-astra"></option>
+                    <option value="gpt-5.6-sol"></option>
+                    <option value="gpt-5.6-terra"></option>
+                    <option value="gpt-5.6-luna"></option>
+                  </datalist>
+                  <p id="settingsHint" class="helper-text">这些覆盖项只对管理员生效；留空时使用服务端配置。</p>
+                </section>
+
+                <details class="debug-panel">
+                  <summary>调试信息</summary>
+                  <pre id="debugOutput">等待操作。</pre>
+                </details>
+
+                <details class="raw-response">
+                  <summary>查看上游响应</summary>
+                  <pre id="rawResponseOutput">{}</pre>
+                </details>
               </div>
-              <div class="transport-toggle" role="radiogroup" aria-label="图像通道">
-                <span class="transport-label">图像通道</span>
-                <label class="transport-option">
-                  <input type="radio" name="imageTransport" value="auto" checked>
-                  <span>自动<small>按尺寸和输入图路由</small></span>
-                </label>
-                <label class="transport-option">
-                  <input type="radio" name="imageTransport" value="images">
-                  <span>Images API<small>原生尺寸优先</small></span>
-                </label>
-                <label class="transport-option">
-                  <input type="radio" name="imageTransport" value="responses">
-                  <span>Responses API<small>强制使用 Responses</small></span>
-                </label>
-              </div>
-              <p id="imageTransportHint" class="helper-text">自动模式由服务端根据尺寸、模式和输入图选择实际通道。</p>
-              <div class="settings-grid">
-                <label>
-                  <span>自定义上游 API Key</span>
-                  <div class="secret-field">
-                    <input id="apiKeyInput" type="password" autocomplete="new-password" placeholder="填入新 key 后保存替换" spellcheck="false">
-                  </div>
-                </label>
-                <label>
-                  <span>生成接口 URL</span>
-                  <input id="generateUrlInput" type="url" placeholder="https://.../v1/images/generations" spellcheck="false">
-                </label>
-                <label>
-                  <span>编辑接口 URL</span>
-                  <input id="editUrlInput" type="url" placeholder="https://.../v1/images/edits" spellcheck="false">
-                </label>
-                <label>
-                  <span>Responses 图像接口 URL</span>
-                  <input id="responsesUrlInput" type="url" placeholder="https://.../v1/responses" spellcheck="false">
-                </label>
-                <label>
-                  <span>Images 生成模型</span>
-                  <input id="generateModelInput" type="text" placeholder="gpt-image-2.5-sunburst" spellcheck="false" list="openaiImagesModels">
-                </label>
-                <label>
-                  <span>Images 编辑模型</span>
-                  <input id="editModelInput" type="text" placeholder="gpt-image-2.5-sunburst" spellcheck="false" list="openaiImagesModels">
-                </label>
-                <label>
-                  <span>Responses 主模型</span>
-                  <input id="responsesModelInput" type="text" placeholder="gpt-6-astra" spellcheck="false" list="openaiResponsesModels">
-                </label>
-                <label>
-                  <span>Responses 思考等级</span>
-                  <select id="responsesReasoningEffortSelect">
-                    <option value="" selected>服务端默认</option>
-                    <option value="low">low</option>
-                    <option value="medium">medium</option>
-                    <option value="high">high</option>
-                    <option value="xhigh">xhigh</option>
-                    <option value="max">max</option>
-                    <option value="ultra">ultra</option>
-                  </select>
-                </label>
-              </div>
-              <datalist id="openaiImagesModels">
-                <option value="gpt-image-2.6-sunburst"></option>
-                <option value="gpt-image-2.6-flare"></option>
-                <option value="gpt-image-2.5-sunburst"></option>
-                <option value="gpt-image-2.5-flare"></option>
-                <option value="gpt-image-2"></option>
-                <option value="gpt-image-1.5"></option>
-                <option value="gpt-image-1"></option>
-              </datalist>
-              <datalist id="openaiResponsesModels">
-                <option value="gpt-6-astra"></option>
-                <option value="gpt-5.6-sol"></option>
-                <option value="gpt-5.6-terra"></option>
-                <option value="gpt-5.6-luna"></option>
-              </datalist>
-              <p id="settingsHint" class="helper-text">这些覆盖项只对管理员生效；留空时使用服务端配置。自定义 URL 必须同时填写对应 Key；一个 Key 只能覆盖同一来源的自定义端点。</p>
-            </section>
-
-            <div class="feedback-strip">
-              <p id="errorMessage" class="error-text" role="alert"></p>
-              <details id="errorDetails" class="error-details hidden">
-                <summary>技术详情（出问题时给技术同事看）</summary>
-                <pre id="errorDetailsText"></pre>
-              </details>
-            </div>
-
-            <details class="debug-panel">
-              <summary>调试信息</summary>
-              <pre id="debugOutput">等待操作。</pre>
-            </details>
-
-            <details class="raw-response">
-              <summary>查看上游响应</summary>
-              <pre id="rawResponseOutput">{}</pre>
             </details>
           </section>
         </main>
 
       </div>
-
-      <footer class="system-footer">
-        <span>PicGen Console　v0.1.81</span>
-        <span>本地代理保存结果到 <strong>data/outputs</strong></span>
-      </footer>
     </div>
 
     <div id="changePasswordModal" class="change-password-modal hidden" aria-hidden="true">
@@ -1536,6 +1568,6 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.81" type="module"></script>
+    <script src="app.js?v=0.1.82" type="module"></script>
   </body>
 </html>

@@ -13,7 +13,7 @@ def test_legacy_responses_model_storage_is_migrated_once() -> None:
     settings_js = (ROOT_DIR / "static" / "responses-settings.mjs").read_text(encoding="utf-8")
 
     assert 'const DEPRECATED_RESPONSES_MODELS = new Set(["gpt-5.4"])' in app_js
-    assert 'from "./responses-settings.mjs?v=0.1.81"' in app_js
+    assert 'from "./responses-settings.mjs?v=0.1.82"' in app_js
     assert 'const LEGACY_DEFAULT_RESPONSES_MODEL = "gpt-5.5"' in settings_js
     assert "const RESPONSES_MODEL_STORAGE_VERSION = 5" in settings_js
     assert "function migrateStoredResponsesSettings" in settings_js
@@ -38,7 +38,7 @@ def test_logo_overlay_uses_uploaded_asset_without_ai_guidance() -> None:
     assert 'const COMPANY_LOGO_URL = "6renyou.png"' in app_js
     assert "composeLogoOverlayForCandidates" in app_js
     assert "createOfficialLogoCanvas" in app_js
-    assert 'from "./logo-placement.mjs?v=0.1.81"' in app_js
+    assert 'from "./logo-placement.mjs?v=0.1.82"' in app_js
     assert "chooseLogoPlacement" in app_js
     assert "calculateLogoPlacementScore" in app_js
     assert "calculateOfficialLogoPixelMatch" in app_js
@@ -231,14 +231,13 @@ def test_image_quality_defaults_to_high_without_unsupported_xhigh() -> None:
     app_js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
     index_html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
 
-    assert '<option value="high" selected>High</option>' in index_html
-    assert 'refs.qualitySelect.value = forms.quality || "high"' in app_js
-    assert 'quality: refs.qualitySelect.value || "high"' in app_js
-    assert 'refs.qualitySelect.value = snapshot.quality || "high"' in app_js
-    quality_select = index_html.split('<select id="qualitySelect">', 1)[1].split("</select>", 1)[0]
-    assert 'value="xhigh"' not in quality_select
-    assert 'refs.qualitySelect.value = forms.quality || "xhigh"' not in app_js
-    assert 'quality: refs.qualitySelect.value || "xhigh"' not in app_js
+    assert 'id="qualitySelect"' not in index_html
+    assert 'value="2048x2048"' not in index_html
+    assert 'value="3840x2160"' not in index_html
+    assert 'value="2160x3840"' not in index_html
+    assert 'quality: "high"' in app_js
+    assert 'output_format: "png"' in app_js
+    assert 'quality: "xhigh"' not in app_js
 
 
 def test_result_preview_zoom_and_feedback_controls_are_present() -> None:
@@ -1032,8 +1031,9 @@ def test_layout_review_fixes_keep_generation_path_quiet() -> None:
     assert '"开始生成"' not in app_js
     assert '--font: "SF Pro Text"' in styles_css
     assert "Inter" not in styles_css
-    assert 'class="advanced-params"' in index_html
-    assert "<summary>高级参数</summary>" in index_html
+    assert 'class="advanced-params"' not in index_html
+    assert 'id="referenceAssetsDetails"' in index_html
+    assert 'id="diagnosticsDrawer"' in index_html
     assert 'id="generateSizePreset" hidden' in index_html
     assert 'id="logoOverlayEnabled"' in index_html
     assert 'href="#resultPanel"' not in index_html
@@ -1647,14 +1647,11 @@ def test_generation_can_be_interrupted_from_ui() -> None:
 def test_generate_prompt_chips_match_travel_brand_keywords() -> None:
     index_html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
 
-    assert 'data-snippet="高级旅行海报质感，商业摄影风格">高级旅行</button>' in index_html
-    assert 'data-snippet="精致商业海报，构图稳定，主体突出">精致海报</button>' in index_html
-    assert 'data-snippet="精品酒店场景，真实材质，精致光影">酒店质感</button>' in index_html
-    assert 'data-snippet="山野度假氛围，户外自然，生活方式摄影">山野度假</button>' in index_html
-    assert 'data-snippet="电影感构图，光影克制，氛围高级">电影光影</button>' in index_html
-    assert 'data-snippet="色彩克制，统一色调，画面高级">色彩克制</button>' in index_html
-    assert ">山间湖泊</button>" not in index_html
-    assert ">木屋</button>" not in index_html
+    assert 'id="simpleGlobalTemplateGrid"' in index_html
+    assert 'id="simpleGlobalTemplateForm"' in index_html
+    assert 'id="proTemplateDrawer"' in index_html
+    assert 'id="proActiveTemplatePanel"' in index_html
+    assert 'data-target="generate"' not in index_html
 
 
 def test_optional_creative_brief_keeps_free_prompt_as_primary_path() -> None:
@@ -1662,23 +1659,14 @@ def test_optional_creative_brief_keeps_free_prompt_as_primary_path() -> None:
     index_html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
     styles_css = (ROOT_DIR / "static" / "styles.css").read_text(encoding="utf-8")
 
-    assert 'id="creativeBriefPanel"' in index_html
-    assert "<summary>创意辅助（可选）</summary>" in index_html
-    assert "自由提示词仍是主路径" in index_html
-    assert 'id="creativeBriefDestinationInput"' in index_html
-    assert 'id="creativeBriefAudienceInput"' in index_html
-    assert 'id="creativeBriefChannelInput"' in index_html
-    assert 'id="creativeBriefMoodInput"' in index_html
-    assert 'id="creativeBriefMustHaveInput"' in index_html
-    assert 'id="creativeBriefAvoidInput"' in index_html
-    assert 'id="applyCreativeBriefButton"' in index_html
-    assert 'id="askBotCreativeBriefButton"' in index_html
-    assert "buildCreativeBriefSnippet" in app_js
-    assert "applyCreativeBriefToPrompt" in app_js
-    assert "askBotWithCreativeBrief" in app_js
-    assert "不会替你重写整段提示词" in index_html
-    assert "只把可选 brief 作为补充上下文" in app_js
-    assert ".creative-brief-panel" in styles_css
+    assert 'id="creativeBriefPanel"' not in index_html
+    assert 'id="wishfulPromptGuardBar"' in index_html
+    assert 'id="wishfulUpgradePromptButton"' in index_html
+    assert 'id="wishfulLoadMatchedTplButton"' in index_html
+    assert "updateWishfulPromptGuardUI" in app_js
+    assert "analyzeWishfulPrompt" in app_js
+    assert "upgradeWishfulPromptText" in app_js
+    assert ".wishful-guard-bar" in styles_css
 
 
 def test_prompt_recipe_mode_keeps_precise_prompt_as_default_and_records_lineage() -> None:
@@ -1686,18 +1674,13 @@ def test_prompt_recipe_mode_keeps_precise_prompt_as_default_and_records_lineage(
     index_html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
     styles_css = (ROOT_DIR / "static" / "styles.css").read_text(encoding="utf-8")
 
-    assert 'name="promptMode" value="free" checked' in index_html
-    assert "精确提示词" in index_html
-    assert "默认原样发送" in index_html
-    assert "配方辅助" in index_html
-    assert 'id="promptRecipeSelect"' in index_html
-    assert 'id="promptRecipeCards"' in index_html
-    assert 'id="applyPromptRecipeButton"' in index_html
-    assert 'id="effectivePromptPreview"' in index_html
+    assert 'id="toggleProTemplateDrawerButton"' in index_html
+    assert 'id="proTplLayoutSelect"' in index_html
+    assert 'id="proTplLightingSelect"' in index_html
+    assert 'id="proTplFontSelect"' in index_html
     assert "buildEffectiveGeneratePrompt" in app_js
     assert "loadPromptRecipes" in app_js
-    assert "renderPromptRecipeCards" in app_js
-    assert "selectPromptRecipe(" in app_js
+    assert "compileGlobalTemplate" in app_js
     assert 'fetchJSON("api/recipes"' in app_js
     assert "original_prompt: prompt" in app_js
     assert "prompt_mode: promptPlan.promptMode" in app_js
@@ -1709,12 +1692,6 @@ def test_prompt_recipe_mode_keeps_precise_prompt_as_default_and_records_lineage(
     assert "itinerary_id: itineraryId" in app_js
     assert "getExplicitItineraryId" in app_js
     assert ".itinerary-id-toggle" in styles_css
-    assert "只追加质量要求，不覆盖原提示词" in app_js
-    assert ".prompt-mode-panel" in styles_css
-    assert ".recipe-assist-panel" in styles_css
-    assert ".prompt-recipe-cards" in styles_css
-    assert ".prompt-recipe-card" in styles_css
-    assert ".effective-prompt-panel" in styles_css
 
 
 def test_prompt_flow_only_keeps_exact_and_recipe_assist_controls() -> None:
@@ -1722,14 +1699,12 @@ def test_prompt_flow_only_keeps_exact_and_recipe_assist_controls() -> None:
     index_html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
     styles_css = (ROOT_DIR / "static" / "styles.css").read_text(encoding="utf-8")
 
-    assert "精确提示词" in index_html
-    assert "配方辅助" in index_html
-    assert 'id="promptRecipeSelect"' in index_html
-    assert 'id="applyPromptRecipeButton"' in index_html
-    assert 'id="effectivePromptPreview"' in index_html
-    assert "只追加质量要求，不覆盖原提示词" in app_js
-    assert ".prompt-mode-panel" in styles_css
-    assert ".recipe-assist-panel" in styles_css
+    assert 'name="promptMode"' not in index_html
+    assert 'id="promptRecipeCards"' not in index_html
+    assert 'id="generatePromptInput"' in index_html
+    assert 'id="proTemplateDrawer"' in index_html
+    assert ".pro-template-drawer" in styles_css
+    assert ".pro-active-tpl-panel" in styles_css
 
     removed_tokens = [
         'id="optimizePromptButton"',
@@ -1825,14 +1800,15 @@ def test_docker_packaging_excludes_local_env_and_persists_container_data() -> No
 
 def test_static_footer_version_matches_release() -> None:
     index_html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
     pyproject = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
     version_line = next(line for line in pyproject.splitlines() if line.startswith("version = "))
     version = version_line.split('"', 2)[1]
 
-    assert f"PicGen Console　v{version}" in index_html
     assert f'href="styles.css?v={version}"' in index_html
     assert f'src="app.js?v={version}"' in index_html
-    assert "PicGen Console　v0.1.2</span>" not in index_html
+    assert f'from "./global-templates.mjs?v={version}"' in app_js
+    assert 'class="system-footer"' not in index_html
 
 
 def test_frontend_generation_result_state_race_guards_are_present() -> None:
@@ -2055,7 +2031,7 @@ def test_frontend_concurrency_and_persistence_guards_cover_new_edge_cases() -> N
     assert "state.lastResultImage" in draft_check
     assert "state.editImage" in draft_check
     assert "state.editMaskImage" in draft_check
-    assert "creativeBriefSnapshot" in draft_check
+    assert "state.proGlobalTpl.activeId" in draft_check
     assert "DEFAULT_ITINERARY_TITLE" in draft_check
 
     clear_history = app_js[
@@ -2213,8 +2189,8 @@ def test_hidden_size_radios_and_desktop_result_actions_cannot_expand_the_page() 
     assert "height: 1px" in size_radio
     assert "min-height: 0" in size_radio
     assert "clip-path: inset(50%)" in size_radio
-    assert "@media (min-width: 821px) and (max-width: 1600px)" in styles_css
-    assert "grid-template-columns: repeat(4, minmax(0, 1fr))" in styles_css
+    assert "@media (min-width: 821px) and (max-width: 1400px)" in styles_css
+    assert "grid-template-columns: repeat(3, minmax(0, 1fr))" in styles_css
 
 
 def test_simple_itinerary_template_headers_are_not_parsed_as_route_stops() -> None:

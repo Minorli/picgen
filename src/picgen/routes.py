@@ -4924,6 +4924,7 @@ async def handle_generate(
             recipe_id=recipe_id,
             has_reference_image=False,
             logo_requested=parsed.logo_requested,
+            user_prompt=original_prompt,
         )
     if strict_size:
         upstream_prompt = _append_generation_canvas_prompt(upstream_prompt, size)
@@ -5256,6 +5257,7 @@ async def handle_responses_image(
         recipe_id=recipe_id,
         has_reference_image=bool(image_parts),
         logo_requested=parsed.logo_requested,
+        user_prompt=original_prompt,
     )
     guarded_prompt = (
         f"{guarded_prompt.rstrip()}\n\n"

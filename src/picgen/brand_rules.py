@@ -28,6 +28,68 @@ DESTINATION_COLOR_PALETTES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("敦煌", "青海", "宁夏", "中亚", "约旦", "埃及", "沙漠"), "沙金 + 暖橙 + 深褐 + 低饱和日落紫"),
 )
 
+DESTINATION_SCENE_SCAFFOLDS: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (
+        ("冰岛", "极光", "蓝冰洞", "挪威", "罗弗敦", "芬兰", "北极", "南极", "格陵兰", "邮轮"),
+        "前景晶莹冰川纹理或镜面海湾浮冰、中景极地峡湾或破冰船/玻璃屋暖光、远景雪峰与流淌极光或清澈极昼天光",
+        "修长高挑的现代高定冰晶切面衬线商业美术字",
+    ),
+    (
+        ("北海道", "粉雪", "二世谷", "小樽", "滑雪", "银山温泉", "冬"),
+        "前景覆雪岩石露天风吕升起袅袅暖雾与木灯笼柔光、中景静谧白桦雪林、远景清澈雪山暮色",
+        "温润雅致的现代高定艺术衬线或宋刻美学商业美术字",
+    ),
+    (
+        ("京都", "红叶", "岚山", "樱花", "富士山", "箱根", "奈良", "日本", "江南", "苏州"),
+        "前景青苔石阶或垂落花枫木廊框景、中景古刹庭院汀步与晨雾水汽、远景柔和山岚晨光",
+        "苍劲灵动富东方笔墨飞白韵味的行楷书法商业美术字",
+    ),
+    (
+        ("敦煌", "莫高窟", "鸣沙山", "新疆", "喀纳斯", "禾木", "赛里木湖", "埃及", "尼罗河", "摩洛哥", "约旦"),
+        "前景起伏金色沙脊风纹或高山木栅草甸、中景绿洲人文古迹或木屋炊烟、远景辽阔蓝调天际或雪峰晨雾",
+        "融合碑刻金石风骨与飘逸笔意的泥金岩彩书法衬线美术字",
+    ),
+    (
+        ("肯尼亚", "坦桑尼亚", "塞伦盖蒂", "马赛马拉", "游猎", "东非", "纳米比亚", "南非"),
+        "前景合欢树剪影与金色草浪、中景象群或长颈鹿自然漫步于原野、远景壮丽雪峰与黄金落日晚霞",
+        "国家地理封面级宽体鎏金雕刻衬线商业美术字",
+    ),
+    (
+        ("瑞士", "阿尔卑斯", "采尔马特", "少女峰", "意大利", "多洛米蒂", "托斯卡纳", "法国", "南法", "西班牙", "欧洲"),
+        "前景高山野花草坡或古石拱廊、中景翡翠湖泊景观列车或古典山谷庄园、远景清澈雪峰与通透晴空",
+        "欧洲古典画报级优雅高挑衬线商业美术字",
+    ),
+    (
+        ("马尔代夫", "马代", "水屋", "巴厘岛", "乌布", "塞舌尔", "大溪地", "毛里求斯", "普吉", "海岛", "三亚"),
+        "前景清澈透光渐层果冻玻璃海浅滩与细腻白沙、中景原木水上无边泳池别墅延伸入海、远景松弛晴空",
+        "轻盈舒展富海风呼吸感的现代纤巧艺术衬线美术字",
+    ),
+    (
+        ("英国", "伦敦", "牛津", "剑桥", "研学", "游学", "博物馆", "新西兰", "皇后镇", "库克山", "澳大利亚"),
+        "前景翠绿草坪河岸或鲁冰花湖畔、中景古典石砌学院或纯净冰川湖木船、远景金色午后暖光与澄澈晴空",
+        "温润儒雅富人文书卷气韵的定制衬线商业美术字",
+    ),
+    (
+        ("林芝", "西藏", "南迦巴瓦", "云南", "梅里", "松赞", "香格里拉", "川西", "稻城", "不丹"),
+        "前景盛放野桃花枝或青稞草甸、中景云雾藏式石木山居院落、远景日照金山雪峰尖顶与圣洁晴空",
+        "融合宋刻风骨与东方书法飞白意境的定制商业美术字",
+    ),
+)
+
+_VISUAL_DIRECTION_MARKERS: tuple[str, ...] = (
+    "【主视觉",
+    "前景",
+    "中景",
+    "远景",
+    "美术字",
+    "衬线",
+    "书法",
+    "留白安全区",
+    "构图",
+    "A1 实色双卡",
+    "版式变体",
+)
+
 INTERNAL_SECTION_TITLES: frozenset[str] = frozenset(
     {"行程亮点", "亮点", "体验活动", "体验项目", "行程安排", "活动安排", "特色活动"}
 )
@@ -136,6 +198,62 @@ def is_clean_plate_request(prompt: str) -> bool:
     return any(marker in text for marker in ("无字底图", "去字留底", "移除全部文字", "去掉全部文字"))
 
 
+def _extract_user_core_prompt(prompt: str) -> str:
+    """Strip system-appended Logo/compliance/ID guard blocks so length check sees only user text."""
+    text = (prompt or "").strip()
+    for marker in (
+        "\n\n硬性目的地限制：",
+        "\n\n汉字与文字准确性要求：",
+        "\n\nLOGO 布局要求：",
+        "\n\n目的地合规要求：",
+        "\n\n右上角产品编号规则：",
+        "\n\n严禁 AI 在画面任何位置自行绘制",
+        "\n\n【6人游画面构图与尺寸铁律】",
+    ):
+        idx = text.find(marker)
+        if idx != -1:
+            text = text[:idx].strip()
+    return text
+
+
+def is_underspecified_wishful_prompt(prompt: str) -> bool:
+    cleaned = _extract_user_core_prompt(prompt)
+    if not cleaned or len(cleaned) >= 120:
+        return False
+    if any(marker in cleaned for marker in _VISUAL_DIRECTION_MARKERS):
+        return False
+    non_empty_lines = [line for line in cleaned.splitlines() if line.strip()]
+    return len(non_empty_lines) <= 4
+
+
+def build_wishful_prompt_art_direction(prompt: str, *, logo_requested: bool = True) -> str:
+    cleaned = _extract_user_core_prompt(prompt)
+    scene_hint = "前景自然框景、中景目的地代表性实景主体、远景通透天际纵深层次分明，黄金时刻柔和自然光影贯通全版"
+    font_hint = "杂志封面级定制商业美术字或东方书法笔意衬线艺术字"
+    for keywords, matched_scene, matched_font in DESTINATION_SCENE_SCAFFOLDS:
+        if any(kw in cleaned for kw in keywords):
+            scene_hint = matched_scene
+            font_hint = matched_font
+            break
+    logo_note = (
+        "画面顶部左上角与底部预留充足干净的自然背景品牌留白安全区（严禁模型手绘伪造 Logo 或二维码）。"
+        if logo_requested
+        else ""
+    )
+    return (
+        "防许愿简短提示词高定大片导演补全（严格生效）：\n"
+        f"1) 画面摄影构图：将该主题演绎为国际奢华旅行杂志封面级一镜到底真实摄影大片——{scene_hint}；"
+        "保留天空与环境自然通透明度，严禁死黑压暗、严禁上半截照片+下半截色块割裂、严禁廉价旅行社拼贴风。"
+        f"{logo_note}\n"
+        "2) 主标题美术字：提炼用户原文核心目的地/主题词居中上部排布为视觉焦点主标题，"
+        f"采用{font_hint}，拒绝呆板默认印刷体。\n"
+        "3) 零编造极简杂志排版（最高红线）：只做一张纯粹通透的高定杂志视觉封面，"
+        "画面上只允许排印用户原文明确写出的标题、天数团型与价格；"
+        "严禁自行画「行程速览 D1-D6 时间轴」、严禁画「行程亮点」三联小图卡框、严禁画底部餐住行图标栏；"
+        "绝对禁止凭空编造用户未提及的虚假景点列表、虚假日期或虚假价格。"
+    )
+
+
 def build_upstream_brand_guard(
     prompt: str,
     *,
@@ -145,6 +263,7 @@ def build_upstream_brand_guard(
     has_input: bool = False,
     has_reference_image: bool = False,
     logo_requested: bool = True,
+    user_prompt: str | None = None,
 ) -> str:
     """Append 6renyou v1.9.2 poster design rules idempotently to upstream execution prompt."""
     _ = logo_requested
@@ -164,6 +283,7 @@ def build_upstream_brand_guard(
         or "6人游海报设计规范 v1.9.2" in base
     )
     blocks: list[str] = [base]
+    candidate_user_text = user_prompt if user_prompt is not None else base
 
     if not already_has_brand_spec:
         if mode == "edit":
@@ -171,17 +291,22 @@ def build_upstream_brand_guard(
                 "6人游局部改稿纪律（模式C）：以保留原设计为第一原则，只修改用户明确点名的文字、颜色或局部区域；"
                 "未要求改动的背景、主体、构图版式、标题美术字造型、已确认文案与留白严格保持原状。"
             )
-        elif not recipe_id:
-            # 自由创作 / 专业模式精确提示词：保留充分的艺术构图与商业美术字自由度，仅守住品牌留白与反廉价底线
-            blocks.append(
-                "视觉与主标题表现力要求：主标题优先采用富有张力的高识别度商业美术字、书法艺术字或杂志封面级定制标题造型，"
-                "画面构图讲究电影感景深与光影层次；严禁廉价促销贴纸、二维码或伪造品牌 Logo。"
-                + (
-                    "顶部左上角与底部保留自然干净的品牌安全留白，供程序贴入官方透明 Logo。"
-                    if logo_requested
-                    else ""
+        elif not recipe_id or recipe_id == "free-create":
+            if is_underspecified_wishful_prompt(candidate_user_text):
+                blocks.append(
+                    build_wishful_prompt_art_direction(candidate_user_text, logo_requested=logo_requested)
                 )
-            )
+            else:
+                # 自由创作 / 专业模式完整提示词：保留充分的艺术构图与商业美术字自由度，仅守住品牌留白与反廉价底线
+                blocks.append(
+                    "视觉与主标题表现力要求：主标题优先采用富有张力的高识别度商业美术字、书法艺术字或杂志封面级定制标题造型，"
+                    "画面构图讲究电影感景深与光影层次；严禁廉价促销贴纸、二维码或伪造品牌 Logo。"
+                    + (
+                        "顶部左上角与底部保留自然干净的品牌安全留白，供程序贴入官方透明 Logo。"
+                        if logo_requested
+                        else ""
+                    )
+                )
         else:
             blocks.append(BRAND_TYPOGRAPHY_REDLINE)
             blocks.append(BRAND_VISUAL_AND_WHITESPACE_REDLINE)
