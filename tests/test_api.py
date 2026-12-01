@@ -303,11 +303,12 @@ def test_recipes_endpoint_exposes_five_simple_mode_scene_cards(make_client, sett
             "group_type",
             "departure_date",
             "price",
+            "itinerary_id",
             "atmosphere",
             "reference_image",
             "size",
         },
-        "行程概览图": {"variant", "title", "subtitle", "cities", "itinerary", "size"},
+        "行程概览图": {"variant", "title", "subtitle", "cities", "itinerary", "itinerary_id", "size"},
         "用车车型图": {
             "title",
             "subtitle",
@@ -327,11 +328,12 @@ def test_recipes_endpoint_exposes_five_simple_mode_scene_cards(make_client, sett
             "our_items",
             "other_items",
             "footer_note",
+            "itinerary_id",
             "size",
         },
-        "清单/榜单": {"title", "items", "style", "size"},
+        "清单/榜单": {"title", "items", "style", "itinerary_id", "size"},
         "改一张图": {"image", "instruction", "quick_actions"},
-        "自由创作": {"prompt", "size"},
+        "自由创作": {"prompt", "itinerary_id", "size"},
     }
     for recipe in scene_recipes:
         card = recipe["scene_card"]
@@ -815,6 +817,22 @@ def test_generate_adds_itinerary_id_badge_from_explicit_field_or_prompt(
     prompt_payload = fake.run_json.await_args.args[2]
     assert "行程 ID：778899" in prompt_payload["prompt"]
     assert "右上角" in prompt_payload["prompt"]
+
+    logo_overlay_response = client.post(
+        "/api/generate",
+        json={
+            "prompt": "冰火极境，冰岛蓝冰洞极光",
+            "model": "gpt-image-2",
+            "itinerary_id": "100654",
+            "logo_requested": True,
+        },
+    )
+    assert logo_overlay_response.status_code == 200
+    logo_overlay_json = logo_overlay_response.json()
+    assert logo_overlay_json["itinerary_id"] == "100654"
+    logo_overlay_upstream = fake.run_json.await_args.args[2]
+    assert "严禁 AI 在画面任何位置自行绘制“ID:100654”" in logo_overlay_upstream["prompt"]
+    assert "与 LOGO 同一水平中线精准叠印" in logo_overlay_upstream["prompt"]
 
 
 def test_generate_records_recipe_lineage_and_detail_is_owner_scoped(make_client, settings_factory):

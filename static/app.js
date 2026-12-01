@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.80"
+} from "./logo-placement.mjs?v=0.1.81"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.80"
+} from "./brand-designer.mjs?v=0.1.81"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.80"
+} from "./responses-settings.mjs?v=0.1.81"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.80"
+} from "./url-safety.mjs?v=0.1.81"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.80"
+} from "./simple-preview.mjs?v=0.1.81"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.80"
+} from "./admin-console.mjs?v=0.1.81"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -8091,6 +8091,9 @@ function updateItineraryIdControlUI() {
 }
 
 function getExplicitItineraryId() {
+  if (state.uiMode === "simple") {
+    return String(state.simpleDraft?.values?.itinerary_id || "").trim()
+  }
   if (!refs.itineraryIdEnabled?.checked) {
     return ""
   }
@@ -10015,6 +10018,13 @@ function candidateAsset(candidate, payload, index) {
     originalSavedUrl,
     originalFileUrl: originalSavedUrl,
     originalSavedPath,
+    itineraryId: String(
+      candidate.itinerary_id
+      || metadata.itinerary_id
+      || payload.itinerary_id
+      || payload.metadata?.itinerary_id
+      || ""
+    ).trim(),
     origin: "result",
     description: canViewExecutionDetails() && payload.model
       ? `候选 ${index + 1} · ${payload.model}`
@@ -10300,12 +10310,38 @@ function applyPrimaryResultCandidate(firstCandidate, payload, imageSource, durat
   )
 }
 
+function resolvePayloadProductId(payload) {
+  if (!payload || typeof payload !== "object") {
+    return ""
+  }
+  const recipeId = String(payload.recipe_id || payload.metadata?.recipe_id || "").trim()
+  if (recipeId === "vehicle-guide-poster" || payload.mode === "itinerary") {
+    return ""
+  }
+  const firstCandidate = Array.isArray(payload.images) ? payload.images[0] : null
+  const candidateMeta = firstCandidate?.metadata && typeof firstCandidate.metadata === "object"
+    ? firstCandidate.metadata
+    : {}
+  return String(
+    payload.itinerary_id
+    || payload.metadata?.itinerary_id
+    || firstCandidate?.itinerary_id
+    || candidateMeta.itinerary_id
+    || ""
+  ).trim()
+}
+
 async function composeLogoOverlayAfterDisplay(payload, durationMs, resultGenerationSeq, sourceCanvasSize = null) {
   try {
+    const productId = resolvePayloadProductId(payload)
     const composedCandidates = await composeLogoOverlayForCandidates(
       state.resultCandidates,
       true,
       sourceCanvasSize,
+      {
+        renderProductIdOverlay: Boolean(productId),
+        productId,
+      },
     )
     if (!composedCandidates.length || state.activeRequestController || resultGenerationSeq !== state.resultGenerationSeq) {
       return
@@ -11408,7 +11444,12 @@ async function persistFinalLogoImage(candidate, asset, composed, composedName) {
   return response.image || null
 }
 
-async function composeLogoOverlayForCandidates(candidates, logoRequested, sourceCanvasSize = null) {
+async function composeLogoOverlayForCandidates(
+  candidates,
+  logoRequested,
+  sourceCanvasSize = null,
+  overlayOptions = {},
+) {
   if (!logoRequested) {
     refs.logoComposeStatus.textContent = "未启用"
     return candidates
@@ -11420,6 +11461,7 @@ async function composeLogoOverlayForCandidates(candidates, logoRequested, source
     source: COMPANY_LOGO_NAME,
     placement: "top-left",
     alphaMode: "official-transparent-png",
+    productId: overlayOptions?.productId || "",
   })
 
   const composedCandidates = []
@@ -11430,7 +11472,7 @@ async function composeLogoOverlayForCandidates(candidates, logoRequested, source
       continue
     }
     const sourceDataUrl = asset.dataUrl || await ensureAssetDataUrl(asset)
-    const composed = await applyLogoOverlayToDataUrl(sourceDataUrl, sourceCanvasSize)
+    const composed = await applyLogoOverlayToDataUrl(sourceDataUrl, sourceCanvasSize, overlayOptions)
     if (!composed) {
       composedCandidates.push(candidate)
       continue
@@ -11901,7 +11943,7 @@ async function submitGenerate() {
     refs.generatePromptInput.focus()
     return
   }
-  if (refs.itineraryIdEnabled?.checked && !itineraryId) {
+  if (state.uiMode !== "simple" && refs.itineraryIdEnabled?.checked && !itineraryId) {
     appendDebugLine("参数校验失败：行程 ID 为空")
     setError("已勾选行程 ID，请填写 ID，或取消勾选。")
     refs.itineraryIdInput?.focus()
@@ -12108,7 +12150,10 @@ async function submitEdit() {
   let prompt = refs.editPromptInput.value
   const settings = getSettings()
   const logoRequested = shouldUseCompanyLogo()
-  const itineraryId = state.uiMode === "simple" ? "" : ""
+  const isCleanPlateEdit = state.uiMode === "simple"
+    && state.simpleSceneId === "image-edit"
+    && state.simpleDraft?.values?.edit_intent === "clean-plate"
+  const itineraryId = isCleanPlateEdit ? "" : String(state.editImage?.itineraryId || "").trim()
   let confirmedPrompt = ""
   let size
   let imageOptions

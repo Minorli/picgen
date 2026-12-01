@@ -2,7 +2,7 @@
 set -euo pipefail
 
 IMAGE="${IMAGE:-minorli/picgen}"
-VERSION="${VERSION:-0.1.80}"
+VERSION="${VERSION:-0.1.81}"
 PLATFORM="${PLATFORM:-linux/amd64}"
 
 docker buildx build \

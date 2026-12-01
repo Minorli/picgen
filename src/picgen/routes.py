@@ -4162,15 +4162,26 @@ def _append_itinerary_id_badge_prompt(
     itinerary_id: str,
     *,
     recipe_id: str = "",
+    logo_requested: bool = False,
 ) -> str:
     clean_id = _clean_itinerary_id(itinerary_id)
     if not clean_id or recipe_id == "vehicle-guide-poster":
         return prompt
+    if logo_requested:
+        return (
+            f"{prompt.rstrip()}\n\n"
+            "右上角产品编号留白规范：\n"
+            f"- 内部产品编号“ID:{clean_id}”将由系统在后期合成左上角官方 LOGO 时，"
+            "自动在画面右上角与 LOGO 同一水平中线精准叠印。\n"
+            f"- 生图阶段严禁 AI 在画面任何位置自行绘制“ID:{clean_id}”或任何产品编号文字；"
+            "画面顶部右上角（与左上角 LOGO 对称高度区域）必须保留干净简洁的自然背景留白。"
+        )
     return (
         f"{prompt.rstrip()}\n\n"
         "产品编号（行程 ID）规范要求：\n"
         f"- 请把“行程 ID：{clean_id}”（画面建议极简呈现为“ID:{clean_id}”）作为内部定位编号放在画面右上角。\n"
-        "- 右上角行程 ID 要和左上角 LOGO 保持同一水平高度对齐，字号、基线、留白和视觉重量保持协调。\n"
+        "- 右上角行程 ID 要和左上角 LOGO 保持同一水平高度对齐（距离画面顶边不少于画布高度的 5%、"
+        "距离右边缘不少于画布宽度的 4%，严禁紧贴画布最顶边以防画幅微裁切截断），字号、基线、留白和视觉重量保持协调。\n"
         "- 仅用于旅行顾问内部快速定位，非营销卖点：必须使用常规细黑体（Regular）、辅助小字号；"
         "浅色背景用 60% 不透明度纯黑，深色背景用 60% 不透明度纯白；"
         "严禁添加底板色块、圆角胶囊、边框、阴影或亮色强调。\n"
@@ -4901,6 +4912,7 @@ async def handle_generate(
         parsed.prompt,
         itinerary_id,
         recipe_id=recipe_id,
+        logo_requested=parsed.logo_requested,
     )
 
     upstream_prompt = append_restricted_destination_guard(effective_prompt)
@@ -5007,7 +5019,11 @@ async def handle_edit(
     )
     _ensure_no_restricted_destination_text(parsed.prompt)
     itinerary_id = _resolve_itinerary_id(explicit_id=parsed.itinerary_id, prompt=parsed.prompt)
-    effective_prompt = _append_itinerary_id_badge_prompt(parsed.prompt, itinerary_id)
+    effective_prompt = _append_itinerary_id_badge_prompt(
+        parsed.prompt,
+        itinerary_id,
+        logo_requested=parsed.logo_requested,
+    )
     if not api_key:
         raise APIError(HTTPStatus.BAD_REQUEST, "缺少 API Key", code="bad_request")
 
@@ -5174,6 +5190,7 @@ async def handle_responses_image(
         parsed.prompt,
         itinerary_id,
         recipe_id=recipe_id,
+        logo_requested=parsed.logo_requested,
     )
     if not api_key:
         raise APIError(HTTPStatus.BAD_REQUEST, "缺少 API Key", code="bad_request")

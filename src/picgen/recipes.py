@@ -207,6 +207,12 @@ _RECIPES: tuple[PromptRecipe, ...] = (
                 ),
                 SceneField("price", "参考价", "text", placeholder="例如：33600 元/人起"),
                 SceneField(
+                    "itinerary_id",
+                    "产品/行程 ID（选填）",
+                    "text",
+                    placeholder="例如：100654（留空则不显示右上角编号）",
+                ),
+                SceneField(
                     "atmosphere",
                     "画面氛围",
                     "chips",
@@ -298,6 +304,12 @@ _RECIPES: tuple[PromptRecipe, ...] = (
                         "例如：\nDay 1 抵达伦敦 · 泰晤士河畔漫步\n"
                         "Day 2 大英博物馆 · 西区剧院\nDay 3 伦敦 · 牛津大学城 · 科茨沃尔德"
                     ),
+                ),
+                SceneField(
+                    "itinerary_id",
+                    "产品/行程 ID（选填）",
+                    "text",
+                    placeholder="例如：100654（留空则不显示右上角编号）",
                 ),
                 SceneField("size", "画幅比例", "size", required=True, options=_OVERVIEW_SIZE_OPTIONS),
             ),
@@ -484,6 +496,12 @@ _RECIPES: tuple[PromptRecipe, ...] = (
                     "text",
                     placeholder="例如：*具体行程细节可详询专属旅行顾问",
                 ),
+                SceneField(
+                    "itinerary_id",
+                    "产品/行程 ID（选填）",
+                    "text",
+                    placeholder="例如：100654（留空则不显示右上角编号）",
+                ),
                 SceneField("size", "画幅比例", "size", required=True, options=_COMPARE_SIZE_OPTIONS),
             ),
             template=(
@@ -534,6 +552,12 @@ _RECIPES: tuple[PromptRecipe, ...] = (
                     options=tuple(
                         SceneOption(keyword, keyword) for keyword in ("高级旅行", "精致海报", "色彩克制", "电影光影")
                     ),
+                ),
+                SceneField(
+                    "itinerary_id",
+                    "产品/行程 ID（选填）",
+                    "text",
+                    placeholder="例如：100654（留空则不显示右上角编号）",
                 ),
                 SceneField("size", "尺寸", "size", required=True, options=_POSTER_SIZE_OPTIONS),
             ),
@@ -620,6 +644,12 @@ _RECIPES: tuple[PromptRecipe, ...] = (
                     "textarea",
                     required=True,
                     placeholder="描述你想生成的旅行海报或视觉画面",
+                ),
+                SceneField(
+                    "itinerary_id",
+                    "产品/行程 ID（选填）",
+                    "text",
+                    placeholder="例如：100654（留空则不显示右上角编号）",
                 ),
                 SceneField("size", "尺寸", "size", required=True, options=_POSTER_SIZE_OPTIONS),
             ),
