@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.82"
+} from "./logo-placement.mjs?v=0.1.83"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.82"
+} from "./brand-designer.mjs?v=0.1.83"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.82"
+} from "./responses-settings.mjs?v=0.1.83"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.82"
+} from "./url-safety.mjs?v=0.1.83"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.82"
+} from "./simple-preview.mjs?v=0.1.83"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.82"
+} from "./admin-console.mjs?v=0.1.83"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,7 +48,7 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.82"
+} from "./global-templates.mjs?v=0.1.83"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -125,16 +125,109 @@ const CLIENT_IMAGE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 const UPSTREAM_RETRY_HINT = "等待上游响应中。仅连接建立失败时后台会自动重试；请求已提交后的超时、断流或接口错误不会自动重发，避免重复生成。第几次重试以最终错误详情或服务端日志为准。"
 const DEFAULT_ITINERARY_TITLE = "定制旅行路线图"
 const DEFAULT_ITINERARY_SUBTITLE = ""
-const SANITIZED_ITINERARY_EXAMPLE_TITLE = "全球旅行路线图"
-const SANITIZED_ITINERARY_EXAMPLE_SUBTITLE = "示例日期范围"
+const SANITIZED_ITINERARY_EXAMPLE_TITLE = "英伦经典名城古堡巡礼"
+const SANITIZED_ITINERARY_EXAMPLE_SUBTITLE = "6日高定私家路书"
 const AI_ITINERARY_EXAMPLE = [
-  "D1：抵达城市 A；交通：飞机；入住：酒店 A；当天重点：抵达、休整、城市初印象。",
-  "D2：城市 A → 景区 B；交通：包车/自驾；入住：酒店 B；当天重点：自然风光、观景点、轻徒步。",
-  "D3：景区 B → 小镇 C；交通：地面转场；入住：精品民宿 C；当天重点：小镇街区、当地餐食、人文体验。",
-  "D4：小镇 C → 城市 D；交通：火车/包车；入住：酒店 D；当天重点：博物馆、历史街区、夜景。",
-  "D5：城市 D 周边活动；交通：步行/短途车；入住：酒店 D；当天重点：自由活动、亲子或小团体验。",
-  "D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程或下一段旅程。",
+  "D1：抵达伦敦；入住伦敦市区；当天重点：泰晤士河畔与大本钟初印象。",
+  "D2：伦敦 → 牛津 → 科茨沃尔德；交通：专属司导包车；当天重点：牛津学院巡礼与蜜色石屋乡村。",
+  "D3：科茨沃尔德 → 剑桥；交通：包车；当天重点：康河平底船与国王学院礼拜堂。",
+  "D4：剑桥 → 约克；交通：火车/包车；当天重点：约克大教堂与中世纪肉铺街。",
+  "D5：约克 → 爱丁堡；交通：东海岸景观列车；当天重点：皇家英里大道与爱丁堡古堡日落。",
+  "D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车；当天重点：格伦芬南石拱桥与海岬灯塔。",
 ].join("\n")
+
+const ITINERARY_QUICK_PRESETS = Object.freeze({
+  eu15: {
+    title: "深研法意瑞 15天大环线",
+    subtitle: "9月5日 - 9月19日",
+    layout: "map-journal",
+    style: "editorial",
+    size: "1088x2240",
+    description: [
+      "9月5日 北京-罗马",
+      "9月6日 罗马",
+      "9月7日 罗马-佛罗伦萨",
+      "9月8日 佛罗伦萨-比萨-佛罗伦萨",
+      "9月9日 佛罗伦萨-威尼斯-梅斯特雷",
+      "9月10日 威尼斯-科尔蒂纳丹佩佐",
+      "9月11日 科尔蒂纳丹佩佐-锡尔苗内-米兰",
+      "9月12日 米兰-卢塞恩-苏黎世",
+      "9月13日 苏黎世-格林德瓦",
+      "9月14日 格林德瓦-少女峰-因特拉肯",
+      "9月15日 因特拉肯-采尔马特",
+      "9月16日 采尔马特-日内瓦-蒙特勒-洛桑-日内瓦",
+      "9月17日 日内瓦-第戎-巴黎",
+      "9月18日 巴黎-圣山-巴黎",
+      "9月19日 巴黎-北京",
+    ].join("\n"),
+  },
+  uk8: {
+    title: "英伦名校古堡高地巡礼",
+    subtitle: "8日一单一团私家定制",
+    layout: "full-map",
+    style: "editorial",
+    size: "1152x1536",
+    description: AI_ITINERARY_EXAMPLE,
+  },
+  hokkaido7: {
+    title: "北海道冬日粉雪秘汤环线",
+    subtitle: "7日私汤美食慢旅行",
+    layout: "full-map",
+    style: "watercolor",
+    size: "1152x1536",
+    description: [
+      "D1：上海 → 新千岁 → 札幌；交通：飞机；当天重点：北海道旧道厅雪景与螃蟹会席。",
+      "D2：札幌 → 小樽 → 二世谷坐忘林；交通：专车；当天重点：小樽运河煤气灯与羊蹄山私汤。",
+      "D3：二世谷全天粉雪私教与森林露天风吕。",
+      "D4：二世谷 → 洞爷湖 → 登别；交通：专车；当天重点：火山口不冻湖与地狱谷温泉。",
+      "D5：登别 → 函馆；交通：北斗号列车；当天重点：五棱郭星形城郭与函馆山双海湾夜景。",
+      "D6：函馆 → 富良野 → 旭川；交通：专车；当天重点：精灵露台森林木屋与白须冰瀑。",
+      "D7：旭川 → 札幌 → 上海；交通：飞机；当天重点：温暖返程。",
+    ].join("\n"),
+  },
+  iceland8: {
+    title: "冰岛环岛蓝冰极光奇旅",
+    subtitle: "8日极地越野追光路书",
+    layout: "full-map",
+    style: "midnight",
+    size: "1536x1024",
+    description: [
+      "D1：雷克雅未克；当天重点：哈尔格林姆大教堂与蓝湖地热温泉。",
+      "D2：雷克雅未克 → 斯奈山半岛；当天重点：教会山草帽峰瀑布与黑教堂极光。",
+      "D3：斯奈山半岛 → 维克；当天重点：塞里雅兰瀑布与黑沙滩玄武岩海蚀柱。",
+      "D4：维克 → 杰古沙龙冰河湖；当天重点：瓦特纳蓝冰洞探险与钻石沙滩浮冰。",
+      "D5：杰古沙龙冰河湖 → 阿克雷里；当天重点：东部峡湾与米湖地热区。",
+      "D6：阿克雷里 → 雷克雅未克；当天重点：众神瀑布与观鲸巡航。",
+    ].join("\n"),
+  },
+})
+
+function normalizeItineraryStyleValue(value) {
+  const map = {
+    editorial: "editorial",
+    premium: "editorial",
+    watercolor: "watercolor",
+    comic: "watercolor",
+    vintage: "vintage",
+    classic: "vintage",
+    midnight: "midnight",
+    dark: "midnight",
+  }
+  return map[String(value || "").trim().toLowerCase()] || "editorial"
+}
+
+function normalizeItinerarySizeValue(value) {
+  const map = {
+    auto: "auto",
+    "1088x2240": "1088x2240",
+    "1152x1536": "1152x1536",
+    "1024x1024": "1024x1024",
+    "1536x1024": "1536x1024",
+    "1792x1792": "1024x1024",
+    "1920x1088": "1536x1024",
+  }
+  return map[String(value || "").trim()] || "auto"
+}
 const DETAILED_ITINERARY_TEMPLATE = [
   "行程基础信息：",
   "- 目的地/主题：请替换为本次路线目的地（例如：伊比利亚半岛亲子游 / 北欧峡湾自驾 / 日本关西赏枫）",
@@ -681,6 +774,8 @@ const state = {
   simpleChecklistCompletionTimer: null,
   userGeneratedImageCount: null,
   simpleFirstRunEligible: null,
+  itineraryCustomHubs: null,
+  itineraryPreviewHubs: [],
 }
 
 const refs = {
@@ -850,10 +945,22 @@ const refs = {
   itineraryPanel: document.querySelector("#itineraryPanel"),
   itineraryTitleInput: document.querySelector("#itineraryTitleInput"),
   itinerarySubtitleInput: document.querySelector("#itinerarySubtitleInput"),
+  itineraryLayoutSelect: document.querySelector("#itineraryLayoutSelect"),
   itinerarySizeSelect: document.querySelector("#itinerarySizeSelect"),
   itineraryThemeSelect: document.querySelector("#itineraryThemeSelect"),
+  itineraryRouteProductIdInput: document.querySelector("#itineraryRouteProductIdInput"),
   itineraryDescriptionInput: document.querySelector("#itineraryDescriptionInput"),
   itineraryLogoEnabled: document.querySelector("#itineraryLogoEnabled"),
+  itineraryExcludeGatewayEnabled: document.querySelector("#itineraryExcludeGatewayEnabled"),
+  previewItineraryGisButton: document.querySelector("#previewItineraryGisButton"),
+  itineraryHubsCard: document.querySelector("#itineraryHubsCard"),
+  itineraryHubsSummary: document.querySelector("#itineraryHubsSummary"),
+  itineraryHubChips: document.querySelector("#itineraryHubChips"),
+  itinerarySmartNotes: document.querySelector("#itinerarySmartNotes"),
+  resetItineraryHubsButton: document.querySelector("#resetItineraryHubsButton"),
+  itineraryAddHubInput: document.querySelector("#itineraryAddHubInput"),
+  itineraryAddHubButton: document.querySelector("#itineraryAddHubButton"),
+  itineraryPresetButtons: Array.from(document.querySelectorAll("[data-itinerary-preset]")),
   renderItineraryMapButton: document.querySelector("#renderItineraryMapButton"),
   clearItineraryMapButton: document.querySelector("#clearItineraryMapButton"),
   copyItineraryTemplateButton: document.querySelector("#copyItineraryTemplateButton"),
@@ -3479,12 +3586,30 @@ function syncSimpleScenarioToProfessional(recipe, prompt, { preserveSceneRecipe 
     input.checked = input.value === state.promptMode
   })
 
-  if (scene.submit?.kind === "itinerary") {
+  const useGisItineraryV2 = scene.submit?.kind === "itinerary"
+    || (recipe.id === "itinerary-overview-poster" && String(state.simpleDraft.values.variant || "map-overview") !== "pure-overview")
+
+  if (useGisItineraryV2) {
     setMode("itinerary", { autoLoadLatest: false })
-    refs.itineraryTitleInput.value = String(state.simpleDraft.values.title || "").trim()
+    state.itineraryCustomHubs = null
+    refs.itineraryTitleInput.value = String(state.simpleDraft.values.title || "").trim() || DEFAULT_ITINERARY_TITLE
     refs.itinerarySubtitleInput.value = String(state.simpleDraft.values.subtitle || "").trim()
-    refs.itineraryDescriptionInput.value = prompt
-    refs.itinerarySizeSelect.value = scene.default_size || "auto"
+    const rawCities = String(state.simpleDraft.values.cities || "").trim()
+    const rawDaily = String(state.simpleDraft.values.itinerary || "").trim()
+    const combinedDesc = [
+      rawCities ? `途经城市：${rawCities}` : "",
+      rawDaily,
+    ].filter(Boolean).join("\n") || prompt
+    refs.itineraryDescriptionInput.value = combinedDesc
+    const variantVal = String(state.simpleDraft.values.variant || "map-overview")
+    if (refs.itineraryLayoutSelect) {
+      refs.itineraryLayoutSelect.value = variantVal === "standalone-map" ? "full-map" : (variantVal === "map-overview" ? "map-journal" : "auto")
+    }
+    if (refs.itineraryRouteProductIdInput) {
+      refs.itineraryRouteProductIdInput.value = String(state.simpleDraft.values.itinerary_id || "").trim()
+    }
+    const reqSize = normalizeItinerarySizeValue(state.simpleDraft.values.size || scene.default_size || "auto")
+    refs.itinerarySizeSelect.value = reqSize
   } else if (scene.submit?.kind === "edit") {
     setMode("edit", { autoLoadLatest: false })
     refs.editPromptInput.value = prompt
@@ -3519,7 +3644,9 @@ async function submitSimpleScenario(event) {
 
   syncSimpleScenarioToProfessional(recipe, prompt)
   setSimpleWorkflowStep(2)
-  if (recipe.scene_card.submit?.kind === "itinerary") {
+  const useGisItineraryV2 = recipe.scene_card.submit?.kind === "itinerary"
+    || (recipe.id === "itinerary-overview-poster" && String(state.simpleDraft.values.variant || "map-overview") !== "pure-overview")
+  if (useGisItineraryV2) {
     await submitAIItineraryMap()
   } else if (recipe.scene_card.submit?.kind === "edit") {
     await submitEdit()
@@ -4776,26 +4903,224 @@ function itineraryCoordinateHelpText() {
   ].join("\n")
 }
 
+function renderItineraryHubChips(hubs = [], notes = [], originNote = "") {
+  if (!refs.itineraryHubsCard || !refs.itineraryHubChips) {
+    return
+  }
+  const safeHubs = Array.isArray(hubs) ? hubs.filter((h) => h && h.name) : []
+  state.itineraryPreviewHubs = safeHubs
+  if (!safeHubs.length) {
+    refs.itineraryHubsCard.classList.add("hidden")
+    refs.itineraryHubChips.replaceChildren()
+    return
+  }
+  refs.itineraryHubsCard.classList.remove("hidden")
+  if (refs.itineraryHubsSummary) {
+    const gatewayBadge = originNote ? ` · ${originNote}` : ""
+    refs.itineraryHubsSummary.textContent = `共 ${safeHubs.length} 个地图驻点${gatewayBadge}（点 × 可移除途经点）`
+  }
+
+  refs.itineraryHubChips.replaceChildren()
+  safeHubs.forEach((hub, idx) => {
+    const chip = document.createElement("span")
+    chip.className = `itinerary-hub-chip${hub.is_spur ? " is-spur" : ""}`
+
+    const num = document.createElement("span")
+    num.className = "hub-idx"
+    num.textContent = String(hub.index || idx + 1)
+    chip.append(num)
+
+    const nameSpan = document.createElement("span")
+    nameSpan.textContent = String(hub.name)
+    chip.append(nameSpan)
+
+    if (hub.stay_label) {
+      const staySpan = document.createElement("span")
+      staySpan.className = "hub-stay"
+      staySpan.textContent = String(hub.stay_label)
+      chip.append(staySpan)
+    }
+
+    if (safeHubs.length > 2) {
+      const removeBtn = document.createElement("button")
+      removeBtn.type = "button"
+      removeBtn.className = "hub-remove-btn"
+      removeBtn.title = `从地图移除「${hub.name}」`
+      removeBtn.setAttribute("aria-label", `移除站点 ${hub.name}`)
+      removeBtn.textContent = "×"
+      removeBtn.addEventListener("click", () => {
+        const nextHubs = state.itineraryPreviewHubs
+          .filter((_, i) => i !== idx)
+          .map((item) => ({
+            name: item.name,
+            stay_label: item.stay_label || "",
+            lat: typeof item.lat === "number" ? item.lat : null,
+            lng: typeof item.lng === "number" ? item.lng : null,
+            transport: item.transport || "car",
+            landmark: item.landmark || "",
+            country: item.country || "",
+          }))
+        state.itineraryCustomHubs = nextHubs
+        void previewItineraryGisBlueprint({ silentStatus: true })
+      })
+      chip.append(removeBtn)
+    }
+    refs.itineraryHubChips.append(chip)
+  })
+
+  if (refs.itinerarySmartNotes) {
+    const allNotes = [
+      ...(originNote ? [`已自动剥离远途出发门户（${originNote}），使目的地局部地图清晰放大`] : []),
+      ...(Array.isArray(notes) ? notes : []),
+    ]
+    if (allNotes.length) {
+      refs.itinerarySmartNotes.textContent = allNotes.slice(0, 3).join("；")
+      refs.itinerarySmartNotes.classList.remove("hidden")
+    } else {
+      refs.itinerarySmartNotes.classList.add("hidden")
+    }
+  }
+}
+
+async function previewItineraryGisBlueprint(options = {}) {
+  if (state.isBusy) {
+    return
+  }
+  const title = refs.itineraryTitleInput?.value.trim() || DEFAULT_ITINERARY_TITLE
+  const subtitle = refs.itinerarySubtitleInput?.value.trim() || ""
+  const description = refs.itineraryDescriptionInput?.value.trim() || ""
+  if (!description && !state.itineraryCustomHubs?.length) {
+    setError("行程描述不能为空。")
+    refs.itineraryDescriptionInput?.focus()
+    return
+  }
+  let size = "auto"
+  try {
+    size = parseItinerarySize()
+  } catch (error) {
+    setError(error.message)
+    return
+  }
+  setError("")
+  if (refs.previewItineraryGisButton) {
+    refs.previewItineraryGisButton.disabled = true
+    refs.previewItineraryGisButton.textContent = "◎ 正在定位真实海岸线..."
+  }
+  try {
+    const { response, data } = await fetchJSON("api/itinerary-map/v2/preview", {
+      method: "POST",
+      body: JSON.stringify({
+        title,
+        subtitle,
+        description,
+        hubs: state.itineraryCustomHubs || undefined,
+        layout_mode: refs.itineraryLayoutSelect?.value || "auto",
+        style: normalizeItineraryStyleValue(refs.itineraryThemeSelect?.value),
+        size,
+        exclude_gateway: refs.itineraryExcludeGatewayEnabled?.checked !== false,
+        logo_requested: refs.itineraryLogoEnabled?.checked !== false,
+        itinerary_id: refs.itineraryRouteProductIdInput?.value.trim() || "",
+      }),
+    })
+    if (!response.ok) {
+      setError(data?.error || "真实地理蓝图预览失败。", data?.details)
+      return
+    }
+    renderItineraryHubChips(data.hubs || [], data.notes || [], data.origin_gateway_note || "")
+    if (data.preview_data_url) {
+      const bpAsset = {
+        name: "gis-itinerary-blueprint.png",
+        mimeType: "image/png",
+        dataUrl: data.preview_data_url,
+        src: data.preview_data_url,
+        description: `真实 Web Mercator GIS 地理蓝图 · ${data.size || size}`,
+      }
+      applySourcePreview(bpAsset, "真实 GIS 蓝图")
+      refs.sourcePreviewCard?.classList.remove("hidden")
+    }
+    if (!options.silentStatus) {
+      setStatusMessage(`已生成真实 GIS 地理蓝图（共 ${data.hubs?.length || 0} 个驻点，可核对点位后一键重绘高定手绘地图）。`)
+    }
+  } catch (error) {
+    setError(error.message || "预览真实点位失败。")
+  } finally {
+    if (refs.previewItineraryGisButton) {
+      refs.previewItineraryGisButton.disabled = false
+      refs.previewItineraryGisButton.textContent = "◎ 预览核对真实点位（2秒免费）"
+    }
+  }
+}
+
+function applyItineraryQuickPreset(presetKey) {
+  const preset = ITINERARY_QUICK_PRESETS[presetKey]
+  if (!preset) {
+    return
+  }
+  state.itineraryCustomHubs = null
+  refs.itineraryHubsCard?.classList.add("hidden")
+  if (refs.itineraryTitleInput) {
+    refs.itineraryTitleInput.value = preset.title
+  }
+  if (refs.itinerarySubtitleInput) {
+    refs.itinerarySubtitleInput.value = preset.subtitle
+  }
+  if (refs.itineraryLayoutSelect) {
+    refs.itineraryLayoutSelect.value = preset.layout
+  }
+  if (refs.itineraryThemeSelect) {
+    refs.itineraryThemeSelect.value = preset.style
+  }
+  if (refs.itinerarySizeSelect) {
+    refs.itinerarySizeSelect.value = preset.size
+  }
+  if (refs.itineraryDescriptionInput) {
+    refs.itineraryDescriptionInput.value = preset.description
+  }
+  scheduleWorkspacePersist()
+  void previewItineraryGisBlueprint()
+}
+
+function addManualItineraryHub() {
+  const rawName = refs.itineraryAddHubInput?.value.trim() || ""
+  if (!rawName) {
+    refs.itineraryAddHubInput?.focus()
+    return
+  }
+  const baseHubs = (state.itineraryCustomHubs || state.itineraryPreviewHubs || []).map((item) => ({
+    name: item.name,
+    stay_label: item.stay_label || "",
+    lat: typeof item.lat === "number" ? item.lat : null,
+    lng: typeof item.lng === "number" ? item.lng : null,
+    transport: item.transport || "car",
+    landmark: item.landmark || "",
+    country: item.country || "",
+  }))
+  baseHubs.push({ name: rawName, stay_label: "", lat: null, lng: null, transport: "car", landmark: "", country: "" })
+  state.itineraryCustomHubs = baseHubs
+  if (refs.itineraryAddHubInput) {
+    refs.itineraryAddHubInput.value = ""
+  }
+  void previewItineraryGisBlueprint({ silentStatus: true })
+}
+
 async function submitAIItineraryMap() {
   if (state.isBusy) {
     return
   }
   const userContextEpoch = state.userContextEpoch
   try {
-    resetDebugLog("点击行程路线：程序生成")
+    resetDebugLog("点击行程路线：V2 真 GIS 高定生成")
     const startedAt = performance.now()
-    const title = refs.itineraryTitleInput?.value.trim() || "定制旅行行程地图"
+    const title = refs.itineraryTitleInput?.value.trim() || DEFAULT_ITINERARY_TITLE
     const subtitle = refs.itinerarySubtitleInput?.value.trim() || ""
     let description = refs.itineraryDescriptionInput?.value.trim() || ""
     const logoRequested = refs.itineraryLogoEnabled?.checked !== false
+    const excludeGateway = refs.itineraryExcludeGatewayEnabled?.checked !== false
+    const layoutMode = refs.itineraryLayoutSelect?.value || "auto"
+    const routeStyle = normalizeItineraryStyleValue(refs.itineraryThemeSelect?.value)
+    const explicitRouteId = refs.itineraryRouteProductIdInput?.value.trim() || ""
 
-    if (!subtitle) {
-      setError("请填写副标题日期，例如：5/12 - 5/24。")
-      refs.itinerarySubtitleInput?.focus()
-      return
-    }
-
-    if (!description) {
+    if (!description && !state.itineraryCustomHubs?.length) {
       setError("行程描述不能为空。")
       refs.itineraryDescriptionInput?.focus()
       return
@@ -4816,77 +5141,98 @@ async function submitAIItineraryMap() {
       return
     }
     ensureUserContextCurrent(userContextEpoch)
+    if (confirmedText !== description) {
+      state.itineraryCustomHubs = null
+    }
     description = confirmedText
     if (refs.itineraryDescriptionInput) {
       refs.itineraryDescriptionInput.value = confirmedText
-    }
-
-    // 站点解析必须在 setBusy/previewPendingResult 之前：一旦占位面板把
-    // 当前结果清掉，这里 return 会让面板永远停在"等待上游返回"。
-    const coordinateStops = parseItineraryCoordinateStops(description)
-    const routeStops = mergeItineraryCoordinateStops(parseItineraryTextStops(description), coordinateStops)
-    if (!routeStops.length) {
-      setError(itineraryCoordinateHelpText())
-      refs.itineraryDescriptionInput?.focus()
-      return
     }
 
     const requestSnapshot = currentFormSnapshot()
     saveSettings()
     setError("")
     closePreview()
-    setBusy(true, "行程路线生成中", {
-      progressLabel: "准备准确路线图",
+    const settings = getSettings()
+    const imageModel = refs.generateModelInput?.value.trim() || state.serverConfig?.default_model || "gpt-image-2.6-sunburst"
+    const canOverrideExecution = canManageExecutionSettings()
+
+    setBusy(true, "高定路线图生成中", {
+      progressLabel: "拼接真实 GIS 海岸线地形蓝图",
       expectedCount: 1,
-      estimatedSecondsPerImage: 8,
+      estimatedSecondsPerImage: 28,
     })
     previewPendingResult({
       mode: "itinerary",
-      prompt: description,
-      model: "responses-itinerary-artwork",
+      prompt: title,
+      model: imageModel,
       size,
     })
-    const settings = getSettings()
-    const itineraryModel = settings.responsesModel || state.serverConfig?.default_responses_model || DEFAULT_RESPONSES_MODEL
-    const canOverrideExecution = canManageExecutionSettings()
-    const result = await postJSON("api/itinerary-map/render", {
+
+    const result = await postJSON("api/itinerary-map/v2/generate", {
       title,
       subtitle,
-      route_style: refs.itineraryThemeSelect?.value || "comic",
-      stops: routeStops,
+      description,
+      hubs: state.itineraryCustomHubs || undefined,
+      layout_mode: layoutMode,
+      style: routeStyle,
       size,
-      api_key: canOverrideExecution ? settings.apiKey || undefined : undefined,
-      model: canOverrideExecution ? itineraryModel : undefined,
-      generate_background: true,
+      exclude_gateway: excludeGateway,
       logo_requested: logoRequested,
+      itinerary_id: explicitRouteId || undefined,
+      api_key: canOverrideExecution ? settings.apiKey || undefined : undefined,
+      model: canOverrideExecution ? imageModel : undefined,
+      generate_background: true,
     }, {
       mode: "itinerary",
-      progressLabel: coordinateStops.length ? "生成一体化路线图" : "查询坐标并生成路线图",
-      waitingLabel: "生成准确路线图",
+      progressLabel: "基于真实 GIS 蓝图精修微缩地标手绘",
+      waitingLabel: "正在绘制高定旅行地图",
       userContextEpoch,
     })
     ensureUserContextCurrent(userContextEpoch)
+
+    if (Array.isArray(result.hubs)) {
+      renderItineraryHubChips(
+        result.hubs,
+        result.plan?.notes || [],
+        result.plan?.origin_gateway_note || "",
+      )
+    }
+
     const finalSize = result.size || size
+    const finalTitle = result.plan?.title || title
+    const blueprintAsset = result.gis_blueprint_data_url
+      ? {
+          name: "gis-itinerary-blueprint.png",
+          mimeType: "image/png",
+          dataUrl: result.gis_blueprint_data_url,
+          src: result.gis_blueprint_data_url,
+          description: `真实 Web Mercator GIS 地理蓝图 · ${finalSize}`,
+        }
+      : null
+
     await setResult({
       ...result,
       mode: "itinerary",
-      prompt: title,
+      prompt: finalTitle,
       requested_size: result.requested_size || size,
       size: finalSize,
       logo_requested: logoRequested,
-    }, performance.now() - startedAt)
+    }, performance.now() - startedAt, blueprintAsset)
+
     rememberRegenerationRequest("itinerary", requestSnapshot)
     pushHistory({
       mode: "itinerary",
-      prompt: title,
-      itineraryTitle: title,
-      itinerarySubtitle: subtitle,
+      prompt: finalTitle,
+      itineraryTitle: finalTitle,
+      itinerarySubtitle: result.plan?.subtitle || subtitle,
       itineraryDescription: description,
-      itineraryTheme: refs.itineraryThemeSelect?.value || "comic",
+      itineraryTheme: routeStyle,
+      itineraryLayout: layoutMode,
       logoRequested,
       size: finalSize,
       requestedSize: result.requested_size || size,
-      model: "responses-itinerary-artwork",
+      model: result.model || imageModel,
       image: result.saved_image_url || result.image_data_url || "",
       savedImageUrl: result.saved_image_url || "",
       generatedImageId: result.generated_image_id || null,
@@ -4904,12 +5250,10 @@ async function submitAIItineraryMap() {
     void refreshGenerationJobs()
     if (error.code === "itinerary_coordinates_required") {
       setError(itineraryCoordinateHelpText(), error.details)
-    } else {
-    if (error.cancelled && restorePendingResultAfterCancellation()) {
+    } else if (error.cancelled && restorePendingResultAfterCancellation()) {
       setStatusMessage("已中断行程路线生成，上一张结果已保留。")
     } else {
       setError(error.cancelled ? "已中断行程路线生成，可以修改行程后重新提交。" : error.message, error.details)
-    }
     }
   } finally {
     if (userContextIsCurrent(userContextEpoch)) {
@@ -4920,11 +5264,25 @@ async function submitAIItineraryMap() {
 }
 
 function resetItineraryMapExample() {
+  state.itineraryCustomHubs = null
+  refs.itineraryHubsCard?.classList.add("hidden")
   if (refs.itineraryTitleInput) {
     refs.itineraryTitleInput.value = SANITIZED_ITINERARY_EXAMPLE_TITLE
   }
   if (refs.itinerarySubtitleInput) {
     refs.itinerarySubtitleInput.value = SANITIZED_ITINERARY_EXAMPLE_SUBTITLE
+  }
+  if (refs.itineraryLayoutSelect) {
+    refs.itineraryLayoutSelect.value = "auto"
+  }
+  if (refs.itineraryThemeSelect) {
+    refs.itineraryThemeSelect.value = "editorial"
+  }
+  if (refs.itinerarySizeSelect) {
+    refs.itinerarySizeSelect.value = "auto"
+  }
+  if (refs.itineraryRouteProductIdInput) {
+    refs.itineraryRouteProductIdInput.value = ""
   }
   if (refs.itineraryDescriptionInput) {
     refs.itineraryDescriptionInput.value = AI_ITINERARY_EXAMPLE
@@ -7862,10 +8220,13 @@ function createWorkspaceSnapshot() {
       creativeBrief: {},
       itineraryTitle: refs.itineraryTitleInput?.value || "",
       itinerarySubtitle: refs.itinerarySubtitleInput?.value || "",
+      itineraryLayout: refs.itineraryLayoutSelect?.value || "auto",
       itinerarySize: refs.itinerarySizeSelect?.value || "auto",
-      itineraryTheme: refs.itineraryThemeSelect?.value || "comic",
+      itineraryTheme: normalizeItineraryStyleValue(refs.itineraryThemeSelect?.value),
+      itineraryRouteProductId: refs.itineraryRouteProductIdInput?.value || "",
       itineraryDescription: refs.itineraryDescriptionInput?.value || "",
       itineraryLogoEnabled: refs.itineraryLogoEnabled?.checked !== false,
+      itineraryExcludeGatewayEnabled: refs.itineraryExcludeGatewayEnabled?.checked !== false,
       editPrompt: refs.editPromptInput.value,
       editModel: refs.editModelInput.value,
       responsesModel: refs.responsesModelInput.value,
@@ -7974,17 +8335,28 @@ async function restoreWorkspaceState() {
   if (refs.itinerarySubtitleInput) {
     refs.itinerarySubtitleInput.value = forms.itinerarySubtitle || refs.itinerarySubtitleInput.value
   }
+  if (refs.itineraryLayoutSelect) {
+    refs.itineraryLayoutSelect.value = forms.itineraryLayout || "auto"
+  }
   if (refs.itinerarySizeSelect) {
-    refs.itinerarySizeSelect.value = forms.itinerarySize || "auto"
+    refs.itinerarySizeSelect.value = normalizeItinerarySizeValue(forms.itinerarySize)
   }
   if (refs.itineraryThemeSelect) {
-    refs.itineraryThemeSelect.value = forms.itineraryTheme || "comic"
+    refs.itineraryThemeSelect.value = normalizeItineraryStyleValue(forms.itineraryTheme)
+  }
+  if (refs.itineraryRouteProductIdInput) {
+    refs.itineraryRouteProductIdInput.value = forms.itineraryRouteProductId || ""
   }
   if (refs.itineraryDescriptionInput) {
-    refs.itineraryDescriptionInput.value = forms.itineraryDescription || forms.itineraryStops || refs.itineraryDescriptionInput.value || AI_ITINERARY_EXAMPLE
+    const savedDesc = forms.itineraryDescription || forms.itineraryStops || ""
+    const isOldPlaceholder = savedDesc.includes("抵达城市 A") && savedDesc.includes("景区 B")
+    refs.itineraryDescriptionInput.value = (!isOldPlaceholder && savedDesc) || refs.itineraryDescriptionInput.value || AI_ITINERARY_EXAMPLE
   }
   if (refs.itineraryLogoEnabled) {
     refs.itineraryLogoEnabled.checked = forms.itineraryLogoEnabled !== false
+  }
+  if (refs.itineraryExcludeGatewayEnabled) {
+    refs.itineraryExcludeGatewayEnabled.checked = forms.itineraryExcludeGatewayEnabled !== false
   }
   if (forms.generateSizePreset === "auto" && !refs.generateWidthInput.value && !refs.generateHeightInput.value) {
     // “自动比例”的快照是空宽高 + preset=auto。先跑 syncSizePresetFromInputs
@@ -9039,10 +9411,13 @@ function currentFormSnapshot() {
     generateSampleCount: refs.generateSampleCountInput.value,
     itineraryTitle: refs.itineraryTitleInput?.value || "",
     itinerarySubtitle: refs.itinerarySubtitleInput?.value || "",
+    itineraryLayout: refs.itineraryLayoutSelect?.value || "auto",
     itinerarySize: refs.itinerarySizeSelect?.value || "auto",
-    itineraryTheme: refs.itineraryThemeSelect?.value || "comic",
+    itineraryTheme: normalizeItineraryStyleValue(refs.itineraryThemeSelect?.value),
+    itineraryRouteProductId: refs.itineraryRouteProductIdInput?.value || "",
     itineraryDescription: refs.itineraryDescriptionInput?.value || "",
     itineraryLogoEnabled: refs.itineraryLogoEnabled?.checked !== false,
+    itineraryExcludeGatewayEnabled: refs.itineraryExcludeGatewayEnabled?.checked !== false,
     logoOverlayEnabled: refs.logoOverlayEnabled.checked,
     itineraryIdEnabled: refs.itineraryIdEnabled?.checked || false,
     itineraryId: refs.itineraryIdInput?.value || "",
@@ -9092,17 +9467,26 @@ function applyFormSnapshot(snapshot) {
   if (refs.itinerarySubtitleInput) {
     refs.itinerarySubtitleInput.value = snapshot.itinerarySubtitle || refs.itinerarySubtitleInput.value
   }
+  if (refs.itineraryLayoutSelect) {
+    refs.itineraryLayoutSelect.value = snapshot.itineraryLayout || "auto"
+  }
   if (refs.itinerarySizeSelect) {
-    refs.itinerarySizeSelect.value = snapshot.itinerarySize || "auto"
+    refs.itinerarySizeSelect.value = normalizeItinerarySizeValue(snapshot.itinerarySize)
   }
   if (refs.itineraryThemeSelect) {
-    refs.itineraryThemeSelect.value = snapshot.itineraryTheme || "comic"
+    refs.itineraryThemeSelect.value = normalizeItineraryStyleValue(snapshot.itineraryTheme)
+  }
+  if (refs.itineraryRouteProductIdInput) {
+    refs.itineraryRouteProductIdInput.value = snapshot.itineraryRouteProductId || ""
   }
   if (refs.itineraryDescriptionInput) {
     refs.itineraryDescriptionInput.value = snapshot.itineraryDescription || snapshot.itineraryStops || refs.itineraryDescriptionInput.value || AI_ITINERARY_EXAMPLE
   }
   if (refs.itineraryLogoEnabled) {
     refs.itineraryLogoEnabled.checked = snapshot.itineraryLogoEnabled !== false
+  }
+  if (refs.itineraryExcludeGatewayEnabled) {
+    refs.itineraryExcludeGatewayEnabled.checked = snapshot.itineraryExcludeGatewayEnabled !== false
   }
   refs.logoOverlayEnabled.checked = snapshot.logoOverlayEnabled !== false
   if (refs.itineraryIdEnabled) {
@@ -10071,7 +10455,7 @@ function setMode(mode, options = {}) {
 
 function canComparePreviews() {
   return Boolean(
-    ["edit", "variant"].includes(state.lastResultMode) &&
+    ["edit", "variant", "itinerary"].includes(state.lastResultMode) &&
     getAssetDisplaySrc(state.currentComparisonSource) &&
     state.resultPreview?.src,
   )
@@ -10314,8 +10698,19 @@ function renderPreviewModal() {
     return
   }
 
-  refs.previewModalTitle.textContent = "编辑前后对比"
-  refs.previewModalMeta.textContent = "左侧是本次编辑前的输入图，右侧是本次输出图。"
+  const isItineraryCompare = state.lastResultMode === "itinerary"
+  refs.previewModalTitle.textContent = isItineraryCompare ? "真实 GIS 蓝图与高定成图对比" : "编辑前后对比"
+  refs.previewModalMeta.textContent = isItineraryCompare
+    ? "左侧是程序锁定的真实 Web Mercator 地理蓝图，右侧是 AI 高定精修手绘路线图。"
+    : "左侧是本次编辑前的输入图，右侧是本次输出图。"
+  const srcLabelEl = document.querySelector("#previewCompareSourceLabel")
+  const resLabelEl = document.querySelector("#previewCompareResultLabel")
+  if (srcLabelEl) {
+    srcLabelEl.textContent = isItineraryCompare ? "真实 GIS 蓝图" : (state.lastResultMode === "variant" ? "延展前" : "编辑前")
+  }
+  if (resLabelEl) {
+    resLabelEl.textContent = isItineraryCompare ? "高定手绘成图" : (state.lastResultMode === "variant" ? "延展后" : "编辑后")
+  }
   refs.previewCompareSourceImage.src = getAssetDisplaySrc(state.currentComparisonSource)
   refs.previewCompareResultImage.src = state.resultPreview.src
 }
@@ -10919,7 +11314,10 @@ function resolvePayloadProductId(payload) {
     return ""
   }
   const recipeId = String(payload.recipe_id || payload.metadata?.recipe_id || "").trim()
-  if (recipeId === "vehicle-guide-poster" || payload.mode === "itinerary") {
+  if (
+    recipeId === "vehicle-guide-poster"
+    || (payload.mode === "itinerary" && ["responses-itinerary-artwork", "program-itinerary-map"].includes(payload.transport))
+  ) {
     return ""
   }
   const firstCandidate = Array.isArray(payload.images) ? payload.images[0] : null
@@ -11042,9 +11440,14 @@ async function setResult(payload, durationMs, requestSource = null) {
   if (state.lastResultImage && (isTransformMode || payload.mode === "generate")) {
     invalidateLatestFileReadChannel(FILE_READ_CHANNELS.editImage)
   }
-  if (isTransformMode && getAssetDisplaySrc(requestSource)) {
+  if ((isTransformMode || payload.mode === "itinerary") && getAssetDisplaySrc(requestSource)) {
     state.currentComparisonSource = cloneImageAsset(requestSource)
-    applySourcePreview(requestSource, payload.mode === "variant" ? "延展前" : "编辑前")
+    const sourceLabel = payload.mode === "variant"
+      ? "延展前"
+      : payload.mode === "itinerary"
+        ? "真实 GIS 蓝图"
+        : "编辑前"
+    applySourcePreview(requestSource, sourceLabel)
 
     if (state.lastResultImage) {
       const followupSource = modelInputAssetForLogoWorkflow(state.lastResultImage)
@@ -13878,13 +14281,38 @@ function bindEvents() {
   ;[
     refs.itineraryTitleInput,
     refs.itinerarySubtitleInput,
+    refs.itineraryLayoutSelect,
     refs.itinerarySizeSelect,
     refs.itineraryThemeSelect,
+    refs.itineraryRouteProductIdInput,
     refs.itineraryDescriptionInput,
     refs.itineraryLogoEnabled,
+    refs.itineraryExcludeGatewayEnabled,
   ].forEach((input) => {
     input?.addEventListener("input", scheduleWorkspacePersist)
     input?.addEventListener("change", scheduleWorkspacePersist)
+  })
+  refs.itineraryDescriptionInput?.addEventListener("input", () => {
+    state.itineraryCustomHubs = null
+  })
+  refs.previewItineraryGisButton?.addEventListener("click", () => {
+    void previewItineraryGisBlueprint()
+  })
+  refs.resetItineraryHubsButton?.addEventListener("click", () => {
+    state.itineraryCustomHubs = null
+    void previewItineraryGisBlueprint()
+  })
+  refs.itineraryAddHubButton?.addEventListener("click", addManualItineraryHub)
+  refs.itineraryAddHubInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault()
+      addManualItineraryHub()
+    }
+  })
+  refs.itineraryPresetButtons?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyItineraryQuickPreset(btn.dataset.itineraryPreset || "")
+    })
   })
   refs.renderItineraryMapButton?.addEventListener("click", () => {
     void submitAIItineraryMap()

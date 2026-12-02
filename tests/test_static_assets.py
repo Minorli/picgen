@@ -13,7 +13,7 @@ def test_legacy_responses_model_storage_is_migrated_once() -> None:
     settings_js = (ROOT_DIR / "static" / "responses-settings.mjs").read_text(encoding="utf-8")
 
     assert 'const DEPRECATED_RESPONSES_MODELS = new Set(["gpt-5.4"])' in app_js
-    assert 'from "./responses-settings.mjs?v=0.1.82"' in app_js
+    assert 'from "./responses-settings.mjs?v=0.1.83"' in app_js
     assert 'const LEGACY_DEFAULT_RESPONSES_MODEL = "gpt-5.5"' in settings_js
     assert "const RESPONSES_MODEL_STORAGE_VERSION = 5" in settings_js
     assert "function migrateStoredResponsesSettings" in settings_js
@@ -38,7 +38,7 @@ def test_logo_overlay_uses_uploaded_asset_without_ai_guidance() -> None:
     assert 'const COMPANY_LOGO_URL = "6renyou.png"' in app_js
     assert "composeLogoOverlayForCandidates" in app_js
     assert "createOfficialLogoCanvas" in app_js
-    assert 'from "./logo-placement.mjs?v=0.1.82"' in app_js
+    assert 'from "./logo-placement.mjs?v=0.1.83"' in app_js
     assert "chooseLogoPlacement" in app_js
     assert "calculateLogoPlacementScore" in app_js
     assert "calculateOfficialLogoPixelMatch" in app_js
@@ -53,8 +53,9 @@ def test_logo_overlay_uses_uploaded_asset_without_ai_guidance() -> None:
         encoding="utf-8"
     )
     compose = app_js[
-        app_js.index("async function composeLogoOverlayForCandidates") :
-        app_js.index("async function downscaleDataUrlForRisk")
+        app_js.index("async function composeLogoOverlayForCandidates") : app_js.index(
+            "async function downscaleDataUrlForRisk"
+        )
     ]
     preserved_branch = compose.index("if (composed.preserved)")
     persist_call = compose.index("persistFinalLogoImage")
@@ -62,8 +63,7 @@ def test_logo_overlay_uses_uploaded_asset_without_ai_guidance() -> None:
     assert "continue" in compose[preserved_branch:persist_call]
     assert "logo_preserved: true" in compose[preserved_branch:persist_call]
     storage_copy = app_js[
-        app_js.index("function updateSelectedCandidateStorageText") :
-        app_js.index("function updateResultActionSurface")
+        app_js.index("function updateSelectedCandidateStorageText") : app_js.index("function updateResultActionSurface")
     ]
     assert "selectedCandidate.logo_preserved" in storage_copy
     assert "expandLogoSafetyRegion" in placement_js
@@ -118,12 +118,8 @@ def test_model_controls_are_admin_only_and_generation_uses_unified_endpoint() ->
     app_js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
     index_html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
 
-    generate_controls = index_html.split('<section class="studio-block model-block">', 1)[1].split(
-        "</section>", 1
-    )[0]
-    edit_controls = index_html.split('<section id="editPanel"', 1)[1].split(
-        '<section id="itineraryPanel"', 1
-    )[0]
+    generate_controls = index_html.split('<section class="studio-block model-block">', 1)[1].split("</section>", 1)[0]
+    edit_controls = index_html.split('<section id="editPanel"', 1)[1].split('<section id="itineraryPanel"', 1)[0]
     connection_settings = index_html.split('<section id="connectionSettings"', 1)[1].split(
         '<div class="feedback-strip">', 1
     )[0]
@@ -146,7 +142,7 @@ def test_model_controls_are_admin_only_and_generation_uses_unified_endpoint() ->
     assert "imageJobAdvancedOptions" in app_js
     assert 'refs.connectionSettings?.classList.toggle("hidden", !canManageExecution)' in app_js
     assert 'refs.connectionSettingsLink?.classList.toggle("hidden", !canManageExecution)' in app_js
-    assert 'state.serverConfig?.allow_anonymous_execution_overrides === true' in app_js
+    assert "state.serverConfig?.allow_anonymous_execution_overrides === true" in app_js
     assert "state.serverConfig?.default_responses_reasoning_effort" in app_js
     assert "reasoning_effort: settings.responsesReasoningEffort || undefined" in app_js
     assert 'refs.debugOutput?.closest("details")?.classList.toggle("hidden", !canManageExecution)' in app_js
@@ -355,7 +351,7 @@ def test_simple_mode_exposes_shared_results_inbox() -> None:
     simple_shared_html = index_html[
         index_html.index('id="simpleSharedResultsSection"') : index_html.index('id="simpleGallerySection"')
     ]
-    assert 'aria-live=' not in simple_shared_html
+    assert "aria-live=" not in simple_shared_html
 
     refs = app_js[app_js.index("const refs = {") : app_js.index("function loadJSON")]
     assert 'simpleSharedResultsList: document.querySelector("#simpleSharedResultsList")' in refs
@@ -370,7 +366,7 @@ def test_simple_mode_exposes_shared_results_inbox() -> None:
     assert "refs.simpleSharedResultsEmpty" in renderer
 
     bindings = app_js[app_js.index("function bindEvents()") : app_js.index("async function init()")]
-    assert "refs.simpleRefreshSharedResultsButton?.addEventListener(\"click\", refreshSharedResults)" in bindings
+    assert 'refs.simpleRefreshSharedResultsButton?.addEventListener("click", refreshSharedResults)' in bindings
     assert "bindSharedResultsList(refs.simpleSharedResultsList)" in bindings
 
     assert ".simple-shared-results-list" in styles_css
@@ -380,10 +376,14 @@ def test_simple_mode_exposes_shared_results_inbox() -> None:
     ]
     assert "grid-template-columns: repeat(2, minmax(0, 1fr));" in shared_list_css
     assert ".simple-shared-results-list > .empty-history" in styles_css
-    assert "grid-column: 1 / -1;" in styles_css[
-        styles_css.index(".simple-shared-results-list > .empty-history") :
-        styles_css.index(".simple-shared-result-item {")
-    ]
+    assert (
+        "grid-column: 1 / -1;"
+        in styles_css[
+            styles_css.index(".simple-shared-results-list > .empty-history") : styles_css.index(
+                ".simple-shared-result-item {"
+            )
+        ]
+    )
     mobile_css = styles_css[styles_css.index("@media (max-width: 820px)") :]
     assert ".simple-shared-results-list {\n    grid-template-columns: minmax(0, 1fr);" in mobile_css
 
@@ -392,20 +392,18 @@ def test_received_share_actions_cannot_rerun_or_complete_onboarding() -> None:
     app_js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
 
     feedback_visibility = app_js[
-        app_js.index("function updateFeedbackPanelVisibility") :
-        app_js.index("function buildFeedbackPayload")
+        app_js.index("function updateFeedbackPanelVisibility") : app_js.index("function buildFeedbackPayload")
     ]
     assert "currentResultIsShared()" in feedback_visibility
 
     bad_feedback = app_js[
-        app_js.index("async function submitBadFeedbackReason") :
-        app_js.index("async function regenerateFromBadFeedback")
+        app_js.index("async function submitBadFeedbackReason") : app_js.index(
+            "async function regenerateFromBadFeedback"
+        )
     ]
     assert "!currentResultIsShared()" in bad_feedback
 
-    open_share = app_js[
-        app_js.index("function openSharedResult") : app_js.index("function bindSharedResultsList")
-    ]
+    open_share = app_js[app_js.index("function openSharedResult") : app_js.index("function bindSharedResultsList")]
     assert "state.isBusy" in open_share
     assert "updateFeedbackPanelVisibility()" in open_share
     assert "updateResultActionSurface()" in open_share
@@ -414,8 +412,9 @@ def test_received_share_actions_cannot_rerun_or_complete_onboarding() -> None:
 
     bindings = app_js[app_js.index("function bindEvents()") : app_js.index("async function init()")]
     download_binding = bindings[
-        bindings.index('refs.downloadButton?.addEventListener("click"') :
-        bindings.index('document.addEventListener("click"')
+        bindings.index('refs.downloadButton?.addEventListener("click"') : bindings.index(
+            'document.addEventListener("click"'
+        )
     ]
     assert "!currentResultIsShared()" in download_binding
 
@@ -448,9 +447,7 @@ def test_result_displays_and_restores_size_mismatch_warning() -> None:
 def test_result_previews_show_the_complete_image_without_grid_clipping() -> None:
     styles_css = (ROOT_DIR / "static" / "styles.css").read_text(encoding="utf-8")
 
-    preview_css = styles_css[
-        styles_css.index(".preview-frame img {") : styles_css.index(".preview-frame img.visible")
-    ]
+    preview_css = styles_css[styles_css.index(".preview-frame img {") : styles_css.index(".preview-frame img.visible")]
     assert "min-width: 0;" in preview_css
     assert "min-height: 0;" in preview_css
     assert "object-fit: contain;" in preview_css
@@ -466,8 +463,7 @@ def test_gallery_favorite_checkbox_keeps_label_close() -> None:
     styles_css = (ROOT_DIR / "static" / "styles.css").read_text(encoding="utf-8")
 
     toggle_css = styles_css[
-        styles_css.index(".gallery-favorite-toggle input {") :
-        styles_css.index(".gallery-tags-field {")
+        styles_css.index(".gallery-favorite-toggle input {") : styles_css.index(".gallery-tags-field {")
     ]
     assert "width: 16px;" in toggle_css
     assert "height: 16px;" in toggle_css
@@ -477,9 +473,7 @@ def test_gallery_favorite_checkbox_keeps_label_close() -> None:
 
 def test_size_mismatch_warning_prefers_server_summary_for_mixed_candidates() -> None:
     app_js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
-    function_source = app_js[
-        app_js.index("function parseSizeValue") : app_js.index("function setGenerateSize")
-    ]
+    function_source = app_js[app_js.index("function parseSizeValue") : app_js.index("function setGenerateSize")]
     expression = """
 const serverSummary = "上游返回尺寸为 1024x1536，与请求尺寸 1024x1024 不一致。图片已按上游原始返回保存，本地没有缩放。";
 console.log(JSON.stringify({
@@ -513,8 +507,7 @@ console.log(JSON.stringify({
     assert result["exact"] == ""
     assert "1024x1536" in result["observed"]
     assert result["mixed"] == (
-        "上游返回尺寸为 1024x1536，与请求尺寸 1024x1024 不一致。"
-        "图片已按上游原始返回保存，本地没有缩放。"
+        "上游返回尺寸为 1024x1536，与请求尺寸 1024x1024 不一致。图片已按上游原始返回保存，本地没有缩放。"
     )
     assert "部分候选图" in result["mixedWithoutMessage"]
     assert "1024x1024" in result["mixedWithoutMessage"]
@@ -588,7 +581,7 @@ def test_logo_final_images_use_original_asset_for_followup_model_input() -> None
     helper = app_js[helper_start:helper_end]
     assert "!asset?.logoOverlayApplied" in helper
     assert "asset.originalSavedUrl" in helper
-    assert "asset.originalSavedPath || asset.savedPath || \"\"" in helper
+    assert 'asset.originalSavedPath || asset.savedPath || ""' in helper
     assert "return getAssetDisplaySrc(source) ? source : asset" in helper
 
     assert "modelInputAssetForLogoWorkflow(state.lastResultImage)" in app_js
@@ -630,7 +623,7 @@ def test_edit_requests_send_selected_size_and_quality_for_strict_poster_edits() 
     assert 'postJSON("api/edit"' not in submit_block
     assert "size," in submit_block
     assert "...imageOptions" in submit_block
-    assert "mode: \"edit\"" in submit_block
+    assert 'mode: "edit"' in submit_block
 
 
 def test_reference_generation_keeps_source_lineage_when_reference_is_generated_asset() -> None:
@@ -754,6 +747,10 @@ def test_itinerary_map_mode_renders_real_route_map_with_logo_safe_area() -> None
     assert "粘贴客户行程" in index_html
     assert "准确路线图" in index_html
     assert "生成准确路线图" in index_html
+    assert 'id="previewItineraryGisButton"' in index_html
+    assert "◎ 预览核对真实点位（2秒免费）" in index_html
+    assert 'id="itineraryLayoutSelect"' in index_html
+    assert 'id="itineraryHubsCard"' in index_html
     assert "AI 路线图" not in index_html
     assert "AI 生成行程路线" not in index_html
     assert 'id="copyItineraryTemplateButton"' in index_html
@@ -767,26 +764,23 @@ def test_itinerary_map_mode_renders_real_route_map_with_logo_safe_area() -> None
     assert "不要求用户提供经纬度" not in index_html
     assert "官方 LOGO 安全区" in index_html
     assert 'value="定制旅行路线图"' in index_html
-    assert (
-        'id="itinerarySubtitleInput" type="text" maxlength="160" placeholder="例如：5/12 - 5/24" required' in index_html
-    )
+    assert 'id="itinerarySubtitleInput" type="text" maxlength="160"' in index_html
     assert 'id="itineraryTitleInput" type="text" maxlength="120" value="新疆深度定制旅行"' not in index_html
-    assert 'value="comic"' in index_html
-    assert "漫画路线图" in index_html
-    assert "程序覆盖路线、日期、文字和官方 LOGO" in index_html
+    assert 'value="editorial"' in index_html
+    assert 'value="watercolor"' in index_html
+    assert 'value="vintage"' in index_html
+    assert 'value="midnight"' in index_html
     assert '<option value="auto" selected>自动比例（按真实路线选择）</option>' in index_html
     assert 'class="itinerary-size-hint"' in index_html
     assert ".itinerary-size-hint" in styles_css
     assert index_html.index('<option value="auto" selected>自动比例（按真实路线选择）</option>') < index_html.index(
-        '<option value="1792x1792">方图 1792 x 1792</option>'
-    )
-    assert index_html.index('<option value="1792x1792">方图 1792 x 1792</option>') < index_html.index(
         '<option value="1088x2240">6 人游竖版 1088 x 2240</option>'
     )
     assert "系统会按真实坐标自动选择竖版、横版或方图" in index_html
     assert 'value="1088x2240"' in index_html
-    assert 'value="1792x1792"' in index_html
-    assert 'value="1920x1088"' in index_html
+    assert 'value="1152x1536"' in index_html
+    assert 'value="1024x1024"' in index_html
+    assert 'value="1536x1024"' in index_html
     assert "抵达乌鲁木齐" not in index_html
     assert "赛里木湖" not in index_html
     assert "喀拉峻" not in index_html
@@ -804,13 +798,15 @@ def test_itinerary_map_mode_renders_real_route_map_with_logo_safe_area() -> None
     assert "isItineraryInstructionSection" in app_js
     assert "isItineraryInstructionRow" in app_js
     assert "cleanItineraryStopName" in app_js
-    assert 'postJSON("api/itinerary-map/render"' in app_js
+    assert 'fetchJSON("api/itinerary-map/v2/preview"' in app_js
+    assert 'postJSON("api/itinerary-map/v2/generate"' in app_js
     assert "itinerary_coordinates_required" in app_js
     assert "isCompleteItineraryPrompt" not in app_js
     assert "normalizeCompleteItineraryPrompt" not in app_js
     assert "ITINERARY_GEOGRAPHY_GUARD" not in app_js
     assert "stripCodeFence" not in app_js
     assert "submitAIItineraryMap" in app_js
+    assert "previewItineraryGisBlueprint" in app_js
     assert "AI_ITINERARY_EXAMPLE" in app_js
     assert "DETAILED_ITINERARY_TEMPLATE" in app_js
     assert "DEFAULT_ITINERARY_TITLE" in app_js
@@ -858,23 +854,18 @@ def test_itinerary_map_mode_renders_real_route_map_with_logo_safe_area() -> None
     assert "22cee0390f9c" not in app_js
     assert "新疆游" not in app_js
     assert 'mode: "itinerary"' in app_js
-    assert '"responses-itinerary-artwork"' in app_js
     itinerary_submit_block = app_js[
         app_js.index("async function submitAIItineraryMap()") : app_js.index('rememberRegenerationRequest("itinerary"')
     ]
-    assert 'const result = await postJSON("api/itinerary-map/render"' in itinerary_submit_block
-    assert '"responses-itinerary-artwork"' in itinerary_submit_block
+    assert 'const result = await postJSON("api/itinerary-map/v2/generate"' in itinerary_submit_block
     assert 'mode: "itinerary"' in itinerary_submit_block
     assert 'if (selectedSize === "auto")' in app_js
-    assert "composition?.message" in app_js
     assert "api_key: canOverrideExecution ? settings.apiKey || undefined : undefined" in itinerary_submit_block
     assert "endpoint_url: settings.responsesUrl" not in itinerary_submit_block
-    assert "model: canOverrideExecution ? itineraryModel : undefined" in itinerary_submit_block
+    assert "model: canOverrideExecution ? imageModel : undefined" in itinerary_submit_block
     assert "generate_background: true" in itinerary_submit_block
     assert "logo_requested: logoRequested" in itinerary_submit_block
     assert "logo_requested: true" not in itinerary_submit_block
-    assert "if (!routeStops.length)" in itinerary_submit_block
-    assert "请填写副标题日期" in itinerary_submit_block
     assert "行程描述不能为空" in app_js
     assert "不要画 LOGO 占位框" in app_js
     assert "不要画边框" in app_js
@@ -997,8 +988,8 @@ def test_generation_post_helpers_only_send_local_auth_401_to_login_gate() -> Non
     fetch_json_block = app_js[app_js.index("async function fetchJSON(") : app_js.index("function enterAuthGate(")]
 
     assert 'enterAuthGate("login", "登录已过期，请重新登录。")' in fetch_json_block
-    assert 'isLocalAuthUnauthorized(response, data)' in post_json_block
-    assert 'isLocalAuthUnauthorized(response, data)' in post_json_silent_block
+    assert "isLocalAuthUnauthorized(response, data)" in post_json_block
+    assert "isLocalAuthUnauthorized(response, data)" in post_json_silent_block
     # Local session expiry is code "unauthorized"; upstream 401s are classified
     # as "upstream_error" by classify_upstream_error, so the code equality
     # check alone keeps upstream auth failures out of the login gate.
@@ -1848,9 +1839,7 @@ def test_frontend_concurrency_and_persistence_guards_cover_new_edge_cases() -> N
     ]
     assert "state.userContextEpoch += 1" in user_switch
     assert "state.activeRequestController?.abort()" in user_switch
-    session_expiry = app_js[
-        app_js.index("function handleSessionExpired") : app_js.index("function enterAuthGate")
-    ]
+    session_expiry = app_js[app_js.index("function handleSessionExpired") : app_js.index("function enterAuthGate")]
     assert "setCurrentUser(null)" in session_expiry
     fetch_json = app_js[app_js.index("async function fetchJSON") : app_js.index("function handleSessionExpired")]
     assert fetch_json.index("ensureUserContextCurrent(requestUserContextEpoch)") < fetch_json.index(
@@ -1902,9 +1891,7 @@ def test_frontend_concurrency_and_persistence_guards_cover_new_edge_cases() -> N
         ("submitGenerate", "submitEdit"),
         ("submitEdit", "workspaceHasDraftContent"),
     ):
-        block = app_js[
-            app_js.index(f"async function {function_name}") : app_js.index(f"function {next_function}")
-        ]
+        block = app_js[app_js.index(f"async function {function_name}") : app_js.index(f"function {next_function}")]
         assert "userContextEpoch" in block
         assert "userContextIsCurrent" in block
 
@@ -1952,12 +1939,14 @@ def test_frontend_concurrency_and_persistence_guards_cover_new_edge_cases() -> N
     assert "state.generatedImageDetailRequestSeq += 1" in external_result_reset
     assert "state.checkedCandidateIndex = null" in external_result_reset
     assert 'setError("")' in external_result_reset
-    assert "resetReviewStateForExternalResult()" in app_js[
-        app_js.index("function openSharedResult") : app_js.index("function galleryItemToAsset")
-    ]
-    assert "resetReviewStateForExternalResult()" in app_js[
-        app_js.index("function openGalleryLikeImage") : app_js.index("function openGalleryItem")
-    ]
+    assert (
+        "resetReviewStateForExternalResult()"
+        in app_js[app_js.index("function openSharedResult") : app_js.index("function galleryItemToAsset")]
+    )
+    assert (
+        "resetReviewStateForExternalResult()"
+        in app_js[app_js.index("function openGalleryLikeImage") : app_js.index("function openGalleryItem")]
+    )
 
     candidate_switch = app_js[
         app_js.index("function selectResultCandidate") : app_js.index("function renderResultCandidates")
@@ -2050,7 +2039,7 @@ def test_frontend_concurrency_and_persistence_guards_cover_new_edge_cases() -> N
 
     new_task_shortcut = app_js[
         app_js.rindex("if (", 0, app_js.index('event.key.toLowerCase() === "k"')) : app_js.index(
-            'if (isTypingElement(document.activeElement))'
+            "if (isTypingElement(document.activeElement))"
         )
     ]
     assert "isTypingElement(document.activeElement)" in new_task_shortcut
@@ -2196,9 +2185,7 @@ def test_hidden_size_radios_and_desktop_result_actions_cannot_expand_the_page() 
 def test_simple_itinerary_template_headers_are_not_parsed_as_route_stops() -> None:
     app_js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
     function_source = app_js[
-        app_js.index("function isItineraryInstructionSection") : app_js.index(
-            "function mergeItineraryCoordinateStops"
-        )
+        app_js.index("function isItineraryInstructionSection") : app_js.index("function mergeItineraryCoordinateStops")
     ]
     expression = """
 const prompt = [
@@ -2289,10 +2276,7 @@ def test_simple_mode_dom_and_existing_submit_path_contract() -> None:
     assert "ui_mode: state.uiMode" in app_js
     assert "simpleDraft: simpleDraftSnapshot()" in app_js
     assert 'refs.resultPanelTitle.textContent = simple ? "成品预览" : "结果对比"' in app_js
-    assert (
-        'refs.resultPanelSubtitle.textContent = simple ? "生成完成后可放大查看" : "并排查看源图与结果图"'
-        in app_js
-    )
+    assert 'refs.resultPanelSubtitle.textContent = simple ? "生成完成后可放大查看" : "并排查看源图与结果图"' in app_js
     assert '.replace(/([：:])(?=- )/g, "$1\\n")' in app_js
     assert "function currentSimpleListValues()" in app_js
     assert "const currentSelected = new Set(" in app_js
@@ -2352,18 +2336,14 @@ def test_simple_mode_css_uses_the_phase_zero_token_layer() -> None:
     assert styles_css.count("--ux-primary-") >= 10
     simple_css = styles_css.split("/* Simple mode: start */", 1)[1].split("/* Simple mode: end */", 1)[0]
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", simple_css)
-    assert all(
-        value.strip().startswith("var(")
-        for value in re.findall(r"box-shadow:\s*([^;]+)", simple_css)
-    )
+    assert all(value.strip().startswith("var(") for value in re.findall(r"box-shadow:\s*([^;]+)", simple_css))
     assert not re.search(r"(?:transition|animation)(?:-duration)?:\s*[^;]*(?:\d+ms|\d*\.\d+s)", simple_css)
     assert "var(--ux-" in simple_css
     assert ".simple-input:focus:not(:disabled)" in simple_css
     assert ".simple-textarea:focus:not(:disabled)" in simple_css
     assert ".simple-dynamic-input:focus:not(:disabled)" in simple_css
     checklist_css = simple_css[
-        simple_css.index(".simple-first-run-checklist {") :
-        simple_css.index(".simple-first-run-checklist header {")
+        simple_css.index(".simple-first-run-checklist {") : simple_css.index(".simple-first-run-checklist header {")
     ]
     assert "width: 100%;" in checklist_css
     assert "position: fixed;" not in checklist_css
@@ -2424,10 +2404,10 @@ def test_release_blocker_frontend_guards_are_present() -> None:
     assert 'createSpriteIcon("loading", "ux-icon simple-upload-loading")' in app_js
 
     styles_css = (ROOT_DIR / "static" / "styles.css").read_text(encoding="utf-8")
-    assert ".simple-upload-zone:hover:not(:disabled):not([aria-busy=\"true\"])" in styles_css
-    assert ".simple-upload-zone:active:not(:disabled):not([aria-busy=\"true\"])" in styles_css
+    assert '.simple-upload-zone:hover:not(:disabled):not([aria-busy="true"])' in styles_css
+    assert '.simple-upload-zone:active:not(:disabled):not([aria-busy="true"])' in styles_css
     assert ".simple-upload-zone:disabled" in styles_css
-    assert ".simple-upload-zone[aria-busy=\"true\"]" in styles_css
+    assert '.simple-upload-zone[aria-busy="true"]' in styles_css
 
 
 def test_file_reads_use_channel_scoped_latest_request_and_busy_lifecycle() -> None:
@@ -2452,9 +2432,7 @@ def test_file_reads_use_channel_scoped_latest_request_and_busy_lifecycle() -> No
     ]
     assert "invalidateLatestFileReads()" in invalidation
 
-    lifecycle = app_js[
-        app_js.index("function latestFileReadChannelIsBusy") : app_js.index("function simpleImageAsset")
-    ]
+    lifecycle = app_js[app_js.index("function latestFileReadChannelIsBusy") : app_js.index("function simpleImageAsset")]
     assert "state.latestFileReadSequences[request.channel] === request.sequence" in lifecycle
     assert "request.userContextEpoch === state.userContextEpoch" in lifecycle
     assert "request.latestFileReadEpoch === state.latestFileReadEpoch" in lifecycle
@@ -2606,9 +2584,7 @@ def test_latest_file_read_programmatic_sources_and_busy_controls_are_coordinated
     result_commit = app_js[app_js.index("async function setResult") : app_js.index("function historySummary")]
     assert "invalidateLatestFileReadChannel(FILE_READ_CHANNELS.editImage)" in result_commit
 
-    professional_dropzone = app_js[
-        app_js.index("function bindReferenceDropzone") : app_js.index("function bindEvents")
-    ]
+    professional_dropzone = app_js[app_js.index("function bindReferenceDropzone") : app_js.index("function bindEvents")]
     assert professional_dropzone.count("latestFileReadInteractionBlocked(channel)") >= 3
     bind_events = app_js[app_js.index("function bindEvents") : app_js.index("async function init")]
     assert bind_events.count("latestFileReadInteractionBlocked(FILE_READ_CHANNELS.editImage)") >= 3

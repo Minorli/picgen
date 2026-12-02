@@ -621,6 +621,57 @@ class ItineraryMapRenderRequest(ItineraryMapPlanRequest):
         return value.strip()
 
 
+class ItineraryV2HubItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=120)
+    stay_label: str = Field(default="", max_length=48)
+    date: str = Field(default="", max_length=48)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    transport: str = Field(default="car", max_length=32)
+    landmark: str = Field(default="", max_length=180)
+    country: str = Field(default="", max_length=48)
+
+    @field_validator("name", "stay_label", "date", "transport", "landmark", "country", mode="after")
+    @classmethod
+    def _strip_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class ItineraryMapV2PreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = Field(default="高定私家旅行路线图", max_length=120)
+    subtitle: str = Field(default="", max_length=160)
+    description: str = Field(default="", max_length=12000)
+    hubs: list[ItineraryV2HubItem] | None = Field(default=None, max_length=30)
+    layout_mode: str = Field(default="auto", max_length=32)
+    style: str = Field(default="editorial", max_length=32)
+    size: str = Field(default="auto", max_length=64)
+    exclude_gateway: bool = True
+    logo_requested: bool = True
+    itinerary_id: str = Field(default="", max_length=64)
+    fetch_tiles: bool = True
+
+    @field_validator("title", "subtitle", "description", "layout_mode", "style", "size", "itinerary_id", mode="after")
+    @classmethod
+    def _strip_v2_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class ItineraryMapV2GenerateRequest(ItineraryMapV2PreviewRequest):
+    endpoint_url: str = Field(default="", max_length=512)
+    api_key: str = Field(default="", max_length=4096)
+    model: str = Field(default="", max_length=128)
+    generate_background: bool = True
+
+    @field_validator("endpoint_url", "api_key", "model", mode="after")
+    @classmethod
+    def _strip_v2_exec_text(cls, value: str) -> str:
+        return value.strip()
+
+
 class UserPreferencesRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

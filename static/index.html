@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.82">
+    <link rel="stylesheet" href="styles.css?v=0.1.83">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -664,12 +664,20 @@
             <section id="itineraryPanel" class="studio-card command-card itinerary-panel hidden">
               <div class="section-title">
                 <h2>行程路线</h2>
-                <span class="soft-label">准确路线图</span>
+                <span class="soft-label">真 GIS 准确路线图 · 2.0</span>
               </div>
 
               <div class="itinerary-help-panel">
-                <strong>粘贴客户行程</strong>
-                <p>把客户发来的日期、城市、酒店、交通和活动原文贴进来。系统会自动定位地点并由程序覆盖路线、日期、文字和官方 LOGO。</p>
+                <strong>粘贴客户行程或途经城市，直出高定手绘地图</strong>
+                <p>系统会自动定位地点并基于真实 Web Mercator 海岸线地形绘制底图，智能归并重复城市与门户住宿区，融合微缩地标手绘与官方 LOGO 安全区。</p>
+              </div>
+
+              <div class="itinerary-quick-presets" aria-label="经典行程一键试玩">
+                <span class="itinerary-preset-label">一键套用示例：</span>
+                <button class="ghost-button itinerary-preset-chip" type="button" data-itinerary-preset="eu15">法意瑞 15天大环线</button>
+                <button class="ghost-button itinerary-preset-chip" type="button" data-itinerary-preset="uk8">英伦名校古堡巡礼</button>
+                <button class="ghost-button itinerary-preset-chip" type="button" data-itinerary-preset="hokkaido7">北海道粉雪秘汤</button>
+                <button class="ghost-button itinerary-preset-chip" type="button" data-itinerary-preset="iceland8">冰岛环岛追光</button>
               </div>
 
               <div class="itinerary-stop-grid">
@@ -678,48 +686,78 @@
                   <input id="itineraryTitleInput" type="text" maxlength="120" value="定制旅行路线图">
                 </label>
                 <label>
-                  <span>副标题日期</span>
-                  <input id="itinerarySubtitleInput" type="text" maxlength="160" placeholder="例如：5/12 - 5/24" required>
+                  <span>副标题 / 周期（选填）</span>
+                  <input id="itinerarySubtitleInput" type="text" maxlength="160" placeholder="选填，例如：9月5日 - 9月19日（留空自动提取）">
+                </label>
+                <label>
+                  <span>版式结构</span>
+                  <select id="itineraryLayoutSelect">
+                    <option value="auto" selected>自动匹配版式（短途纯地图 / 多日带路书）</option>
+                    <option value="full-map">全景高定手绘地图版（纯地图大片）</option>
+                    <option value="map-journal">上地图 + 下路书杂志概览版（多日推荐）</option>
+                  </select>
+                </label>
+                <label>
+                  <span>高定视觉风格</span>
+                  <select id="itineraryThemeSelect">
+                    <option value="editorial" selected>凝脂浮雕 · 高定杂志风（推荐）</option>
+                    <option value="watercolor">晴空水彩 · 蔚蓝手绘风</option>
+                    <option value="vintage">传世羊皮 · 古典探险风</option>
+                    <option value="midnight">极夜流金 · 奢华黑金风</option>
+                  </select>
                 </label>
                 <label>
                   <span>输出尺寸</span>
                   <select id="itinerarySizeSelect">
                     <option value="auto" selected>自动比例（按真实路线选择）</option>
-                    <option value="1792x1792">方图 1792 x 1792</option>
                     <option value="1088x2240">6 人游竖版 1088 x 2240</option>
-                    <option value="1920x1088">横版 1920 x 1088</option>
+                    <option value="1152x1536">小红书封面竖图 1152 x 1536</option>
+                    <option value="1024x1024">精品方图 1024 x 1024</option>
+                    <option value="1536x1024">宽幅横版 1536 x 1024</option>
                   </select>
                 </label>
                 <label>
-                  <span>风格</span>
-                  <select id="itineraryThemeSelect">
-                    <option value="comic">漫画路线图</option>
-                    <option value="premium">高级旅行</option>
-                    <option value="classic">经典地图</option>
-                    <option value="dark">深海蓝</option>
-                  </select>
+                  <span>产品 / 行程 ID（选填）</span>
+                  <input id="itineraryRouteProductIdInput" type="text" maxlength="32" placeholder="选填，例如：100654">
                 </label>
               </div>
-              <p class="itinerary-size-hint">系统会按真实坐标自动选择竖版、横版或方图；手动尺寸不适合时会优先保证地理相对位置真实。</p>
+              <p class="itinerary-size-hint">系统会按真实坐标自动选择竖版、横版或方图；跨洲航线默认自动剥离国内出发门户，防止目的地被压缩成小点。</p>
 
               <label class="prompt-field itinerary-textarea">
-                <span>行程描述</span>
-                <textarea id="itineraryDescriptionInput" rows="14" spellcheck="false">D1：抵达城市 A；交通：飞机；入住：酒店 A；当天重点：抵达、休整、城市初印象。
-D2：城市 A → 景区 B；交通：包车/自驾；入住：酒店 B；当天重点：自然风光、观景点、轻徒步。
-D3：景区 B → 小镇 C；交通：地面转场；入住：精品民宿 C；当天重点：小镇街区、当地餐食、人文体验。
-D4：小镇 C → 城市 D；交通：火车/包车；入住：酒店 D；当天重点：博物馆、历史街区、夜景。
-D5：城市 D 周边活动；交通：步行/短途车；入住：酒店 D；当天重点：自由活动、亲子或小团体验。
-D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程或下一段旅程。</textarea>
+                <span>行程描述（支持直接粘贴微信/Word逐日行程，或输入“伦敦 → 牛津 → 爱丁堡”）</span>
+                <textarea id="itineraryDescriptionInput" rows="11" spellcheck="false">D1：抵达伦敦；入住伦敦市区；当天重点：泰晤士河畔与大本钟初印象。
+D2：伦敦 → 牛津 → 科茨沃尔德；交通：专属司导包车；当天重点：牛津学院巡礼与蜜色石屋乡村。
+D3：科茨沃尔德 → 剑桥；交通：包车；当天重点：康河平底船与国王学院礼拜堂。
+D4：剑桥 → 约克；交通：火车/包车；当天重点：约克大教堂与中世纪肉铺街。
+D5：约克 → 爱丁堡；交通：东海岸景观列车；当天重点：皇家英里大道与爱丁堡古堡日落。
+D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车；当天重点：格伦芬南石拱桥与海岬灯塔。</textarea>
               </label>
 
+              <div id="itineraryHubsCard" class="itinerary-hubs-card hidden" aria-live="polite">
+                <div class="itinerary-hubs-header">
+                  <div>
+                    <strong>已识别真实地理驻点</strong>
+                    <span id="itineraryHubsSummary" class="itinerary-hubs-summary">点 × 可移除途经住宿点，地图实时刷新</span>
+                  </div>
+                  <button id="resetItineraryHubsButton" class="ghost-button small-button" type="button">重新解析原文</button>
+                </div>
+                <div id="itineraryHubChips" class="itinerary-hub-chips"></div>
+                <div id="itinerarySmartNotes" class="itinerary-smart-notes hidden"></div>
+                <div class="itinerary-hub-add-row">
+                  <input id="itineraryAddHubInput" type="text" maxlength="60" placeholder="补充遗漏站点（如：巴斯、五渔村）">
+                  <button id="itineraryAddHubButton" class="ghost-button small-button" type="button">＋ 补充站点</button>
+                </div>
+              </div>
+
               <div class="itinerary-template-actions">
+                <button id="previewItineraryGisButton" class="ghost-button itinerary-gis-preview-btn" type="button">◎ 预览核对真实点位（2秒免费）</button>
                 <button id="copyItineraryTemplateButton" class="ghost-button" type="button">复制精细模板</button>
                 <button id="applyItineraryTemplateButton" class="ghost-button" type="button">套用精细模板</button>
               </div>
 
               <div class="itinerary-ai-options">
-                <span>关键地点、路线、日期、文字和 LOGO 都由程序覆盖；地点不明确时会提示补充更完整名称。</span>
-                <span>提示词会明确要求左上角只保留自然留白，不画 LOGO 占位框或白底板。</span>
+                <span>所有海岸线、岛屿、山脉与城市方位均锁定真实世界 GIS 底图；地点不明确时会提示补充更完整名称。</span>
+                <span>左上角只保留自然留白供程序叠加官方 6 人游 LOGO，不画白底贴纸框。</span>
               </div>
 
               <div class="logo-run-toggle">
@@ -727,11 +765,15 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
                   <input id="itineraryLogoEnabled" type="checkbox" checked>
                   <span>集成 6 人游 LOGO</span>
                 </label>
+                <label>
+                  <input id="itineraryExcludeGatewayEnabled" type="checkbox" checked>
+                  <span>远途自动剥离出发门户</span>
+                </label>
                 <strong>官方 LOGO 安全区</strong>
               </div>
 
               <div class="primary-run-row">
-                <button id="renderItineraryMapButton" class="primary-button" type="button">生成准确路线图</button>
+                <button id="renderItineraryMapButton" class="primary-button" type="button">▶ 生成准确路线图</button>
                 <button id="itineraryCancelButton" class="cancel-request-button hidden" type="button">中断生成</button>
                 <button id="clearItineraryMapButton" class="ghost-button" type="button">恢复示例</button>
               </div>
@@ -1547,13 +1589,13 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
         <div id="previewComparePane" class="preview-modal-pane hidden">
           <div class="preview-modal-compare-grid">
             <article class="preview-card preview-card-solid">
-              <div class="preview-label">编辑前</div>
+              <div id="previewCompareSourceLabel" class="preview-label">编辑前</div>
               <div class="preview-modal-compare-frame">
                 <img id="previewCompareSourceImage" class="preview-modal-image" alt="编辑前预览" draggable="false">
               </div>
             </article>
             <article class="preview-card preview-card-solid">
-              <div class="preview-label">编辑后</div>
+              <div id="previewCompareResultLabel" class="preview-label">编辑后</div>
               <div class="preview-modal-compare-frame">
                 <img id="previewCompareResultImage" class="preview-modal-image" alt="编辑后预览" draggable="false">
               </div>
@@ -1568,6 +1610,6 @@ D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.82" type="module"></script>
+    <script src="app.js?v=0.1.83" type="module"></script>
   </body>
 </html>
