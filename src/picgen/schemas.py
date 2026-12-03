@@ -128,12 +128,22 @@ class ResponsesImageRequest(_ImageOptions):
     logo_requested: bool = False
     source_generated_image_id: int | None = Field(default=None, ge=1, le=_SQLITE_MAX_INT)
     itinerary_id: str | None = Field(default=None, max_length=64)
+    prompt_mode: Literal["free", "recipe"] = "free"
+    original_prompt: str | None = Field(default=None, max_length=32_000)
+    recipe_id: str | None = Field(default=None, max_length=128)
+    recipe_version: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def _validate_prompt(self) -> ResponsesImageRequest:
         self.prompt = _require_prompt(self.prompt, empty_message="Responses 图像提示词不能为空")
         if self.itinerary_id is not None:
             self.itinerary_id = self.itinerary_id.strip()
+        if self.original_prompt is not None:
+            self.original_prompt = self.original_prompt.strip()
+        if self.recipe_id is not None:
+            self.recipe_id = self.recipe_id.strip()
+        if self.recipe_version is not None:
+            self.recipe_version = self.recipe_version.strip()
         return self
 
 
@@ -347,7 +357,6 @@ class UserProfileRequest(BaseModel):
 
     @field_validator(
         "username",
-        "current_password",
         "display_name",
         "wechat",
         "phone_country_code",
@@ -393,9 +402,12 @@ class UserProfileRequest(BaseModel):
             return value
         # Whitespace/control characters would be stored and later crash SMTP
         # header construction (EmailMessage rejects CR/LF in "To").
-        if any(char.isspace() or ord(char) < 32 for char in value):
+        if any(char.isspace() or ord(char) < 32 or char in {",", ";", "<", ">", '"'} for char in value):
             raise ValueError("邮箱格式不正确")
-        if "@" not in value or "." not in value.rsplit("@", 1)[-1]:
+        if value.count("@") != 1:
+            raise ValueError("邮箱格式不正确")
+        local_part, domain_part = value.split("@", 1)
+        if not local_part or "." not in domain_part or domain_part.startswith(".") or domain_part.endswith("."):
             raise ValueError("邮箱格式不正确")
         return value
 
@@ -609,6 +621,92 @@ class ItineraryMapRenderRequest(ItineraryMapPlanRequest):
         return value.strip()
 
 
+class ItineraryV2HubItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=120)
+    stay_label: str = Field(default="", max_length=48)
+    date: str = Field(default="", max_length=48)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    transport: str = Field(default="car", max_length=32)
+    landmark: str = Field(default="", max_length=180)
+    country: str = Field(default="", max_length=48)
+
+    @field_validator("name", "stay_label", "date", "transport", "landmark", "country", mode="after")
+    @classmethod
+    def _strip_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class ItineraryMapV2PreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = Field(default="高定私家旅行路线图", max_length=120)
+    subtitle: str = Field(default="", max_length=160)
+    description: str = Field(default="", max_length=12000)
+    hubs: list[ItineraryV2HubItem] | None = Field(default=None, max_length=30)
+    layout_mode: str = Field(default="auto", max_length=32)
+    style: str = Field(default="editorial", max_length=32)
+    size: str = Field(default="auto", max_length=64)
+    exclude_gateway: bool = True
+    logo_requested: bool = True
+    itinerary_id: str = Field(default="", max_length=64)
+    fetch_tiles: bool = True
+
+    @field_validator("title", "subtitle", "description", "layout_mode", "style", "size", "itinerary_id", mode="after")
+    @classmethod
+    def _strip_v2_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class ItineraryMapV2GenerateRequest(ItineraryMapV2PreviewRequest):
+    endpoint_url: str = Field(default="", max_length=512)
+    api_key: str = Field(default="", max_length=4096)
+    model: str = Field(default="", max_length=128)
+    generate_background: bool = True
+
+    @field_validator("endpoint_url", "api_key", "model", mode="after")
+    @classmethod
+    def _strip_v2_exec_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class PromoBackgroundGenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    prompt: str = Field(default="", max_length=4000)
+    composition_hint: Literal["left-copy", "right-copy", "center-open"] = "left-copy"
+    endpoint_url: str = Field(default="", max_length=512)
+    api_key: str = Field(default="", max_length=4096)
+    model: str = Field(default="", max_length=128)
+
+    @field_validator("prompt", mode="after")
+    @classmethod
+    def _validate_promo_prompt(cls, value: str) -> str:
+        return _require_prompt(value, empty_message="底图提示词不能为空")
+
+    @field_validator("endpoint_url", "api_key", "model", mode="after")
+    @classmethod
+    def _strip_promo_bg_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class PromoSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    image_data_url: str = Field(min_length=32, max_length=12_000_000)
+    title: str = Field(default="6人游定制推广图", max_length=240)
+    subtitle: str = Field(default="", max_length=240)
+    cta_text: str = Field(default="找 6 人游定制 →", max_length=120)
+    source_generated_image_id: int | None = Field(default=None, ge=1, le=_SQLITE_MAX_INT)
+
+    @field_validator("image_data_url", "title", "subtitle", "cta_text", mode="after")
+    @classmethod
+    def _strip_promo_save_text(cls, value: str) -> str:
+        return value.strip()
+
+
 class UserPreferencesRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -658,6 +756,9 @@ class ConfigResponse(BaseModel):
     default_responses_model: str
     default_responses_reasoning_effort: ReasoningEffort
     default_size: str
+    prefer_images_for_generation: bool = False
+    prefer_images_for_editing: bool = False
+    brand_spec_version: str = "1.9.2"
     has_default_api_key: bool
     storage_dir: str
     max_image_bytes: int

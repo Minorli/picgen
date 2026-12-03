@@ -284,18 +284,56 @@ def test_recipes_endpoint_exposes_five_simple_mode_scene_cards(make_client, sett
         for recipe in scene_recipes
     ] == [
         ("竖版海报", "scene-poster.jpg", "generate"),
-        ("行程路线图", "scene-itinerary.jpg", "itinerary"),
+        ("行程概览图", "scene-itinerary.jpg", "generate"),
+        ("用车车型图", "scene-vehicle.jpg", "generate"),
+        ("产品对比图", "scene-compare.jpg", "generate"),
         ("清单/榜单", "scene-ranking.jpg", "generate"),
         ("改一张图", "scene-edit.jpg", "edit"),
         ("自由创作", "scene-free.jpg", "generate"),
     ]
 
     expected_fields = {
-        "竖版海报": {"title", "subtitle", "highlights", "price", "atmosphere", "reference_image", "size"},
-        "行程路线图": {"title", "subtitle", "itinerary"},
-        "清单/榜单": {"title", "items", "style", "size"},
+        "竖版海报": {
+            "title",
+            "title_style",
+            "subtitle",
+            "english_decor",
+            "highlights",
+            "special_arrangements",
+            "group_type",
+            "departure_date",
+            "price",
+            "itinerary_id",
+            "atmosphere",
+            "reference_image",
+            "size",
+        },
+        "行程概览图": {"variant", "title", "subtitle", "cities", "itinerary", "itinerary_id", "size"},
+        "用车车型图": {
+            "title",
+            "subtitle",
+            "badge_tag",
+            "bg_tone",
+            "tiers",
+            "disclaimer",
+            "reference_image",
+            "size",
+        },
+        "产品对比图": {
+            "title",
+            "subtitle",
+            "color_route",
+            "our_header",
+            "other_header",
+            "our_items",
+            "other_items",
+            "footer_note",
+            "itinerary_id",
+            "size",
+        },
+        "清单/榜单": {"title", "items", "style", "itinerary_id", "size"},
         "改一张图": {"image", "instruction", "quick_actions"},
-        "自由创作": {"prompt", "size"},
+        "自由创作": {"prompt", "itinerary_id", "size"},
     }
     for recipe in scene_recipes:
         card = recipe["scene_card"]
@@ -307,9 +345,9 @@ def test_recipes_endpoint_exposes_five_simple_mode_scene_cards(make_client, sett
         assert {"name", "label", "kind", "required"} <= set(card["fields"][0])
         assert {field["name"] for field in card["fields"]} == expected_fields[card["title"]]
 
-    itinerary = next(recipe for recipe in scene_recipes if recipe["scene_card"]["title"] == "行程路线图")
-    itinerary_fields = {field["name"]: field for field in itinerary["scene_card"]["fields"]}
-    assert itinerary_fields["subtitle"]["required"] is True
+    overview = next(recipe for recipe in scene_recipes if recipe["scene_card"]["title"] == "行程概览图")
+    overview_fields = {field["name"]: field for field in overview["scene_card"]["fields"]}
+    assert overview_fields["subtitle"]["required"] is True
 
 
 def test_removed_prompt_detour_endpoints_are_not_exposed(make_client, settings_factory):
@@ -779,6 +817,22 @@ def test_generate_adds_itinerary_id_badge_from_explicit_field_or_prompt(
     prompt_payload = fake.run_json.await_args.args[2]
     assert "行程 ID：778899" in prompt_payload["prompt"]
     assert "右上角" in prompt_payload["prompt"]
+
+    logo_overlay_response = client.post(
+        "/api/generate",
+        json={
+            "prompt": "冰火极境，冰岛蓝冰洞极光",
+            "model": "gpt-image-2",
+            "itinerary_id": "100654",
+            "logo_requested": True,
+        },
+    )
+    assert logo_overlay_response.status_code == 200
+    logo_overlay_json = logo_overlay_response.json()
+    assert logo_overlay_json["itinerary_id"] == "100654"
+    logo_overlay_upstream = fake.run_json.await_args.args[2]
+    assert "严禁 AI 在画面任何位置自行绘制“ID:100654”" in logo_overlay_upstream["prompt"]
+    assert "与 LOGO 同一水平中线精准叠印" in logo_overlay_upstream["prompt"]
 
 
 def test_generate_records_recipe_lineage_and_detail_is_owner_scoped(make_client, settings_factory):
@@ -3854,14 +3908,14 @@ def test_responses_empty_stream_logs_terminal_summary_without_error_message(capl
         },
     ]
 
-    with caplog.at_level(logging.INFO, logger="picgen.upstream.responses"):
-        payload = stream_events_to_image_payload(
+    with caplog.at_level(logging.INFO, logger="picgen.upstream.responses"), pytest.raises(APIError) as info:
+        stream_events_to_image_payload(
             events,
             url="https://api.openai.com/v1/responses",
             started_at=0,
         )
 
-    record = next(record for record in caplog.records if record.getMessage() == "upstream_responses_stream_ok")
+    record = next(record for record in caplog.records if record.getMessage() == "upstream_responses_stream_error")
     formatted = JsonFormatter().format(record)
     assert record.fields["event_types"] == ["response.created", "response.failed.sk-***"]
     assert record.fields["response_status"] == "failed sk-***"
@@ -3870,7 +3924,8 @@ def test_responses_empty_stream_logs_terminal_summary_without_error_message(capl
     assert record.levelno == logging.WARNING
     assert leaked_key not in formatted
     assert "sensitive upstream detail" not in record.getMessage()
-    assert payload["status"] == f"failed {leaked_key}"
+    assert info.value.code == "upstream_error"
+    assert leaked_key not in (info.value.details or "")
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,7 @@
 .git
 .github
 .idea
+.vscode
 .venv
 .mypy_cache
 .pytest_cache
@@ -10,9 +11,11 @@
 .claude
 .codex
 __pycache__
-*.pyc
-*.pyo
+*.py[cod]
 *.log
+.tmp*
+*.bak
+*.bak-*
 
 .env
 .env.*
@@ -22,8 +25,11 @@ __pycache__
 /*.jpg
 /*.jpeg
 /*.webp
+/*.zip
 !static/*.png
 !static/*.jpg
+!static/logos/*.png
+!static/logos/*.svg
 
 data/
 *.sqlite3
@@ -32,10 +38,12 @@ data/
 
 node_modules
 tests
-
+scratch/
 acceptance-shots/
-TASK-UX-*.md
-ux-plan.html
+TASK-*.md
+AGENTS.md
 ARCO-STYLE-NOTES.md
-CHANGES-UX.md
 ACCEPTANCE-REPORT.md
+CONTRIBUTING.md
+CODE_OF_CONDUCT.md
+GOVERNANCE.md
