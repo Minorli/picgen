@@ -19,6 +19,7 @@ __pycache__/
 TASK-*.md
 scratch/
 acceptance-shots/
+from/
 data/auth.sqlite3*
 data/outputs/
 # Root-level dev/test image artifacts (tracked demo1.png stays tracked)

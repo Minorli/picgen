@@ -1,0 +1,700 @@
+export const PROMO_SPEC = Object.freeze({
+  width: 1280,
+  height: 720,
+  maxJpegBytes: 490_000, // Strictly < 500,000 B (500 kB) and < 512,000 B (500 KiB)
+  safeMargin: Object.freeze({
+    left: 60,
+    right: 60,
+    top: 76,
+    bottom: 67,
+  }),
+  safeBox: Object.freeze({
+    x0: 60,
+    y0: 76,
+    x1: 1220,
+    y1: 653,
+    width: 1160,
+    height: 577,
+  }),
+  titleSize: Object.freeze({ min: 72, max: 150, default: 84 }),
+  subtitleSize: Object.freeze({ min: 30, max: 60, default: 34 }),
+  ctaSize: Object.freeze({ min: 30, max: 52, default: 32 }),
+  license: Object.freeze({
+    text: "北京六人游国际旅行社股份有限公司/许可文号:旅发(2016)22号",
+    fontFamily: "sans",
+    fontSize: 25,
+    y: 662,
+  }),
+})
+
+export const PROMO_FONT_FAMILIES = Object.freeze({
+  sans: '"Source Han Sans SC", "Source Han Sans CN", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+  serif: '"Source Han Serif SC", "Source Han Serif CN", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", serif',
+})
+
+export const PROMO_LOGO_VARIANTS = Object.freeze({
+  "badge-white": Object.freeze({
+    id: "badge-white",
+    label: "白底圆角框 · 白字（模板默认）",
+    src: "logos/promo/promo-logo-badge-white.png",
+    svgSrc: "logos/promo/promo-logo-badge-white.svg",
+    aspect: 2194 / 498,
+    defaultHeight: 54,
+  }),
+  "badge-dark": Object.freeze({
+    id: "badge-dark",
+    label: "白底圆角框 · 深色字（浅色天空）",
+    src: "logos/promo/promo-logo-badge-dark.png",
+    svgSrc: "logos/promo/promo-logo-badge-dark.svg",
+    aspect: 2195 / 498,
+    defaultHeight: 54,
+  }),
+  "plain-white": Object.freeze({
+    id: "plain-white",
+    label: "透明图标 · 白字",
+    src: "logos/promo/promo-logo-plain-white.png",
+    svgSrc: "logos/promo/promo-logo-plain-white.svg",
+    aspect: 2208 / 684,
+    defaultHeight: 58,
+  }),
+  "plain-dark": Object.freeze({
+    id: "plain-dark",
+    label: "透明图标 · 深色字",
+    src: "logos/promo/promo-logo-plain-dark.png",
+    svgSrc: "logos/promo/promo-logo-plain-dark.svg",
+    aspect: 2208 / 684,
+    defaultHeight: 58,
+  }),
+})
+
+export function clampNumber(value, min, max, fallback = min) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) {
+    return fallback
+  }
+  return Math.min(max, Math.max(min, num))
+}
+
+export function clampTitleFontSize(size) {
+  return Math.round(
+    clampNumber(size, PROMO_SPEC.titleSize.min, PROMO_SPEC.titleSize.max, PROMO_SPEC.titleSize.default),
+  )
+}
+
+export function clampSubtitleFontSize(size) {
+  return Math.round(
+    clampNumber(size, PROMO_SPEC.subtitleSize.min, PROMO_SPEC.subtitleSize.max, PROMO_SPEC.subtitleSize.default),
+  )
+}
+
+export function clampCtaFontSize(size) {
+  return Math.round(
+    clampNumber(size, PROMO_SPEC.ctaSize.min, PROMO_SPEC.ctaSize.max, PROMO_SPEC.ctaSize.default),
+  )
+}
+
+export function normalizePromoFontKey(value) {
+  return value === "serif" ? "serif" : "sans"
+}
+
+export function normalizeLogoPosition(value) {
+  if (value === "top-center" || value === "top-right") {
+    return value
+  }
+  return "top-left"
+}
+
+export function normalizeLicensePosition(value) {
+  return value === "bottom-right" ? "bottom-right" : "bottom-left"
+}
+
+export function createDefaultPromoState() {
+  return {
+    bgPrompt: "挪威极光与冰原海岸，星空下绿紫色极光漫舞",
+    compositionHint: "left-copy",
+    bgZoom: 1,
+    bgPanX: 0,
+    bgPanY: 0,
+    scrimMode: "left", // "none" | "left" | "right" | "bottom"
+    showGuides: true,
+    linkCopyGroup: false,
+    selectedLayer: "title", // "title" | "subtitle" | "cta" | "bg"
+    logo: {
+      position: "top-left", // "top-left" | "top-center" | "top-right"
+      variant: "badge-white", // "auto" | "badge-white" | "badge-dark" | "plain-white" | "plain-dark"
+    },
+    title: {
+      text: "定制旅行这件事\n我们做了13年",
+      x: 88,
+      y: 208,
+      fontSize: 84,
+      fontFamily: "sans",
+      color: "#FFFFFF",
+      align: "left",
+      shadow: true,
+    },
+    subtitle: {
+      text: "IATA认证 · Virtuoso全球奢华旅游联盟成员",
+      x: 90,
+      y: 430,
+      fontSize: 34,
+      fontFamily: "sans",
+      color: "#FFFFFF",
+      align: "left",
+      shadow: true,
+    },
+    cta: {
+      enabled: true,
+      text: "找 6 人游定制  →",
+      x: 88,
+      y: 516,
+      fontSize: 32,
+      fontFamily: "sans",
+      style: "pill", // "pill" | "glass" | "text"
+      bgColor: "#E64106",
+      textColor: "#FFFFFF",
+    },
+    license: {
+      position: "bottom-left", // "bottom-left" | "bottom-right"
+      tone: "light", // "light" | "dark"
+    },
+  }
+}
+
+export function computeLogoPlacementRect(position, variantKey = "badge-white") {
+  const spec = PROMO_LOGO_VARIANTS[variantKey] || PROMO_LOGO_VARIANTS["badge-white"]
+  const height = spec.defaultHeight
+  const width = Math.round(height * spec.aspect)
+  const y = PROMO_SPEC.safeBox.y0
+  const normPos = normalizeLogoPosition(position)
+  let x = PROMO_SPEC.safeBox.x0
+  if (normPos === "top-center") {
+    x = Math.round((PROMO_SPEC.width - width) / 2)
+  } else if (normPos === "top-right") {
+    x = PROMO_SPEC.safeBox.x1 - width
+  }
+  return { x, y, width, height, variantId: spec.id }
+}
+
+export function clampBoxToSafeArea(x, y, boxWidth, boxHeight) {
+  const { x0, y0, x1, y1 } = PROMO_SPEC.safeBox
+  const safeW = Math.max(1, boxWidth)
+  const safeH = Math.max(1, boxHeight)
+  const maxX = Math.max(x0, x1 - safeW)
+  const maxY = Math.max(y0, y1 - safeH)
+  return {
+    x: Math.round(clampNumber(x, x0, maxX, x0)),
+    y: Math.round(clampNumber(y, y0, maxY, y0)),
+  }
+}
+
+export function computeSnapPosition(x, y, boxWidth, boxHeight, threshold = 8) {
+  const clamped = clampBoxToSafeArea(x, y, boxWidth, boxHeight)
+  let snappedX = clamped.x
+  let snappedY = clamped.y
+  const guides = []
+
+  const centerTargetX = Math.round((PROMO_SPEC.width - boxWidth) / 2)
+  const leftAnchorX = 88
+  const safeLeftX = PROMO_SPEC.safeBox.x0
+  const safeRightX = Math.max(safeLeftX, PROMO_SPEC.safeBox.x1 - boxWidth)
+
+  if (Math.abs(clamped.x - centerTargetX) <= threshold) {
+    snappedX = centerTargetX
+    guides.push({ axis: "x", pos: PROMO_SPEC.width / 2 })
+  } else if (Math.abs(clamped.x - leftAnchorX) <= threshold) {
+    snappedX = leftAnchorX
+    guides.push({ axis: "x", pos: leftAnchorX })
+  } else if (Math.abs(clamped.x - safeLeftX) <= threshold) {
+    snappedX = safeLeftX
+  } else if (Math.abs(clamped.x - safeRightX) <= threshold) {
+    snappedX = safeRightX
+  }
+
+  const centerTargetY = Math.round((PROMO_SPEC.height - boxHeight) / 2)
+  if (Math.abs(clamped.y - centerTargetY) <= threshold) {
+    snappedY = centerTargetY
+    guides.push({ axis: "y", pos: PROMO_SPEC.height / 2 })
+  }
+
+  const finalPos = clampBoxToSafeArea(snappedX, snappedY, boxWidth, boxHeight)
+  return { ...finalPos, guides }
+}
+
+export function computeCoverImageDrawRect(imgWidth, imgHeight, zoom = 1, panX = 0, panY = 0) {
+  const cw = PROMO_SPEC.width
+  const ch = PROMO_SPEC.height
+  if (!imgWidth || !imgHeight) {
+    return { dx: 0, dy: 0, dw: cw, dh: ch }
+  }
+  const safeZoom = clampNumber(zoom, 1, 2.5, 1)
+  const baseScale = Math.max(cw / imgWidth, ch / imgHeight)
+  const dw = imgWidth * baseScale * safeZoom
+  const dh = imgHeight * baseScale * safeZoom
+  const maxOffsetX = Math.max(0, (dw - cw) / 2)
+  const maxOffsetY = Math.max(0, (dh - ch) / 2)
+  const clampedPanX = clampNumber(panX, -1, 1, 0)
+  const clampedPanY = clampNumber(panY, -1, 1, 0)
+  const dx = (cw - dw) / 2 + clampedPanX * maxOffsetX
+  const dy = (ch - dh) / 2 + clampedPanY * maxOffsetY
+  return { dx, dy, dw, dh }
+}
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2))
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
+
+export function measurePromoLayers(ctx, promoState) {
+  const boxes = {}
+
+  // 1. Main Title
+  const titleFontSize = clampTitleFontSize(promoState.title?.fontSize)
+  const titleFontKey = normalizePromoFontKey(promoState.title?.fontFamily)
+  const titleWeight = titleFontKey === "serif" ? "700" : "700"
+  const titleLines = String(promoState.title?.text || "")
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l, i, arr) => l.length > 0 || arr.length === 1)
+  ctx.save()
+  ctx.font = `${titleWeight} ${titleFontSize}px ${PROMO_FONT_FAMILIES[titleFontKey]}`
+  const titleLineHeight = Math.round(titleFontSize * 1.22)
+  const titleWidths = titleLines.map((line) => Math.ceil(ctx.measureText(line || " ").width))
+  const titleW = Math.min(PROMO_SPEC.safeBox.width, Math.max(40, ...titleWidths))
+  const titleH = Math.max(titleFontSize, (titleLines.length - 1) * titleLineHeight + Math.round(titleFontSize * 1.06))
+  const clampedTitle = clampBoxToSafeArea(promoState.title?.x ?? 88, promoState.title?.y ?? 208, titleW, titleH)
+  boxes.title = {
+    x: clampedTitle.x,
+    y: clampedTitle.y,
+    width: titleW,
+    height: titleH,
+    fontSize: titleFontSize,
+    fontKey: titleFontKey,
+    fontWeight: titleWeight,
+    lineHeight: titleLineHeight,
+    lines: titleLines,
+  }
+  ctx.restore()
+
+  // 2. Subtitle
+  const subText = String(promoState.subtitle?.text || "").trim()
+  if (subText) {
+    const subFontSize = clampSubtitleFontSize(promoState.subtitle?.fontSize)
+    const subFontKey = normalizePromoFontKey(promoState.subtitle?.fontFamily)
+    const subLines = subText.split(/\r?\n/).filter(Boolean)
+    ctx.save()
+    ctx.font = `500 ${subFontSize}px ${PROMO_FONT_FAMILIES[subFontKey]}`
+    const subLineHeight = Math.round(subFontSize * 1.32)
+    const subW = Math.min(
+      PROMO_SPEC.safeBox.width,
+      Math.max(40, ...subLines.map((l) => Math.ceil(ctx.measureText(l).width))),
+    )
+    const subH = (subLines.length - 1) * subLineHeight + Math.round(subFontSize * 1.12)
+    const clampedSub = clampBoxToSafeArea(promoState.subtitle?.x ?? 90, promoState.subtitle?.y ?? 430, subW, subH)
+    boxes.subtitle = {
+      x: clampedSub.x,
+      y: clampedSub.y,
+      width: subW,
+      height: subH,
+      fontSize: subFontSize,
+      fontKey: subFontKey,
+      lineHeight: subLineHeight,
+      lines: subLines,
+    }
+    ctx.restore()
+  } else {
+    boxes.subtitle = null
+  }
+
+  // 3. CTA ("找 6 人游定制 →")
+  const ctaText = String(promoState.cta?.text || "").trim()
+  if (promoState.cta?.enabled !== false && ctaText) {
+    const ctaFontSize = clampCtaFontSize(promoState.cta?.fontSize)
+    const ctaFontKey = normalizePromoFontKey(promoState.cta?.fontFamily)
+    const ctaStyle = promoState.cta?.style || "pill"
+    ctx.save()
+    ctx.font = `600 ${ctaFontSize}px ${PROMO_FONT_FAMILIES[ctaFontKey]}`
+    const textW = Math.ceil(ctx.measureText(ctaText).width)
+    const padX = ctaStyle === "text" ? 4 : Math.round(ctaFontSize * 1.05)
+    const ctaH = ctaStyle === "text" ? Math.round(ctaFontSize * 1.2) : Math.round(ctaFontSize * 1.88)
+    const ctaW = Math.min(PROMO_SPEC.safeBox.width, textW + padX * 2)
+    const clampedCta = clampBoxToSafeArea(promoState.cta?.x ?? 88, promoState.cta?.y ?? 516, ctaW, ctaH)
+    boxes.cta = {
+      x: clampedCta.x,
+      y: clampedCta.y,
+      width: ctaW,
+      height: ctaH,
+      fontSize: ctaFontSize,
+      fontKey: ctaFontKey,
+      style: ctaStyle,
+      text: ctaText,
+    }
+    ctx.restore()
+  } else {
+    boxes.cta = null
+  }
+
+  // 4. Fixed License (strictly 25px Source Han Sans, bottom-left or bottom-right)
+  ctx.save()
+  ctx.font = `400 ${PROMO_SPEC.license.fontSize}px ${PROMO_FONT_FAMILIES.sans}`
+  const licW = Math.ceil(ctx.measureText(PROMO_SPEC.license.text).width)
+  const licPos = normalizeLicensePosition(promoState.license?.position)
+  const licX = licPos === "bottom-right" ? PROMO_SPEC.safeBox.x1 - licW : PROMO_SPEC.safeBox.x0 + 4
+  boxes.license = {
+    x: licX,
+    y: PROMO_SPEC.license.y,
+    width: licW,
+    height: 28,
+    text: PROMO_SPEC.license.text,
+    position: licPos,
+  }
+  ctx.restore()
+
+  return boxes
+}
+
+function sampleRegionAverageLuminance(ctx, x, y, w, h) {
+  try {
+    const sx = clampNumber(Math.round(x), 0, PROMO_SPEC.width - 1, 0)
+    const sy = clampNumber(Math.round(y), 0, PROMO_SPEC.height - 1, 0)
+    const sw = clampNumber(Math.round(w), 1, PROMO_SPEC.width - sx, 1)
+    const sh = clampNumber(Math.round(h), 1, PROMO_SPEC.height - sy, 1)
+    const data = ctx.getImageData(sx, sy, sw, sh).data
+    let sum = 0
+    let count = 0
+    for (let i = 0; i < data.length; i += 16) {
+      const r = data[i] / 255
+      const g = data[i + 1] / 255
+      const b = data[i + 2] / 255
+      sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+      count += 1
+    }
+    return count ? sum / count : 0.25
+  } catch {
+    return 0.25
+  }
+}
+
+export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
+  const { width: cw, height: ch, safeBox } = PROMO_SPEC
+  const includeGuides = Boolean(options.includeGuides)
+  const activeSnapGuides = Array.isArray(options.snapGuides) ? options.snapGuides : []
+
+  ctx.save()
+  ctx.clearRect(0, 0, cw, ch)
+
+  // 1. Background Layer (AI / Uploaded image OR refined dark aurora placeholder)
+  const bgImg = assets.backgroundImage
+  if (bgImg && (bgImg.naturalWidth || bgImg.width)) {
+    const iw = bgImg.naturalWidth || bgImg.width
+    const ih = bgImg.naturalHeight || bgImg.height
+    const { dx, dy, dw, dh } = computeCoverImageDrawRect(
+      iw,
+      ih,
+      promoState.bgZoom,
+      promoState.bgPanX,
+      promoState.bgPanY,
+    )
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = "high"
+    ctx.drawImage(bgImg, dx, dy, dw, dh)
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, cw, ch)
+    grad.addColorStop(0, "#0b192e")
+    grad.addColorStop(0.48, "#103c4a")
+    grad.addColorStop(1, "#1d2536")
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, cw, ch)
+    const aurora = ctx.createRadialGradient(cw * 0.68, ch * 0.28, 30, cw * 0.68, ch * 0.28, 520)
+    aurora.addColorStop(0, "rgba(38, 224, 166, 0.34)")
+    aurora.addColorStop(0.6, "rgba(56, 132, 214, 0.14)")
+    aurora.addColorStop(1, "rgba(16, 28, 48, 0)")
+    ctx.fillStyle = aurora
+    ctx.fillRect(0, 0, cw, ch)
+  }
+
+  // 2. Subtle Scrim for Typography Legibility
+  if (promoState.scrimMode === "left") {
+    const scrim = ctx.createLinearGradient(0, 0, cw * 0.68, 0)
+    scrim.addColorStop(0, "rgba(8, 14, 24, 0.38)")
+    scrim.addColorStop(0.65, "rgba(8, 14, 24, 0.14)")
+    scrim.addColorStop(1, "rgba(8, 14, 24, 0)")
+    ctx.fillStyle = scrim
+    ctx.fillRect(0, 0, cw, ch)
+  } else if (promoState.scrimMode === "right") {
+    const scrim = ctx.createLinearGradient(cw, 0, cw * 0.32, 0)
+    scrim.addColorStop(0, "rgba(8, 14, 24, 0.38)")
+    scrim.addColorStop(0.65, "rgba(8, 14, 24, 0.14)")
+    scrim.addColorStop(1, "rgba(8, 14, 24, 0)")
+    ctx.fillStyle = scrim
+    ctx.fillRect(0, 0, cw, ch)
+  } else if (promoState.scrimMode === "bottom") {
+    const scrim = ctx.createLinearGradient(0, ch * 0.35, 0, ch)
+    scrim.addColorStop(0, "rgba(8, 14, 24, 0)")
+    scrim.addColorStop(1, "rgba(8, 14, 24, 0.44)")
+    ctx.fillStyle = scrim
+    ctx.fillRect(0, 0, cw, ch)
+  }
+
+  // 3. Official 6renyou® Top Logo (Top-Left / Top-Center / Top-Right)
+  let resolvedVariantKey = promoState.logo?.variant || "badge-white"
+  if (resolvedVariantKey === "auto") {
+    const probeRect = computeLogoPlacementRect(promoState.logo?.position, "badge-white")
+    const lum = sampleRegionAverageLuminance(ctx, probeRect.x, probeRect.y, probeRect.width, probeRect.height)
+    resolvedVariantKey = lum > 0.72 ? "badge-dark" : "badge-white"
+  }
+  const logoRect = computeLogoPlacementRect(promoState.logo?.position, resolvedVariantKey)
+  const logoImg = assets.logoImages?.[logoRect.variantId]
+  if (logoImg && (logoImg.naturalWidth || logoImg.width)) {
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = "high"
+    ctx.drawImage(logoImg, logoRect.x, logoRect.y, logoRect.width, logoRect.height)
+  }
+
+  // 4. Measure & Draw Draggable Copy Layers (clamped strictly inside Safe Box!)
+  const boxes = measurePromoLayers(ctx, promoState)
+  boxes.logo = logoRect
+
+  // Main Title
+  if (boxes.title) {
+    const t = boxes.title
+    const align = promoState.title?.align || "left"
+    ctx.save()
+    ctx.font = `${t.fontWeight} ${t.fontSize}px ${PROMO_FONT_FAMILIES[t.fontKey]}`
+    ctx.fillStyle = promoState.title?.color || "#FFFFFF"
+    ctx.textBaseline = "top"
+    if (promoState.title?.shadow !== false) {
+      ctx.shadowColor = "rgba(6, 12, 22, 0.42)"
+      ctx.shadowBlur = 14
+      ctx.shadowOffsetX = 0
+      ctx.shadowOffsetY = 3
+    }
+    t.lines.forEach((line, idx) => {
+      let drawX = t.x
+      if (align === "center") {
+        drawX = t.x + Math.round((t.width - ctx.measureText(line).width) / 2)
+      } else if (align === "right") {
+        drawX = t.x + Math.round(t.width - ctx.measureText(line).width)
+      }
+      ctx.fillText(line, drawX, t.y + idx * t.lineHeight)
+    })
+    ctx.restore()
+  }
+
+  // Subtitle
+  if (boxes.subtitle) {
+    const s = boxes.subtitle
+    const align = promoState.subtitle?.align || "left"
+    ctx.save()
+    ctx.font = `500 ${s.fontSize}px ${PROMO_FONT_FAMILIES[s.fontKey]}`
+    ctx.fillStyle = promoState.subtitle?.color || "#FFFFFF"
+    ctx.textBaseline = "top"
+    if (promoState.subtitle?.shadow !== false) {
+      ctx.shadowColor = "rgba(6, 12, 22, 0.42)"
+      ctx.shadowBlur = 10
+      ctx.shadowOffsetX = 0
+      ctx.shadowOffsetY = 2
+    }
+    s.lines.forEach((line, idx) => {
+      let drawX = s.x
+      if (align === "center") {
+        drawX = s.x + Math.round((s.width - ctx.measureText(line).width) / 2)
+      } else if (align === "right") {
+        drawX = s.x + Math.round(s.width - ctx.measureText(line).width)
+      }
+      ctx.fillText(line, drawX, s.y + idx * s.lineHeight)
+    })
+    ctx.restore()
+  }
+
+  // CTA ("找 6 人游定制 →")
+  if (boxes.cta) {
+    const c = boxes.cta
+    ctx.save()
+    if (c.style === "pill") {
+      ctx.shadowColor = "rgba(12, 16, 24, 0.28)"
+      ctx.shadowBlur = 12
+      ctx.shadowOffsetY = 4
+      drawRoundedRectPath(ctx, c.x, c.y, c.width, c.height, c.height / 2)
+      ctx.fillStyle = promoState.cta?.bgColor || "#E64106"
+      ctx.fill()
+      ctx.shadowColor = "transparent"
+    } else if (c.style === "glass") {
+      drawRoundedRectPath(ctx, c.x, c.y, c.width, c.height, c.height / 2)
+      ctx.fillStyle = "rgba(255, 255, 255, 0.18)"
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.82)"
+      ctx.stroke()
+    }
+    ctx.font = `600 ${c.fontSize}px ${PROMO_FONT_FAMILIES[c.fontKey]}`
+    ctx.fillStyle = promoState.cta?.textColor || "#FFFFFF"
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.fillText(c.text, c.x + c.width / 2, c.y + c.height / 2 + 1)
+    ctx.restore()
+  }
+
+  // 5. Locked 25px Source Han Sans Compliance License (Bottom-Left or Bottom-Right)
+  if (boxes.license) {
+    const lic = boxes.license
+    let tone = promoState.license?.tone || "light"
+    if (tone === "auto") {
+      const lum = sampleRegionAverageLuminance(ctx, lic.x, lic.y, lic.width, lic.height)
+      tone = lum > 0.72 ? "dark" : "light"
+    }
+    ctx.save()
+    ctx.font = `400 ${PROMO_SPEC.license.fontSize}px ${PROMO_FONT_FAMILIES.sans}`
+    ctx.textBaseline = "top"
+    if (tone === "dark") {
+      ctx.fillStyle = "rgba(24, 30, 40, 0.74)"
+    } else {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.45)"
+      ctx.shadowBlur = 4
+      ctx.fillStyle = "rgba(255, 255, 255, 0.68)"
+    }
+    ctx.fillText(lic.text, lic.x, lic.y)
+    ctx.restore()
+  }
+
+  // 6. Designer Red Safety Frame Overlay & Selection Handles (ONLY on interactive preview, NEVER exported!)
+  if (includeGuides && promoState.showGuides !== false) {
+    ctx.save()
+    ctx.fillStyle = "rgba(196, 28, 28, 0.24)"
+    // Top band
+    ctx.fillRect(0, 0, cw, safeBox.y0)
+    // Bottom band
+    ctx.fillRect(0, safeBox.y1, cw, ch - safeBox.y1)
+    // Left band
+    ctx.fillRect(0, safeBox.y0, safeBox.x0, safeBox.height)
+    // Right band
+    ctx.fillRect(safeBox.x1, safeBox.y0, cw - safeBox.x1, safeBox.height)
+
+    // Crisp dashed safety border
+    ctx.strokeStyle = "rgba(248, 82, 82, 0.85)"
+    ctx.lineWidth = 1.5
+    ctx.setLineDash([8, 6])
+    ctx.strokeRect(safeBox.x0 + 0.5, safeBox.y0 + 0.5, safeBox.width - 1, safeBox.height - 1)
+    ctx.setLineDash([])
+
+    // Margin dimension labels matching designer template ("76px" / "60px")
+    ctx.font = `600 18px ${PROMO_FONT_FAMILIES.sans}`
+    ctx.fillStyle = "rgba(255, 255, 255, 0.86)"
+    ctx.textBaseline = "middle"
+    ctx.fillText("76px", 86, safeBox.y0 / 2)
+    ctx.fillText("76px", cw - 134, safeBox.y0 / 2)
+    ctx.fillText("60px", 10, ch / 2)
+    ctx.fillText("60px", safeBox.x1 + 10, ch / 2)
+
+    // Active Snap Guide lines
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.92)"
+    ctx.lineWidth = 1.5
+    activeSnapGuides.forEach((g) => {
+      ctx.beginPath()
+      if (g.axis === "x") {
+        ctx.moveTo(g.pos, safeBox.y0)
+        ctx.lineTo(g.pos, safeBox.y1)
+      } else {
+        ctx.moveTo(safeBox.x0, g.pos)
+        ctx.lineTo(safeBox.x1, g.pos)
+      }
+      ctx.stroke()
+    })
+
+    // Highlight currently selected draggable layer
+    const selKey = promoState.selectedLayer
+    const selBox = selKey ? boxes[selKey] : null
+    if (selBox) {
+      ctx.strokeStyle = "rgba(52, 211, 153, 0.95)"
+      ctx.lineWidth = 2
+      ctx.setLineDash([5, 4])
+      ctx.strokeRect(selBox.x - 6, selBox.y - 6, selBox.width + 12, selBox.height + 12)
+    }
+    ctx.restore()
+  }
+
+  ctx.restore()
+  return boxes
+}
+
+export function hitTestPromoLayer(boxes, canvasX, canvasY) {
+  for (const key of ["cta", "subtitle", "title"]) {
+    const b = boxes?.[key]
+    if (!b) {
+      continue
+    }
+    if (
+      canvasX >= b.x - 8 &&
+      canvasX <= b.x + b.width + 8 &&
+      canvasY >= b.y - 8 &&
+      canvasY <= b.y + b.height + 8
+    ) {
+      return key
+    }
+  }
+  return null
+}
+
+function canvasToJpegBlob(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error("浏览器导出 JPG 失败"))
+          return
+        }
+        resolve(blob)
+      },
+      "image/jpeg",
+      quality,
+    )
+  })
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ""))
+    reader.onerror = () => reject(new Error("读取 JPG 数据失败"))
+    reader.readAsDataURL(blob)
+  })
+}
+
+export async function exportPromoCanvasToJpegUnder500KB(
+  promoState,
+  assets,
+  maxBytes = PROMO_SPEC.maxJpegBytes,
+) {
+  const offscreen = document.createElement("canvas")
+  offscreen.width = PROMO_SPEC.width
+  offscreen.height = PROMO_SPEC.height
+  const ctx = offscreen.getContext("2d")
+  // Render strictly WITHOUT red safety guides or selection handles!
+  renderPromoCanvas(ctx, promoState, assets, { includeGuides: false })
+
+  let chosenBlob = null
+  let chosenQuality = 0.92
+  for (const q of [0.94, 0.91, 0.88, 0.85, 0.82, 0.78, 0.74, 0.68, 0.62, 0.54, 0.45, 0.36, 0.28, 0.2]) {
+    const blob = await canvasToJpegBlob(offscreen, q)
+    chosenBlob = blob
+    chosenQuality = q
+    if (blob.size <= maxBytes) {
+      break
+    }
+  }
+  const dataUrl = await blobToDataUrl(chosenBlob)
+  return {
+    blob: chosenBlob,
+    dataUrl,
+    bytes: chosenBlob.size,
+    quality: chosenQuality,
+    width: PROMO_SPEC.width,
+    height: PROMO_SPEC.height,
+  }
+}

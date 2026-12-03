@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.83"
+} from "./logo-placement.mjs?v=0.1.84"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.83"
+} from "./brand-designer.mjs?v=0.1.84"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.83"
+} from "./responses-settings.mjs?v=0.1.84"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.83"
+} from "./url-safety.mjs?v=0.1.84"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.83"
+} from "./simple-preview.mjs?v=0.1.84"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.83"
+} from "./admin-console.mjs?v=0.1.84"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,7 +48,22 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.83"
+} from "./global-templates.mjs?v=0.1.84"
+import {
+  PROMO_LOGO_VARIANTS,
+  PROMO_SPEC,
+  clampBoxToSafeArea,
+  clampCtaFontSize,
+  clampNumber,
+  clampSubtitleFontSize,
+  clampTitleFontSize,
+  computeSnapPosition,
+  createDefaultPromoState,
+  exportPromoCanvasToJpegUnder500KB,
+  hitTestPromoLayer,
+  measurePromoLayers,
+  renderPromoCanvas,
+} from "./promo-composer.mjs?v=0.1.84"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -776,6 +791,14 @@ const state = {
   simpleFirstRunEligible: null,
   itineraryCustomHubs: null,
   itineraryPreviewHubs: [],
+  promo: createDefaultPromoState(),
+  promoSourceTab: "ai",
+  promoBackgroundAsset: null,
+  promoLogoImages: {},
+  promoBoxes: {},
+  promoDrag: null,
+  promoSnapGuides: [],
+  promoEstimateTimer: null,
 }
 
 const refs = {
@@ -938,9 +961,59 @@ const refs = {
   simpleGalleryList: document.querySelector("#simpleGalleryList"),
   simpleGalleryEmpty: document.querySelector("#simpleGalleryEmpty"),
   generateTab: document.querySelector("#generateTab"),
+  promoTab: document.querySelector("#promoTab"),
   editTab: document.querySelector("#editTab"),
   itineraryTab: document.querySelector("#itineraryTab"),
   generatePanel: document.querySelector("#generatePanel"),
+  promoPanel: document.querySelector("#promoPanel"),
+  promoStagePanel: document.querySelector("#promoStagePanel"),
+  promoEditorCanvas: document.querySelector("#promoEditorCanvas"),
+  promoSourceAiTab: document.querySelector("#promoSourceAiTab"),
+  promoSourceUploadTab: document.querySelector("#promoSourceUploadTab"),
+  promoSourceAiPane: document.querySelector("#promoSourceAiPane"),
+  promoSourceUploadPane: document.querySelector("#promoSourceUploadPane"),
+  promoBgPromptInput: document.querySelector("#promoBgPromptInput"),
+  promoChipButtons: Array.from(document.querySelectorAll("[data-promo-chip]")),
+  promoCompositionSelect: document.querySelector("#promoCompositionSelect"),
+  promoGenerateBgButton: document.querySelector("#promoGenerateBgButton"),
+  promoCancelBgButton: document.querySelector("#promoCancelBgButton"),
+  promoUploadDropzone: document.querySelector("#promoUploadDropzone"),
+  promoUploadInput: document.querySelector("#promoUploadInput"),
+  promoUploadTitle: document.querySelector("#promoUploadTitle"),
+  promoUploadMeta: document.querySelector("#promoUploadMeta"),
+  promoBgZoomInput: document.querySelector("#promoBgZoomInput"),
+  promoBgZoomValue: document.querySelector("#promoBgZoomValue"),
+  promoScrimSelect: document.querySelector("#promoScrimSelect"),
+  promoTitleInput: document.querySelector("#promoTitleInput"),
+  promoTitleSizeRange: document.querySelector("#promoTitleSizeRange"),
+  promoTitleSizeNumber: document.querySelector("#promoTitleSizeNumber"),
+  promoTitleFontSelect: document.querySelector("#promoTitleFontSelect"),
+  promoTitleColorSelect: document.querySelector("#promoTitleColorSelect"),
+  promoTitleAlignSelect: document.querySelector("#promoTitleAlignSelect"),
+  promoSubtitleInput: document.querySelector("#promoSubtitleInput"),
+  promoSubtitleSizeRange: document.querySelector("#promoSubtitleSizeRange"),
+  promoSubtitleSizeNumber: document.querySelector("#promoSubtitleSizeNumber"),
+  promoSubtitleFontSelect: document.querySelector("#promoSubtitleFontSelect"),
+  promoCtaEnabled: document.querySelector("#promoCtaEnabled"),
+  promoCtaTextInput: document.querySelector("#promoCtaTextInput"),
+  promoCtaStyleSelect: document.querySelector("#promoCtaStyleSelect"),
+  promoCtaSizeNumber: document.querySelector("#promoCtaSizeNumber"),
+  promoCtaFontSelect: document.querySelector("#promoCtaFontSelect"),
+  promoLogoPosSelect: document.querySelector("#promoLogoPosSelect"),
+  promoLogoVariantSelect: document.querySelector("#promoLogoVariantSelect"),
+  promoLicensePosSelect: document.querySelector("#promoLicensePosSelect"),
+  promoLicenseToneSelect: document.querySelector("#promoLicenseToneSelect"),
+  promoShowGuidesCheckbox: document.querySelector("#promoShowGuidesCheckbox"),
+  promoLinkGroupCheckbox: document.querySelector("#promoLinkGroupCheckbox"),
+  promoPanBgCheckbox: document.querySelector("#promoPanBgCheckbox"),
+  promoPresetLeftButton: document.querySelector("#promoPresetLeftButton"),
+  promoPresetCenterButton: document.querySelector("#promoPresetCenterButton"),
+  promoPresetRightButton: document.querySelector("#promoPresetRightButton"),
+  promoJpgSizeBadge: document.querySelector("#promoJpgSizeBadge"),
+  promoDownloadJpgButton: document.querySelector("#promoDownloadJpgButton"),
+  promoSaveGalleryButton: document.querySelector("#promoSaveGalleryButton"),
+  promoResetDefaultButton: document.querySelector("#promoResetDefaultButton"),
+  promoErrorMessage: document.querySelector("#promoErrorMessage"),
   editPanel: document.querySelector("#editPanel"),
   itineraryPanel: document.querySelector("#itineraryPanel"),
   itineraryTitleInput: document.querySelector("#itineraryTitleInput"),
@@ -1093,6 +1166,7 @@ const refs = {
   editModelInput: document.querySelector("#editModelInput"),
   clearEditButton: document.querySelector("#clearEditButton"),
   editButton: document.querySelector("#editButton"),
+  resultPanel: document.querySelector("#resultPanel"),
   comparisonGrid: document.querySelector("#comparisonGrid"),
   resultPanelTitle: document.querySelector("#resultPanelTitle"),
   resultPanelSubtitle: document.querySelector("#resultPanelSubtitle"),
@@ -4013,6 +4087,12 @@ function applyUiMode(mode, { persist = false, sync = false } = {}) {
   refs.resultPanelSubtitle.textContent = simple ? "生成完成后可放大查看" : "并排查看源图与结果图"
   const toggleUse = refs.uiModeToggleButton?.querySelector("use")
   toggleUse?.setAttribute("href", simple ? "icons.svg#icon-settings" : "icons.svg#icon-list")
+  const showPromoStage = !simple && state.activeMode === "promo"
+  refs.promoStagePanel?.classList.toggle("hidden", !showPromoStage)
+  refs.resultPanel?.classList.toggle("hidden", showPromoStage)
+  if (showPromoStage) {
+    redrawPromoStage()
+  }
 
   if (simple) {
     renderSimpleScenarioCards()
@@ -5313,6 +5393,571 @@ function applyDetailedItineraryTemplate() {
   }
   scheduleWorkspacePersist()
   setStatusMessage("已套用精细行程模板。")
+}
+
+/* ==================== Promo 1280x720 Interactive Layer Composer ==================== */
+
+let promoLogosLoadPromise = null
+
+function ensurePromoLogoImagesLoaded() {
+  if (promoLogosLoadPromise) {
+    return promoLogosLoadPromise
+  }
+  const entries = Object.values(PROMO_LOGO_VARIANTS)
+  promoLogosLoadPromise = Promise.all(
+    entries.map(
+      (variant) =>
+        new Promise((resolve) => {
+          const img = new Image()
+          img.decoding = "async"
+          img.onload = () => {
+            state.promoLogoImages[variant.id] = img
+            resolve(img)
+          }
+          img.onerror = () => resolve(null)
+          img.src = variant.src
+        }),
+    ),
+  ).then(() => {
+    if (state.activeMode === "promo") {
+      redrawPromoStage()
+    }
+  })
+  return promoLogosLoadPromise
+}
+
+function switchPromoSourceTab(tabKey) {
+  const normalized = tabKey === "upload" ? "upload" : "ai"
+  state.promoSourceTab = normalized
+  refs.promoSourceAiTab?.classList.toggle("active", normalized === "ai")
+  refs.promoSourceUploadTab?.classList.toggle("active", normalized === "upload")
+  refs.promoSourceAiPane?.classList.toggle("hidden", normalized !== "ai")
+  refs.promoSourceUploadPane?.classList.toggle("hidden", normalized !== "upload")
+}
+
+function schedulePromoJpgEstimate() {
+  window.clearTimeout(state.promoEstimateTimer)
+  state.promoEstimateTimer = window.setTimeout(async () => {
+    if (!refs.promoJpgSizeBadge || state.activeMode !== "promo") {
+      return
+    }
+    try {
+      const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
+        backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+        logoImages: state.promoLogoImages,
+      })
+      const kb = (exported.bytes / 1024).toFixed(0)
+      refs.promoJpgSizeBadge.textContent = `JPG 约 ${kb} KB (<500KB ✓)`
+      refs.promoJpgSizeBadge.className = "status-badge ok"
+    } catch {
+      refs.promoJpgSizeBadge.textContent = "JPG < 500KB"
+    }
+  }, 220)
+}
+
+function redrawPromoStage() {
+  const canvas = refs.promoEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const ctx = canvas.getContext("2d")
+  if (!ctx) {
+    return
+  }
+  state.promoBoxes = renderPromoCanvas(
+    ctx,
+    state.promo,
+    {
+      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    },
+    {
+      includeGuides: true,
+      snapGuides: state.promoSnapGuides,
+    },
+  )
+  canvas.dataset.promoBoxes = JSON.stringify({
+    title: state.promoBoxes.title ? { x: state.promoBoxes.title.x, y: state.promoBoxes.title.y, width: state.promoBoxes.title.width, height: state.promoBoxes.title.height, fontSize: state.promoBoxes.title.fontSize } : null,
+    subtitle: state.promoBoxes.subtitle ? { x: state.promoBoxes.subtitle.x, y: state.promoBoxes.subtitle.y, width: state.promoBoxes.subtitle.width, height: state.promoBoxes.subtitle.height, fontSize: state.promoBoxes.subtitle.fontSize } : null,
+    cta: state.promoBoxes.cta ? { x: state.promoBoxes.cta.x, y: state.promoBoxes.cta.y, width: state.promoBoxes.cta.width, height: state.promoBoxes.cta.height, fontSize: state.promoBoxes.cta.fontSize } : null,
+    logo: state.promoBoxes.logo || null,
+    license: state.promoBoxes.license || null,
+  })
+  schedulePromoJpgEstimate()
+}
+
+function syncPromoControlsFromState() {
+  const p = state.promo
+  if (refs.promoBgPromptInput && document.activeElement !== refs.promoBgPromptInput) {
+    refs.promoBgPromptInput.value = p.bgPrompt || ""
+  }
+  if (refs.promoCompositionSelect) refs.promoCompositionSelect.value = p.compositionHint || "left-copy"
+  if (refs.promoBgZoomInput) refs.promoBgZoomInput.value = String(p.bgZoom || 1)
+  if (refs.promoBgZoomValue) refs.promoBgZoomValue.textContent = `${Number(p.bgZoom || 1).toFixed(2)}x`
+  if (refs.promoScrimSelect) refs.promoScrimSelect.value = p.scrimMode || "left"
+  if (refs.promoTitleInput && document.activeElement !== refs.promoTitleInput) {
+    refs.promoTitleInput.value = p.title.text
+  }
+  const tSize = clampTitleFontSize(p.title.fontSize)
+  if (refs.promoTitleSizeRange) refs.promoTitleSizeRange.value = String(tSize)
+  if (refs.promoTitleSizeNumber && document.activeElement !== refs.promoTitleSizeNumber) {
+    refs.promoTitleSizeNumber.value = String(tSize)
+  }
+  if (refs.promoTitleFontSelect) refs.promoTitleFontSelect.value = p.title.fontFamily
+  if (refs.promoTitleColorSelect) refs.promoTitleColorSelect.value = p.title.color
+  if (refs.promoTitleAlignSelect) refs.promoTitleAlignSelect.value = p.title.align
+
+  if (refs.promoSubtitleInput && document.activeElement !== refs.promoSubtitleInput) {
+    refs.promoSubtitleInput.value = p.subtitle.text
+  }
+  const sSize = clampSubtitleFontSize(p.subtitle.fontSize)
+  if (refs.promoSubtitleSizeRange) refs.promoSubtitleSizeRange.value = String(sSize)
+  if (refs.promoSubtitleSizeNumber && document.activeElement !== refs.promoSubtitleSizeNumber) {
+    refs.promoSubtitleSizeNumber.value = String(sSize)
+  }
+  if (refs.promoSubtitleFontSelect) refs.promoSubtitleFontSelect.value = p.subtitle.fontFamily
+
+  if (refs.promoCtaEnabled) refs.promoCtaEnabled.checked = p.cta.enabled !== false
+  if (refs.promoCtaTextInput && document.activeElement !== refs.promoCtaTextInput) {
+    refs.promoCtaTextInput.value = p.cta.text
+  }
+  if (refs.promoCtaStyleSelect) refs.promoCtaStyleSelect.value = p.cta.style
+  if (refs.promoCtaSizeNumber && document.activeElement !== refs.promoCtaSizeNumber) {
+    refs.promoCtaSizeNumber.value = String(clampCtaFontSize(p.cta.fontSize))
+  }
+  if (refs.promoCtaFontSelect) refs.promoCtaFontSelect.value = p.cta.fontFamily
+
+  if (refs.promoLogoPosSelect) refs.promoLogoPosSelect.value = p.logo.position
+  if (refs.promoLogoVariantSelect) refs.promoLogoVariantSelect.value = p.logo.variant
+  if (refs.promoLicensePosSelect) refs.promoLicensePosSelect.value = p.license.position
+  if (refs.promoLicenseToneSelect) refs.promoLicenseToneSelect.value = p.license.tone
+  if (refs.promoShowGuidesCheckbox) refs.promoShowGuidesCheckbox.checked = p.showGuides !== false
+  if (refs.promoLinkGroupCheckbox) refs.promoLinkGroupCheckbox.checked = Boolean(p.linkCopyGroup)
+}
+
+function syncPromoStateFromControls() {
+  const p = state.promo
+  p.bgPrompt = refs.promoBgPromptInput?.value || ""
+  p.compositionHint = refs.promoCompositionSelect?.value || "left-copy"
+  p.bgZoom = clampNumber(refs.promoBgZoomInput?.value, 1, 2.2, 1)
+  if (refs.promoBgZoomValue) {
+    refs.promoBgZoomValue.textContent = `${p.bgZoom.toFixed(2)}x`
+  }
+  p.scrimMode = refs.promoScrimSelect?.value || "left"
+  p.title.text = refs.promoTitleInput?.value ?? p.title.text
+  p.title.fontSize = clampTitleFontSize(refs.promoTitleSizeNumber?.value ?? p.title.fontSize)
+  if (refs.promoTitleSizeRange) refs.promoTitleSizeRange.value = String(p.title.fontSize)
+  p.title.fontFamily = refs.promoTitleFontSelect?.value === "serif" ? "serif" : "sans"
+  p.title.color = refs.promoTitleColorSelect?.value || "#FFFFFF"
+  p.title.align = refs.promoTitleAlignSelect?.value || "left"
+
+  p.subtitle.text = refs.promoSubtitleInput?.value ?? ""
+  p.subtitle.fontSize = clampSubtitleFontSize(refs.promoSubtitleSizeNumber?.value ?? p.subtitle.fontSize)
+  if (refs.promoSubtitleSizeRange) refs.promoSubtitleSizeRange.value = String(p.subtitle.fontSize)
+  p.subtitle.fontFamily = refs.promoSubtitleFontSelect?.value === "serif" ? "serif" : "sans"
+  p.subtitle.color = p.title.color === "#1D2129" ? "#1D2129" : "#FFFFFF"
+  p.subtitle.align = p.title.align
+
+  p.cta.enabled = refs.promoCtaEnabled?.checked !== false
+  p.cta.text = refs.promoCtaTextInput?.value ?? ""
+  p.cta.style = refs.promoCtaStyleSelect?.value || "pill"
+  p.cta.fontSize = clampCtaFontSize(refs.promoCtaSizeNumber?.value ?? p.cta.fontSize)
+  p.cta.fontFamily = refs.promoCtaFontSelect?.value === "serif" ? "serif" : "sans"
+
+  p.logo.position = refs.promoLogoPosSelect?.value || "top-left"
+  p.logo.variant = refs.promoLogoVariantSelect?.value || "badge-white"
+  p.license.position = refs.promoLicensePosSelect?.value || "bottom-left"
+  p.license.tone = refs.promoLicenseToneSelect?.value || "light"
+  p.showGuides = refs.promoShowGuidesCheckbox?.checked !== false
+  p.linkCopyGroup = Boolean(refs.promoLinkGroupCheckbox?.checked)
+  redrawPromoStage()
+}
+
+function applyPromoLayoutPreset(preset) {
+  const canvas = refs.promoEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const ctx = canvas.getContext("2d")
+  const p = state.promo
+  if (preset === "center") {
+    p.title.align = "center"
+    p.subtitle.align = "center"
+    p.logo.position = "top-center"
+    p.scrimMode = "bottom"
+    const m = measurePromoLayers(ctx, p)
+    p.title.x = Math.round((PROMO_SPEC.width - (m.title?.width || 600)) / 2)
+    p.title.y = 212
+    if (m.subtitle) {
+      p.subtitle.x = Math.round((PROMO_SPEC.width - m.subtitle.width) / 2)
+      p.subtitle.y = p.title.y + m.title.height + 28
+    }
+    if (m.cta) {
+      p.cta.x = Math.round((PROMO_SPEC.width - m.cta.width) / 2)
+      p.cta.y = (m.subtitle ? p.subtitle.y + m.subtitle.height : p.title.y + m.title.height) + 36
+    }
+  } else if (preset === "right") {
+    p.title.align = "right"
+    p.subtitle.align = "right"
+    p.logo.position = "top-right"
+    p.scrimMode = "right"
+    const m = measurePromoLayers(ctx, p)
+    p.title.x = PROMO_SPEC.safeBox.x1 - 28 - (m.title?.width || 600)
+    p.title.y = 208
+    if (m.subtitle) {
+      p.subtitle.x = PROMO_SPEC.safeBox.x1 - 28 - m.subtitle.width
+      p.subtitle.y = p.title.y + m.title.height + 28
+    }
+    if (m.cta) {
+      p.cta.x = PROMO_SPEC.safeBox.x1 - 28 - m.cta.width
+      p.cta.y = (m.subtitle ? p.subtitle.y + m.subtitle.height : p.title.y + m.title.height) + 38
+    }
+  } else {
+    p.title.align = "left"
+    p.subtitle.align = "left"
+    p.logo.position = "top-left"
+    p.scrimMode = "left"
+    const m = measurePromoLayers(ctx, p)
+    p.title.x = 88
+    p.title.y = 208
+    p.subtitle.x = 90
+    p.subtitle.y = p.title.y + (m.title?.height || 190) + 28
+    p.cta.x = 88
+    p.cta.y = (m.subtitle ? p.subtitle.y + m.subtitle.height : p.title.y + (m.title?.height || 190)) + 38
+  }
+  syncPromoControlsFromState()
+  redrawPromoStage()
+}
+
+function loadPromoBackgroundFromSrc(src, { name = "promo-bg.png", generatedImageId = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = "anonymous"
+    img.onload = () => {
+      state.promoBackgroundAsset = {
+        name,
+        src,
+        imageEl: img,
+        generatedImageId,
+      }
+      state.promo.bgPanX = 0
+      state.promo.bgPanY = 0
+      state.promo.bgZoom = 1
+      if (refs.promoUploadTitle) {
+        refs.promoUploadTitle.textContent = `已载入底图：${name}`
+      }
+      if (refs.promoUploadMeta) {
+        refs.promoUploadMeta.textContent = `原图尺寸 ${img.naturalWidth}×${img.naturalHeight}，已智能铺满 1280×720 画布`
+      }
+      syncPromoControlsFromState()
+      redrawPromoStage()
+      resolve(img)
+    }
+    img.onerror = () => reject(new Error("无法加载推广图底图图片"))
+    img.src = src
+  })
+}
+
+async function usePromoUploadedFile(file) {
+  if (!file || !String(file.type || "").startsWith("image/")) {
+    setError("请选择有效的图片文件（PNG / JPG / WebP）。")
+    return
+  }
+  const reader = new FileReader()
+  const dataUrl = await new Promise((resolve, reject) => {
+    reader.onload = () => resolve(String(reader.result || ""))
+    reader.onerror = () => reject(new Error("读取本地图片失败"))
+    reader.readAsDataURL(file)
+  })
+  await loadPromoBackgroundFromSrc(dataUrl, { name: file.name || "uploaded-bg.jpg" })
+  setError("")
+  setStatusMessage(`已加载本地底图「${file.name}」，可直接在右侧画布拖放调整标题位置。`)
+}
+
+async function submitPromoGenerateBackground() {
+  if (state.isBusy) {
+    return
+  }
+  const userContextEpoch = state.userContextEpoch
+  const prompt = refs.promoBgPromptInput?.value.trim() || ""
+  if (!prompt) {
+    setError("请先输入推广图底图画面描述，例如：挪威极光与雪山木屋。")
+    refs.promoBgPromptInput?.focus()
+    return
+  }
+  try {
+    setError("")
+    const settings = getSettings()
+    const canOverrideExecution = canManageExecutionSettings()
+    const imageModel = refs.generateModelInput?.value.trim() || state.serverConfig?.default_model || "gpt-image-2.6-sunburst"
+    setBusy(true, "正在生成推广底图", {
+      progressLabel: "正在生成 16:9 纯净无字摄影底图",
+      expectedCount: 1,
+      estimatedSecondsPerImage: 24,
+    })
+    const result = await postJSON(
+      "api/promo/generate-background",
+      {
+        prompt,
+        composition_hint: refs.promoCompositionSelect?.value || "left-copy",
+        api_key: canOverrideExecution ? settings.apiKey || undefined : undefined,
+        model: canOverrideExecution ? imageModel : undefined,
+      },
+      {
+        mode: "promo",
+        progressLabel: "生成 16:9 纯净底图",
+        waitingLabel: "正在渲染 1280×720 底图",
+        userContextEpoch,
+      },
+    )
+    ensureUserContextCurrent(userContextEpoch)
+    const imgSrc = result.saved_image_url || result.image_data_url || result.images?.[0]?.saved_image_url || result.images?.[0]?.image_data_url
+    if (!imgSrc) {
+      throw new Error("未获取到生成的推广底图。")
+    }
+    await loadPromoBackgroundFromSrc(imgSrc, {
+      name: `${prompt.slice(0, 18)}.png`,
+      generatedImageId: result.generated_image_id || null,
+    })
+    await refreshGallery()
+    await refreshGenerationJobs()
+    setStatusMessage("16:9 纯净底图已载入画布！现在可拖动标题调节位置，然后下载或保存至作品库。")
+  } catch (error) {
+    if (!userContextIsCurrent(userContextEpoch)) {
+      return
+    }
+    setError(error.cancelled ? "已中断推广底图生成。" : error.message, error.details)
+  } finally {
+    if (userContextIsCurrent(userContextEpoch)) {
+      setBusy(false, "空闲", { cancelled: state.activeRequestCancelled })
+      state.activeRequestCancelled = false
+    }
+  }
+}
+
+async function downloadPromoJpgUnder500KB() {
+  try {
+    await ensurePromoLogoImagesLoaded()
+    const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
+      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    })
+    const url = URL.createObjectURL(exported.blob)
+    const a = document.createElement("a")
+    const slug = (state.promo.title.text.split(/\r?\n/)[0] || "6renyou-promo")
+      .replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]+/g, "")
+      .slice(0, 20) || "promo"
+    a.href = url
+    a.download = `${slug}-1280x720.jpg`
+    document.body.append(a)
+    a.click()
+    a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    const kb = (exported.bytes / 1024).toFixed(1)
+    setStatusMessage(`推广图下载成功：1280×720 JPG（${kb} KB，小于 500KB 合规）。`)
+  } catch (error) {
+    setError(error.message || "导出推广图 JPG 失败。")
+  }
+}
+
+async function savePromoToGallery() {
+  if (state.isBusy) {
+    return
+  }
+  try {
+    setError("")
+    if (refs.promoSaveGalleryButton) {
+      refs.promoSaveGalleryButton.disabled = true
+      refs.promoSaveGalleryButton.textContent = "⊕ 正在保存..."
+    }
+    await ensurePromoLogoImagesLoaded()
+    const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
+      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    })
+    const result = await postJSON("api/promo/save", {
+      image_data_url: exported.dataUrl,
+      title: state.promo.title.text,
+      subtitle: state.promo.subtitle.text,
+      cta_text: state.promo.cta.enabled ? state.promo.cta.text : "",
+      source_generated_image_id: state.promoBackgroundAsset?.generatedImageId || undefined,
+    })
+    const savedKb = ((result.saved_image_bytes || exported.bytes) / 1024).toFixed(1)
+    await refreshGallery()
+    await refreshGenerationJobs()
+    setStatusMessage(`推广图已保存至作品库（1280×720 JPG · ${savedKb} KB < 500KB）。`)
+  } catch (error) {
+    setError(error.message || "保存推广图至作品库失败。", error.details)
+  } finally {
+    if (refs.promoSaveGalleryButton) {
+      refs.promoSaveGalleryButton.disabled = false
+      refs.promoSaveGalleryButton.textContent = "⊕ 保存至作品库"
+    }
+  }
+}
+
+function bindPromoCanvasInteractions() {
+  const canvas = refs.promoEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const toCanvasPoint = (event) => {
+    const rect = canvas.getBoundingClientRect()
+    const scaleX = PROMO_SPEC.width / Math.max(1, rect.width)
+    const scaleY = PROMO_SPEC.height / Math.max(1, rect.height)
+    return {
+      x: (event.clientX - rect.left) * scaleX,
+      y: (event.clientY - rect.top) * scaleY,
+    }
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    const pt = toCanvasPoint(event)
+    const panBg = Boolean(event.altKey || refs.promoPanBgCheckbox?.checked)
+    if (panBg) {
+      if (state.promo.bgZoom <= 1.01) {
+        state.promo.bgZoom = 1.15
+        syncPromoControlsFromState()
+      }
+      state.promoDrag = {
+        mode: "bg",
+        pointerId: event.pointerId,
+        startX: pt.x,
+        startY: pt.y,
+        initPanX: state.promo.bgPanX,
+        initPanY: state.promo.bgPanY,
+      }
+      canvas.classList.add("is-dragging")
+      canvas.setPointerCapture?.(event.pointerId)
+      return
+    }
+
+    const hitKey = hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)
+    if (!hitKey) {
+      state.promo.selectedLayer = null
+      redrawPromoStage()
+      return
+    }
+    state.promo.selectedLayer = hitKey
+    state.promoDrag = {
+      mode: "layer",
+      layerKey: hitKey,
+      pointerId: event.pointerId,
+      startX: pt.x,
+      startY: pt.y,
+      initPositions: {
+        title: { x: state.promoBoxes.title?.x ?? state.promo.title.x, y: state.promoBoxes.title?.y ?? state.promo.title.y },
+        subtitle: { x: state.promoBoxes.subtitle?.x ?? state.promo.subtitle.x, y: state.promoBoxes.subtitle?.y ?? state.promo.subtitle.y },
+        cta: { x: state.promoBoxes.cta?.x ?? state.promo.cta.x, y: state.promoBoxes.cta?.y ?? state.promo.cta.y },
+      },
+    }
+    canvas.classList.add("is-dragging")
+    canvas.setPointerCapture?.(event.pointerId)
+    canvas.focus({ preventScroll: true })
+    redrawPromoStage()
+  })
+
+  canvas.addEventListener("pointermove", (event) => {
+    const pt = toCanvasPoint(event)
+    if (!state.promoDrag) {
+      const hoverKey = hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)
+      canvas.style.cursor = hoverKey || refs.promoPanBgCheckbox?.checked ? "grab" : "default"
+      return
+    }
+    const dx = pt.x - state.promoDrag.startX
+    const dy = pt.y - state.promoDrag.startY
+
+    if (state.promoDrag.mode === "bg") {
+      state.promo.bgPanX = clampNumber(state.promoDrag.initPanX + dx / 280, -1, 1, 0)
+      state.promo.bgPanY = clampNumber(state.promoDrag.initPanY + dy / 180, -1, 1, 0)
+      redrawPromoStage()
+      return
+    }
+
+    const activeKey = state.promoDrag.layerKey
+    const activeBox = state.promoBoxes?.[activeKey]
+    if (!activeBox) {
+      return
+    }
+
+    if (state.promo.linkCopyGroup) {
+      // Clamp group delta so ALL active layers stay strictly inside Safe Box!
+      const activeKeys = ["title", "subtitle", "cta"].filter((k) => state.promoBoxes?.[k])
+      let minDx = -Infinity
+      let maxDx = Infinity
+      let minDy = -Infinity
+      let maxDy = Infinity
+      activeKeys.forEach((k) => {
+        const b = state.promoBoxes[k]
+        const initP = state.promoDrag.initPositions[k]
+        minDx = Math.max(minDx, PROMO_SPEC.safeBox.x0 - initP.x)
+        maxDx = Math.min(maxDx, PROMO_SPEC.safeBox.x1 - b.width - initP.x)
+        minDy = Math.max(minDy, PROMO_SPEC.safeBox.y0 - initP.y)
+        maxDy = Math.min(maxDy, PROMO_SPEC.safeBox.y1 - b.height - initP.y)
+      })
+      const clampedDx = Math.round(clampNumber(dx, minDx, Math.max(minDx, maxDx), 0))
+      const clampedDy = Math.round(clampNumber(dy, minDy, Math.max(minDy, maxDy), 0))
+      activeKeys.forEach((k) => {
+        state.promo[k].x = state.promoDrag.initPositions[k].x + clampedDx
+        state.promo[k].y = state.promoDrag.initPositions[k].y + clampedDy
+      })
+      state.promoSnapGuides = []
+    } else {
+      const initPos = state.promoDrag.initPositions[activeKey]
+      const snapped = computeSnapPosition(
+        initPos.x + dx,
+        initPos.y + dy,
+        activeBox.width,
+        activeBox.height,
+      )
+      state.promo[activeKey].x = snapped.x
+      state.promo[activeKey].y = snapped.y
+      state.promoSnapGuides = snapped.guides
+    }
+    redrawPromoStage()
+  })
+
+  const endDrag = (event) => {
+    if (!state.promoDrag) {
+      return
+    }
+    if (event?.pointerId !== undefined) {
+      try {
+        canvas.releasePointerCapture?.(event.pointerId)
+      } catch {
+        // Ignore if pointer already released
+      }
+    }
+    state.promoDrag = null
+    state.promoSnapGuides = []
+    canvas.classList.remove("is-dragging")
+    redrawPromoStage()
+    scheduleWorkspacePersist()
+  }
+
+  canvas.addEventListener("pointerup", endDrag)
+  canvas.addEventListener("pointercancel", endDrag)
+
+  canvas.addEventListener("keydown", (event) => {
+    const key = state.promo.selectedLayer
+    const box = key ? state.promoBoxes?.[key] : null
+    if (!box) {
+      return
+    }
+    const step = event.shiftKey ? 10 : 2
+    let nx = box.x
+    let ny = box.y
+    if (event.key === "ArrowLeft") nx -= step
+    else if (event.key === "ArrowRight") nx += step
+    else if (event.key === "ArrowUp") ny -= step
+    else if (event.key === "ArrowDown") ny += step
+    else return
+    event.preventDefault()
+    const clamped = clampBoxToSafeArea(nx, ny, box.width, box.height)
+    state.promo[key].x = clamped.x
+    state.promo[key].y = clamped.y
+    redrawPromoStage()
+  })
 }
 
 function serverShareableImageUrl(candidate = {}) {
@@ -9809,16 +10454,22 @@ function setBusy(isBusy, label, options = {}) {
     if (refs.overlayCancelButton) {
       refs.overlayCancelButton.textContent = "中断生成"
     }
-    ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton].forEach((btn) => {
+    ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton, refs.promoCancelBgButton].forEach((btn) => {
       if (btn) btn.textContent = "中断生成"
     })
   }
   refs.generateButton.disabled = isBusy
+  if (refs.promoGenerateBgButton) {
+    refs.promoGenerateBgButton.disabled = isBusy
+  }
   if (refs.simpleTplSubmitButton) {
     refs.simpleTplSubmitButton.disabled = isBusy
   }
   refs.editButton.disabled = isBusy
   refs.generateTab.disabled = isBusy
+  if (refs.promoTab) {
+    refs.promoTab.disabled = isBusy
+  }
   refs.editTab.disabled = isBusy
   if (refs.itineraryTab) {
     refs.itineraryTab.disabled = isBusy
@@ -9865,6 +10516,7 @@ function setBusy(isBusy, label, options = {}) {
     refs.simpleTplCancelButton,
     refs.editCancelButton,
     refs.itineraryCancelButton,
+    refs.promoCancelBgButton,
   ].forEach((btn) => {
     btn?.classList.toggle("hidden", !isBusy)
     if (btn) {
@@ -9916,6 +10568,10 @@ function ensureRequestNotCancelled() {
 function setError(message = "", details = "") {
   refs.errorMessage.classList.remove("neutral")
   refs.errorMessage.textContent = message
+  if (refs.promoErrorMessage) {
+    refs.promoErrorMessage.textContent = message
+    refs.promoErrorMessage.classList.toggle("hidden", !message)
+  }
   if (refs.simpleResultAlertText) {
     refs.simpleResultAlertText.textContent = message
   }
@@ -10422,14 +11078,24 @@ function setMode(mode, options = {}) {
   state.activeMode = mode
 
   refs.generateTab.classList.toggle("active", mode === "generate")
+  refs.promoTab?.classList.toggle("active", mode === "promo")
   refs.editTab.classList.toggle("active", mode === "edit")
   refs.itineraryTab?.classList.toggle("active", mode === "itinerary")
   refs.navModeButtons.forEach((button) => {
     button.classList.toggle("active", button.dataset.mode === mode)
   })
   refs.generatePanel.classList.toggle("hidden", mode !== "generate")
+  refs.promoPanel?.classList.toggle("hidden", mode !== "promo")
   refs.editPanel.classList.toggle("hidden", mode !== "edit")
   refs.itineraryPanel?.classList.toggle("hidden", mode !== "itinerary")
+  const showPromoStage = state.uiMode !== "simple" && mode === "promo"
+  refs.promoStagePanel?.classList.toggle("hidden", !showPromoStage)
+  refs.resultPanel?.classList.toggle("hidden", showPromoStage)
+  if (mode === "promo") {
+    void ensurePromoLogoImagesLoaded()
+    syncPromoControlsFromState()
+    redrawPromoStage()
+  }
   refs.sourcePreviewCard.classList.toggle("subtle", mode !== "edit")
 
   if (mode === "edit" && previousMode !== "edit" && options.autoLoadLatest !== false && state.lastResultImage) {
@@ -13454,7 +14120,7 @@ async function handleClipboardPaste(event) {
   }
 
   const simplePaste = state.uiMode === "simple"
-  if (!simplePaste && state.activeMode !== "edit" && state.activeMode !== "generate") {
+  if (!simplePaste && !["edit", "generate", "promo"].includes(state.activeMode)) {
     return
   }
 
@@ -13491,6 +14157,10 @@ async function handleClipboardPaste(event) {
   }
 
   event.preventDefault()
+  if (state.activeMode === "promo") {
+    await usePromoUploadedFile(file)
+    return
+  }
   if (state.activeMode === "generate") {
     const isStyleFocus = refs.styleReferenceDropzone?.contains(document.activeElement)
     const channel = isStyleFocus ? FILE_READ_CHANNELS.styleReference : FILE_READ_CHANNELS.materialReference
@@ -13768,6 +14438,7 @@ function bindEvents() {
   })
 
   refs.generateTab.addEventListener("click", () => setMode("generate"))
+  refs.promoTab?.addEventListener("click", () => setMode("promo"))
   refs.editTab.addEventListener("click", () => setMode("edit"))
   refs.itineraryTab?.addEventListener("click", () => setMode("itinerary"))
   refs.uiModeToggleButton?.addEventListener("click", () => {
@@ -13834,9 +14505,118 @@ function bindEvents() {
       refs.shareRecipientSearchInput?.focus()
     }
   })
-  ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton].forEach((btn) => {
+  ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton, refs.promoCancelBgButton].forEach((btn) => {
     btn?.addEventListener("click", cancelActiveRequest)
   })
+
+  // Promo 1280x720 Interactive Composer Bindings
+  refs.promoSourceAiTab?.addEventListener("click", () => switchPromoSourceTab("ai"))
+  refs.promoSourceUploadTab?.addEventListener("click", () => switchPromoSourceTab("upload"))
+  refs.promoChipButtons?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (refs.promoBgPromptInput) {
+        refs.promoBgPromptInput.value = btn.dataset.promoChip || ""
+      }
+      syncPromoStateFromControls()
+    })
+  })
+  refs.promoGenerateBgButton?.addEventListener("click", () => {
+    void submitPromoGenerateBackground()
+  })
+  refs.promoUploadDropzone?.addEventListener("click", () => refs.promoUploadInput?.click())
+  refs.promoUploadDropzone?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault()
+      refs.promoUploadInput?.click()
+    }
+  })
+  ;["dragenter", "dragover"].forEach((evName) => {
+    refs.promoUploadDropzone?.addEventListener(evName, (event) => {
+      event.preventDefault()
+      refs.promoUploadDropzone.classList.add("dragging")
+    })
+  })
+  ;["dragleave", "dragend", "drop"].forEach((evName) => {
+    refs.promoUploadDropzone?.addEventListener(evName, (event) => {
+      event.preventDefault()
+      refs.promoUploadDropzone.classList.remove("dragging")
+      if (evName === "drop") {
+        const f = event.dataTransfer?.files?.[0]
+        if (f) void usePromoUploadedFile(f)
+      }
+    })
+  })
+  refs.promoUploadInput?.addEventListener("change", () => {
+    const f = refs.promoUploadInput.files?.[0]
+    refs.promoUploadInput.value = ""
+    if (f) void usePromoUploadedFile(f)
+  })
+  refs.promoTitleSizeRange?.addEventListener("input", () => {
+    if (refs.promoTitleSizeNumber) refs.promoTitleSizeNumber.value = refs.promoTitleSizeRange.value
+    syncPromoStateFromControls()
+  })
+  refs.promoSubtitleSizeRange?.addEventListener("input", () => {
+    if (refs.promoSubtitleSizeNumber) refs.promoSubtitleSizeNumber.value = refs.promoSubtitleSizeRange.value
+    syncPromoStateFromControls()
+  })
+  ;[
+    refs.promoBgPromptInput,
+    refs.promoCompositionSelect,
+    refs.promoBgZoomInput,
+    refs.promoScrimSelect,
+    refs.promoTitleInput,
+    refs.promoTitleSizeNumber,
+    refs.promoTitleFontSelect,
+    refs.promoTitleColorSelect,
+    refs.promoTitleAlignSelect,
+    refs.promoSubtitleInput,
+    refs.promoSubtitleSizeNumber,
+    refs.promoSubtitleFontSelect,
+    refs.promoCtaEnabled,
+    refs.promoCtaTextInput,
+    refs.promoCtaStyleSelect,
+    refs.promoCtaSizeNumber,
+    refs.promoCtaFontSelect,
+    refs.promoLogoPosSelect,
+    refs.promoLogoVariantSelect,
+    refs.promoLicensePosSelect,
+    refs.promoLicenseToneSelect,
+    refs.promoShowGuidesCheckbox,
+    refs.promoLinkGroupCheckbox,
+  ].forEach((el) => {
+    el?.addEventListener("input", syncPromoStateFromControls)
+    el?.addEventListener("change", syncPromoStateFromControls)
+  })
+  // Enforce hard clamp on change/blur so manual out-of-range values snap back immediately
+  ;[
+    [refs.promoTitleSizeNumber, clampTitleFontSize],
+    [refs.promoSubtitleSizeNumber, clampSubtitleFontSize],
+    [refs.promoCtaSizeNumber, clampCtaFontSize],
+  ].forEach(([el, clampFn]) => {
+    ;["change", "blur"].forEach((evName) => {
+      el?.addEventListener(evName, () => {
+        el.value = String(clampFn(el.value))
+        syncPromoStateFromControls()
+      })
+    })
+  })
+  refs.promoPresetLeftButton?.addEventListener("click", () => applyPromoLayoutPreset("left"))
+  refs.promoPresetCenterButton?.addEventListener("click", () => applyPromoLayoutPreset("center"))
+  refs.promoPresetRightButton?.addEventListener("click", () => applyPromoLayoutPreset("right"))
+  refs.promoDownloadJpgButton?.addEventListener("click", () => {
+    void downloadPromoJpgUnder500KB()
+  })
+  refs.promoSaveGalleryButton?.addEventListener("click", () => {
+    void savePromoToGallery()
+  })
+  refs.promoResetDefaultButton?.addEventListener("click", () => {
+    const prevBg = state.promoBackgroundAsset
+    state.promo = createDefaultPromoState()
+    state.promoBackgroundAsset = prevBg
+    syncPromoControlsFromState()
+    redrawPromoStage()
+  })
+  bindPromoCanvasInteractions()
   refs.closeVersionHistoryButton?.addEventListener("click", () => {
     refs.versionHistoryPanel?.classList.add("hidden")
   })

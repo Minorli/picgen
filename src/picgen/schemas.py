@@ -672,6 +672,41 @@ class ItineraryMapV2GenerateRequest(ItineraryMapV2PreviewRequest):
         return value.strip()
 
 
+class PromoBackgroundGenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    prompt: str = Field(default="", max_length=4000)
+    composition_hint: Literal["left-copy", "right-copy", "center-open"] = "left-copy"
+    endpoint_url: str = Field(default="", max_length=512)
+    api_key: str = Field(default="", max_length=4096)
+    model: str = Field(default="", max_length=128)
+
+    @field_validator("prompt", mode="after")
+    @classmethod
+    def _validate_promo_prompt(cls, value: str) -> str:
+        return _require_prompt(value, empty_message="底图提示词不能为空")
+
+    @field_validator("endpoint_url", "api_key", "model", mode="after")
+    @classmethod
+    def _strip_promo_bg_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class PromoSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    image_data_url: str = Field(min_length=32, max_length=12_000_000)
+    title: str = Field(default="6人游定制推广图", max_length=240)
+    subtitle: str = Field(default="", max_length=240)
+    cta_text: str = Field(default="找 6 人游定制 →", max_length=120)
+    source_generated_image_id: int | None = Field(default=None, ge=1, le=_SQLITE_MAX_INT)
+
+    @field_validator("image_data_url", "title", "subtitle", "cta_text", mode="after")
+    @classmethod
+    def _strip_promo_save_text(cls, value: str) -> str:
+        return value.strip()
+
+
 class UserPreferencesRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

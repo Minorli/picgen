@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.83">
+    <link rel="stylesheet" href="styles.css?v=0.1.84">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -137,6 +137,7 @@
           <button id="newTaskButton" class="new-task-button" type="button">＋ 新建任务</button>
           <nav class="side-nav" aria-label="主导航">
             <button class="nav-link active" type="button" data-mode="generate">海报生成</button>
+            <button class="nav-link" type="button" data-mode="promo">推广图</button>
             <button class="nav-link" type="button" data-mode="itinerary">行程路线</button>
             <button class="nav-link" type="button" data-mode="edit">编辑</button>
             <a id="connectionSettingsLink" class="hidden" href="#connectionSettings">高级设置</a>
@@ -412,6 +413,7 @@
           <section class="control-panel">
             <div class="mode-tabs" aria-label="模式切换">
               <button id="generateTab" class="mode-tab active" type="button" data-mode="generate">海报生成</button>
+              <button id="promoTab" class="mode-tab" type="button" data-mode="promo">推广图</button>
               <button id="itineraryTab" class="mode-tab" type="button" data-mode="itinerary">行程路线</button>
               <button id="editTab" class="mode-tab" type="button" data-mode="edit">编辑图像</button>
             </div>
@@ -778,9 +780,271 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                 <button id="clearItineraryMapButton" class="ghost-button" type="button">恢复示例</button>
               </div>
             </section>
+
+            <section id="promoPanel" class="studio-card command-card promo-panel hidden">
+              <div class="section-title">
+                <h2>推广图</h2>
+                <span class="soft-label">1280×720 · &lt;500KB JPG</span>
+              </div>
+
+              <div class="promo-source-tabs" role="tablist" aria-label="推广图底图来源">
+                <button id="promoSourceAiTab" class="promo-source-tab active" type="button" data-promo-source="ai">✦ 提示词生成底图</button>
+                <button id="promoSourceUploadTab" class="promo-source-tab" type="button" data-promo-source="upload">▣ 上传本地底图</button>
+              </div>
+
+              <div id="promoSourceAiPane" class="promo-source-pane">
+                <label class="prompt-field">
+                  <span>一句话画面描述（自动生成纯净无字 16:9 摄影底图）</span>
+                  <textarea id="promoBgPromptInput" rows="3" maxlength="2000" placeholder="例如：挪威极光与冰原飞机残骸、瑞士马特洪峰雪山木屋、肯尼亚草原日落长颈鹿...">挪威极光与冰原海岸，星空下绿紫色极光漫舞</textarea>
+                </label>
+                <div class="promo-quick-chips" aria-label="底图灵感示例">
+                  <button class="ghost-button promo-chip" type="button" data-promo-chip="挪威罗弗敦群岛极光与冰原海岸，星空下绿紫色极光漫舞">挪威极光</button>
+                  <button class="ghost-button promo-chip" type="button" data-promo-chip="冰岛黑沙滩玄武岩海岸与绚丽北极光，旅人剪影远眺">冰岛黑沙滩</button>
+                  <button class="ghost-button promo-chip" type="button" data-promo-chip="瑞士阿尔卑斯马特洪峰日照金山与雪地暖光木屋">瑞士雪山木屋</button>
+                  <button class="ghost-button promo-chip" type="button" data-promo-chip="东非肯尼亚马赛马拉金色日落草原与合欢树长颈鹿">肯尼亚日落</button>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>构图留白方向</span>
+                    <select id="promoCompositionSelect">
+                      <option value="left-copy" selected>左文右景（推荐，左侧排标题）</option>
+                      <option value="right-copy">右文左景（右侧排标题）</option>
+                      <option value="center-open">全景通透（居中留白）</option>
+                    </select>
+                  </label>
+                  <div class="promo-ai-btn-wrap">
+                    <button id="promoGenerateBgButton" class="primary-button" type="button">▶ 生成底图</button>
+                    <button id="promoCancelBgButton" class="cancel-request-button hidden" type="button">中断</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="promoSourceUploadPane" class="promo-source-pane hidden">
+                <div id="promoUploadDropzone" class="dropzone compact-dropzone promo-upload-dropzone" tabindex="0" role="button" aria-label="上传或拖拽推广图底图">
+                  <input id="promoUploadInput" type="file" accept="image/*" hidden>
+                  <div class="upload-icon" aria-hidden="true">▣</div>
+                  <div>
+                    <strong id="promoUploadTitle">点击选择或拖拽底图到这里（支持 Ctrl+V 粘贴）</strong>
+                    <p id="promoUploadMeta" class="helper-text">非 16:9 图片将自动无损智能裁切铺满 1280×720，绝不拉伸变形。</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="promo-grid-2 promo-bg-adjust-row">
+                <label>
+                  <span>底图缩放 (<output id="promoBgZoomValue">1.00x</output>)</span>
+                  <input id="promoBgZoomInput" type="range" min="1" max="2.2" step="0.02" value="1">
+                </label>
+                <label>
+                  <span>文字衬底暗角</span>
+                  <select id="promoScrimSelect">
+                    <option value="left" selected>左侧柔光暗角（推荐）</option>
+                    <option value="bottom">底部柔光暗角</option>
+                    <option value="right">右侧柔光暗角</option>
+                    <option value="none">无暗角（原片直出）</option>
+                  </select>
+                </label>
+              </div>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <strong>① 大标题（字号锁定 72px – 150px）</strong>
+                  <span class="promo-safe-tag">安全区内可拖放</span>
+                </div>
+                <textarea id="promoTitleInput" rows="2" maxlength="80" placeholder="输入1-2行大标题，回车换行">定制旅行这件事
+我们做了13年</textarea>
+                <div class="promo-grid-3">
+                  <label>
+                    <span>字号 (px)</span>
+                    <div class="promo-num-pair">
+                      <input id="promoTitleSizeRange" type="range" min="72" max="150" step="1" value="84">
+                      <input id="promoTitleSizeNumber" type="number" min="72" max="150" step="1" value="84">
+                    </div>
+                  </label>
+                  <label>
+                    <span>字体</span>
+                    <select id="promoTitleFontSelect">
+                      <option value="sans" selected>思源黑体</option>
+                      <option value="serif">思源宋体</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>字色 / 对齐</span>
+                    <div class="promo-inline-selects">
+                      <select id="promoTitleColorSelect" aria-label="大标题颜色">
+                        <option value="#FFFFFF" selected>纯白</option>
+                        <option value="#FFF1CC">香槟金</option>
+                        <option value="#1D2129">深炭黑</option>
+                      </select>
+                      <select id="promoTitleAlignSelect" aria-label="大标题对齐">
+                        <option value="left" selected>居左</option>
+                        <option value="center">居中</option>
+                        <option value="right">居右</option>
+                      </select>
+                    </div>
+                  </label>
+                </div>
+              </section>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <strong>② 小标题 / 背书行（最小字号 ≥ 30px）</strong>
+                  <span class="promo-safe-tag">30px – 60px</span>
+                </div>
+                <input id="promoSubtitleInput" type="text" maxlength="100" value="IATA认证 · Virtuoso全球奢华旅游联盟成员" placeholder="输入副标题，留空则隐藏">
+                <div class="promo-grid-2">
+                  <label>
+                    <span>字号 (≥30px)</span>
+                    <div class="promo-num-pair">
+                      <input id="promoSubtitleSizeRange" type="range" min="30" max="60" step="1" value="34">
+                      <input id="promoSubtitleSizeNumber" type="number" min="30" max="60" step="1" value="34">
+                    </div>
+                  </label>
+                  <label>
+                    <span>字体</span>
+                    <select id="promoSubtitleFontSelect">
+                      <option value="sans" selected>思源黑体</option>
+                      <option value="serif">思源宋体</option>
+                    </select>
+                  </label>
+                </div>
+              </section>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <label class="promo-inline-check">
+                    <input id="promoCtaEnabled" type="checkbox" checked>
+                    <strong>③ 行动号召行（找 6 人游定制，≥ 30px）</strong>
+                  </label>
+                </div>
+                <input id="promoCtaTextInput" type="text" maxlength="40" value="找 6 人游定制  →">
+                <div class="promo-grid-3">
+                  <label>
+                    <span>样式</span>
+                    <select id="promoCtaStyleSelect">
+                      <option value="pill" selected>橙红胶囊按钮</option>
+                      <option value="glass">磨砂描边胶囊</option>
+                      <option value="text">纯文字</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>字号 (≥30px)</span>
+                    <input id="promoCtaSizeNumber" type="number" min="30" max="52" step="1" value="32">
+                  </label>
+                  <label>
+                    <span>字体</span>
+                    <select id="promoCtaFontSelect">
+                      <option value="sans" selected>思源黑体</option>
+                      <option value="serif">思源宋体</option>
+                    </select>
+                  </label>
+                </div>
+              </section>
+
+              <section class="promo-layer-card promo-fixed-elements-card">
+                <div class="promo-card-header">
+                  <strong>④ 必含固定元素：6人游® Logo 与合规亮证</strong>
+                  <span class="promo-lock-tag">规范强约束</span>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>顶部 6人游® Logo 位置</span>
+                    <select id="promoLogoPosSelect">
+                      <option value="top-left" selected>顶部居左（默认）</option>
+                      <option value="top-center">顶部居中</option>
+                      <option value="top-right">顶部居右</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>Logo 显色款式</span>
+                    <select id="promoLogoVariantSelect">
+                      <option value="badge-white" selected>白底圆角框 · 白字（模板同款）</option>
+                      <option value="auto">智能随背景明暗切换</option>
+                      <option value="badge-dark">白底圆角框 · 深色字</option>
+                      <option value="plain-white">透明图标 · 白字</option>
+                      <option value="plain-dark">透明图标 · 深色字</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="promo-license-lock-box">
+                  <div class="promo-license-meta">
+                    <span>底部亮证文案（固定）</span>
+                    <strong>思源黑体 · 25px 锁定不可改</strong>
+                  </div>
+                  <code class="promo-license-code">北京六人游国际旅行社股份有限公司/许可文号:旅发(2016)22号</code>
+                  <div class="promo-grid-2">
+                    <label>
+                      <span>亮证位置</span>
+                      <select id="promoLicensePosSelect">
+                        <option value="bottom-left" selected>底部居左（默认）</option>
+                        <option value="bottom-right">底部居右</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>亮证字色对比</span>
+                      <select id="promoLicenseToneSelect">
+                        <option value="light" selected>浅灰白（深底默认）</option>
+                        <option value="auto">智能对比度</option>
+                        <option value="dark">深炭灰（白雪/浅沙底）</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </section>
+            </section>
           </section>
 
           <section class="canvas-area">
+            <section id="promoStagePanel" class="studio-card result-panel promo-stage-panel hidden">
+              <div class="canvas-header promo-stage-header">
+                <div>
+                  <h2>推广图图层合成画布</h2>
+                  <p>鼠标直接在画布上拖动大标题、小标题或胶囊按钮至合理位置（自动限制在红框安全区内）</p>
+                </div>
+                <div class="canvas-actions promo-stage-badges">
+                  <span class="soft-label">1280 × 720 (16:9)</span>
+                  <span id="promoJpgSizeBadge" class="status-badge idle">JPG &lt; 500KB</span>
+                </div>
+              </div>
+
+              <div class="promo-stage-toolbar">
+                <label class="promo-toolbar-check">
+                  <input id="promoShowGuidesCheckbox" type="checkbox" checked>
+                  <span>显示安全红框参考线 (导出自动隐藏)</span>
+                </label>
+                <label class="promo-toolbar-check">
+                  <input id="promoLinkGroupCheckbox" type="checkbox">
+                  <span>三行文案整组联动拖放</span>
+                </label>
+                <label class="promo-toolbar-check">
+                  <input id="promoPanBgCheckbox" type="checkbox">
+                  <span>拖动底图取景视野</span>
+                </label>
+                <div class="promo-layout-presets">
+                  <button id="promoPresetLeftButton" class="ghost-button small-button" type="button">左对齐标准位</button>
+                  <button id="promoPresetCenterButton" class="ghost-button small-button" type="button">居中对称位</button>
+                  <button id="promoPresetRightButton" class="ghost-button small-button" type="button">右对齐位</button>
+                </div>
+              </div>
+
+              <div id="promoCanvasWrap" class="promo-canvas-wrap">
+                <canvas id="promoEditorCanvas" width="1280" height="720" tabindex="0" aria-label="1280x720 推广图交互合成画布"></canvas>
+              </div>
+
+              <div class="promo-export-bar">
+                <div class="promo-export-hint">
+                  <span>导出规格：<strong>1280 × 720 px · JPG 严格 &lt; 500 KB</strong>（自动去除四周红框参考线）</span>
+                </div>
+                <div class="promo-export-actions">
+                  <button id="promoDownloadJpgButton" class="primary-button" type="button">⬇ 下载 JPG (&lt;500KB)</button>
+                  <button id="promoSaveGalleryButton" class="ghost-button promo-save-gallery-btn" type="button">⊕ 保存至作品库</button>
+                  <button id="promoResetDefaultButton" class="ghost-button" type="button">重置排版</button>
+                </div>
+              </div>
+              <p id="promoErrorMessage" class="error-text hidden" role="alert"></p>
+            </section>
+
             <section id="resultPanel" class="studio-card result-panel">
               <div class="canvas-header">
                 <div>
@@ -1610,6 +1874,6 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.83" type="module"></script>
+    <script src="app.js?v=0.1.84" type="module"></script>
   </body>
 </html>

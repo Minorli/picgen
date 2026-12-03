@@ -76,6 +76,12 @@ from .notifications import (
     send_password_reset_request_notification,
     smtp_notifications_enabled,
 )
+from .promo import (
+    PROMO_CANVAS_SIZE,
+    build_promo_background_prompt,
+    encode_promo_jpeg_under_500kb,
+    normalize_promo_background_png,
+)
 from .readiness import ReadinessProbe
 from .recipes import list_prompt_recipes, recipe_public_dict
 from .redaction import redact_sensitive_text
@@ -117,6 +123,8 @@ from .schemas import (
     OrganizationUnitRequest,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
+    PromoBackgroundGenerateRequest,
+    PromoSaveRequest,
     ReadinessResponse,
     ResponsesImageRequest,
     ShareResultRequest,
@@ -149,6 +157,7 @@ from .upstream import (
 )
 from .upstream.client import UpstreamClient
 from .upstream.errors import response_image_diagnostics, sanitize_image_diagnostics
+from .upstream.payload import decode_base64_blob
 
 logger = get_logger("picgen.routes")
 _TEAM_CHAT_BOT_TASKS: set[asyncio.Task[dict[str, Any]]] = set()
@@ -2370,6 +2379,169 @@ async def handle_itinerary_map_v2_generate(
     return result
 
 
+async def handle_promo_generate_background(
+    body: Any,
+    settings: Settings,
+    client: UpstreamClient,
+    user: AuthUser | None = None,
+) -> dict[str, Any]:
+    if settings.auth_enabled and user is None:
+        raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+    payload = _server_managed_execution_payload(_ensure_dict(body), user, settings)
+    parsed = _validate_request(PromoBackgroundGenerateRequest, payload)
+    _ensure_no_restricted_destination_text(parsed.prompt)
+
+    endpoint_url = validate_url(
+        parsed.endpoint_url or settings.default_generate_url,
+        "生成接口 URL",
+    )
+    model = (parsed.model or settings.default_model).strip() or settings.default_model
+    api_key = _resolve_execution_api_key(
+        requested_key=parsed.api_key,
+        endpoint_url=endpoint_url,
+        default_endpoint_url=settings.default_generate_url,
+        default_api_key=settings.default_api_key,
+    )
+    if not api_key:
+        raise APIError(HTTPStatus.BAD_REQUEST, "缺少 API Key", code="bad_request")
+
+    upstream_prompt = build_promo_background_prompt(
+        parsed.prompt,
+        composition_hint=parsed.composition_hint,
+    )
+    image_options = _highest_quality_image_options(openai_image_options(payload))
+    upstream_payload: dict[str, Any] = {
+        "model": model,
+        "prompt": upstream_prompt,
+        "size": "1536x864",
+        **image_options,
+    }
+
+    async def _run_promo_bg_upstream() -> dict[str, Any]:
+        return await _run_json_candidates(
+            client=client,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            payload=upstream_payload,
+            user_agent=settings.upstream_user_agent,
+            sample_count=1,
+        )
+
+    def _transform_to_1280x720(raw_bytes: bytes, _mime: str, _index: int) -> tuple[bytes, str, dict[str, object]]:
+        return normalize_promo_background_png(raw_bytes)
+
+    return await _finalize_with_size_retry(
+        run_upstream=_run_promo_bg_upstream,
+        sample_count=1,
+        settings=settings,
+        client=client,
+        save_context={
+            "mode": "promo",
+            "prompt": parsed.prompt,
+            "original_prompt": parsed.prompt,
+            "effective_prompt": upstream_prompt,
+            "model": model,
+            "endpoint_url": endpoint_url,
+            "transport": "images-generate",
+            "size": PROMO_CANVAS_SIZE,
+            "requested_size": PROMO_CANVAS_SIZE,
+            "strict_size": False,
+            "sample_count": 1,
+            "logo_requested": False,
+            "promo_stage": "background",
+            "composition_hint": parsed.composition_hint,
+            **_user_metadata(user),
+        },
+        extra={
+            "mode": "promo",
+            "prompt": parsed.prompt,
+            "original_prompt": parsed.prompt,
+            "model": model,
+            "transport": "images-generate",
+            "size": PROMO_CANVAS_SIZE,
+            "requested_size": PROMO_CANVAS_SIZE,
+            "logo_requested": False,
+            "promo_stage": "background",
+            "composition_hint": parsed.composition_hint,
+            "endpoint_url": endpoint_url,
+            **({"user": user.public_dict()} if user else {}),
+        },
+        image_transform=_transform_to_1280x720,
+    )
+
+
+async def handle_promo_save(
+    body: Any,
+    settings: Settings,
+    client: UpstreamClient,
+    user: AuthUser | None = None,
+) -> dict[str, Any]:
+    if settings.auth_enabled and user is None:
+        raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+    payload = _ensure_dict(body)
+    parsed = _validate_request(PromoSaveRequest, payload)
+    _ensure_no_restricted_destination_text(parsed.title, parsed.subtitle, parsed.cta_text)
+
+    raw_bytes = decode_base64_blob(parsed.image_data_url)
+    try:
+        jpg_bytes, jpg_meta = await anyio.to_thread.run_sync(lambda: encode_promo_jpeg_under_500kb(raw_bytes))
+    except Exception as exc:
+        raise APIError(
+            HTTPStatus.BAD_REQUEST,
+            "推广图图像数据无效，无法编码为 1280x720 JPG",
+            code="invalid_image",
+        ) from exc
+
+    summary_title = (
+        " · ".join(part for part in (parsed.title.replace("\n", " "), parsed.subtitle) if part.strip())[:180]
+        or "6人游定制推广图"
+    )
+
+    synthetic_upstream = {"data": [{"b64_json": base64.b64encode(jpg_bytes).decode("ascii")}]}
+
+    def _keep_exact_jpg(_bytes: bytes, _mime: str, _idx: int) -> tuple[bytes, str, dict[str, object]]:
+        return jpg_bytes, "image/jpeg", jpg_meta
+
+    saved = await _finalize_image_response(
+        upstream_response=synthetic_upstream,
+        settings=settings,
+        client=client,
+        save_context={
+            "mode": "promo",
+            "prompt": summary_title,
+            "original_prompt": summary_title,
+            "model": "promo-composer-1280x720",
+            "transport": "promo-composer",
+            "size": PROMO_CANVAS_SIZE,
+            "requested_size": PROMO_CANVAS_SIZE,
+            "strict_size": False,
+            "sample_count": 1,
+            "logo_requested": True,
+            "logo_overlay_applied": True,
+            "promo_stage": "final_composed",
+            "promo_title": parsed.title,
+            "promo_subtitle": parsed.subtitle,
+            "promo_cta": parsed.cta_text,
+            **_user_metadata(user),
+        },
+        extra={
+            "mode": "promo",
+            "prompt": summary_title,
+            "model": "promo-composer-1280x720",
+            "transport": "promo-composer",
+            "size": PROMO_CANVAS_SIZE,
+            "requested_size": PROMO_CANVAS_SIZE,
+            "logo_requested": True,
+            "logo_overlay_applied": True,
+            "promo_stage": "final_composed",
+            **jpg_meta,
+            **({"user": user.public_dict()} if user else {}),
+        },
+        image_transform=_keep_exact_jpg,
+    )
+    return saved
+
+
 def create_router() -> APIRouter:
     router = APIRouter()
 
@@ -3754,6 +3926,50 @@ def create_router() -> APIRouter:
             )
         )
 
+    @router.post("/api/promo/generate-background")
+    async def promo_generate_background(
+        request: Request,
+        body: Any = JSON_BODY,
+        settings: Settings = Depends(get_settings),
+        client: UpstreamClient = Depends(get_client),
+        auth_store: AuthStore = Depends(get_auth_store),
+        user: AuthUser | None = Depends(require_current_user),
+    ) -> JSONResponse:
+        return JSONResponse(
+            await _with_timing(
+                "/api/promo/generate-background",
+                handle_promo_generate_background,
+                body,
+                settings,
+                client,
+                auth_store,
+                user,
+                request,
+            )
+        )
+
+    @router.post("/api/promo/save")
+    async def promo_save(
+        request: Request,
+        body: Any = JSON_BODY,
+        settings: Settings = Depends(get_settings),
+        client: UpstreamClient = Depends(get_client),
+        auth_store: AuthStore = Depends(get_auth_store),
+        user: AuthUser | None = Depends(require_current_user),
+    ) -> JSONResponse:
+        return JSONResponse(
+            await _with_timing(
+                "/api/promo/save",
+                handle_promo_save,
+                body,
+                settings,
+                client,
+                auth_store,
+                user,
+                request,
+            )
+        )
+
     @router.post("/api/generate")
     async def generate(
         request: Request,
@@ -4549,6 +4765,8 @@ def _should_track_generation_job(path: str) -> bool:
         "/api/responses-image",
         "/api/itinerary-map/render",
         "/api/itinerary-map/v2/generate",
+        "/api/promo/generate-background",
+        "/api/promo/save",
     }
 
 
@@ -4622,6 +4840,8 @@ def _generate_mode(value: Any) -> str:
 def _job_mode(path: str, payload: dict[str, Any]) -> str:
     if path in {"/api/itinerary-map/render", "/api/itinerary-map/v2/generate"}:
         return "itinerary"
+    if path in {"/api/promo/generate-background", "/api/promo/save"}:
+        return "promo"
     if path == "/api/generate":
         return _generate_mode(payload.get("mode"))
     if path == "/api/image-jobs":
@@ -4642,6 +4862,8 @@ def _job_transport(path: str) -> str:
         "/api/responses-image": "responses-image",
         "/api/itinerary-map/render": "responses-itinerary-artwork",
         "/api/itinerary-map/v2/generate": "images-edit",
+        "/api/promo/generate-background": "images-generate",
+        "/api/promo/save": "promo-composer",
     }.get(path, "")
 
 
@@ -4682,6 +4904,8 @@ def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> d
         "/api/responses-image": settings.default_responses_model,
         "/api/itinerary-map/render": settings.default_responses_model,
         "/api/itinerary-map/v2/generate": settings.default_model,
+        "/api/promo/generate-background": settings.default_model,
+        "/api/promo/save": "promo-composer-1280x720",
     }.get(path, "")
     requested_model = str(execution_payload.get("model") or default_model)
     effective_model = (
@@ -4706,6 +4930,8 @@ def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> d
     default_size = {
         "/api/itinerary-map/render": ITINERARY_DEFAULT_SIZE,
         "/api/itinerary-map/v2/generate": "auto",
+        "/api/promo/generate-background": PROMO_CANVAS_SIZE,
+        "/api/promo/save": PROMO_CANVAS_SIZE,
     }.get(path, "")
     return {
         "request_id": get_request_id(),
