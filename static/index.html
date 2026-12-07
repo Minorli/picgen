@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.85">
+    <link rel="stylesheet" href="styles.css?v=0.1.86">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -113,6 +113,11 @@
               <button id="changePasswordButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-edit"></use></svg>
                 <span>修改密码</span>
+              </button>
+              <button id="openReleaseNotesButton" class="account-menu-item" type="button" role="menuitem">
+                <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-history"></use></svg>
+                <span>更新日志</span>
+                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.86</span>
               </button>
               <button id="bugReportButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-exclamation-circle"></use></svg>
@@ -1653,6 +1658,33 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       </section>
     </div>
 
+    <div id="releaseNotesModal" class="release-notes-modal hidden" aria-hidden="true">
+      <div id="releaseNotesBackdrop" class="preview-modal-backdrop"></div>
+      <section class="release-notes-dialog" role="dialog" aria-modal="true" aria-labelledby="releaseNotesTitle">
+        <header class="release-notes-header">
+          <div>
+            <div class="release-notes-eyebrow-row">
+              <span id="releaseNotesKicker" class="release-notes-kicker">新版本已就绪</span>
+              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.86</span>
+            </div>
+            <h2 id="releaseNotesTitle">本次更新亮点</h2>
+            <p id="releaseNotesSubtitle" class="helper-text">仅在上线实用新功能时提醒一次，随时可在右上角账号菜单回看。</p>
+          </div>
+          <button id="closeReleaseNotesButton" class="ghost-button" type="button" aria-label="关闭更新日志">关闭</button>
+        </header>
+
+        <div id="releaseNotesList" class="release-notes-list"></div>
+
+        <footer class="release-notes-footer">
+          <button id="toggleAllReleaseNotesButton" class="text-button" type="button">查看近期全部版本记录</button>
+          <div class="release-notes-actions">
+            <button id="dismissReleaseNotesButton" class="ghost-button" type="button">知道了</button>
+            <button id="tryReleaseFeatureButton" class="primary-button hidden" type="button">去试试 →</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+
     <div id="adminConsoleModal" class="admin-console-modal hidden" aria-hidden="true">
       <div id="adminConsoleBackdrop" class="preview-modal-backdrop"></div>
       <section class="admin-console-dialog" role="dialog" aria-modal="true" aria-labelledby="adminConsoleTitle">
@@ -1875,11 +1907,22 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       </div>
     </div>
 
+    <div id="newVersionBanner" class="new-version-banner hidden" role="status" aria-live="polite">
+      <div class="new-version-banner-copy">
+        <span class="new-version-dot" aria-hidden="true"></span>
+        <span id="newVersionBannerText">发现新版本已上线，刷新页面即可体验新功能。</span>
+      </div>
+      <div class="new-version-banner-actions">
+        <button id="reloadNewVersionButton" class="primary-button small-button" type="button">立即刷新</button>
+        <button id="dismissNewVersionBannerButton" class="text-button" type="button" aria-label="稍后刷新">稍后</button>
+      </div>
+    </div>
+
     <div id="toastMessage" class="toast-message hidden" role="status" aria-live="polite">
       <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-info-circle"></use></svg>
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.85" type="module"></script>
+    <script src="app.js?v=0.1.86" type="module"></script>
   </body>
 </html>

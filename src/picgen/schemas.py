@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -720,6 +721,7 @@ class UserPreferencesRequest(BaseModel):
     logo_overlay_enabled: bool = True
     auto_copyright_check_enabled: bool = True
     simple_checklist_completed: bool | None = None
+    last_seen_version: str | None = Field(default=None, max_length=32)
     ui_mode: Literal["simple", "professional"] = "simple"
 
     @field_validator(
@@ -748,7 +750,25 @@ class SimpleChecklistPreferenceRequest(BaseModel):
     completed: bool
 
 
+_SEMVER_TOKEN_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z._-]+)?$")
+
+
+class LastSeenVersionPreferenceRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    version: str = Field(min_length=1, max_length=32)
+
+    @field_validator("version", mode="after")
+    @classmethod
+    def _validate_version(cls, value: str) -> str:
+        cleaned = value.strip().lstrip("vV")
+        if not _SEMVER_TOKEN_RE.match(cleaned):
+            raise ValueError("版本号格式无效")
+        return cleaned
+
+
 class ConfigResponse(BaseModel):
+    app_version: str = ""
     generate_url: str
     edit_url: str
     responses_url: str
