@@ -342,7 +342,7 @@ wheels = [
 
 [[package]]
 name = "picgen"
-version = "0.1.84"
+version = "0.1.85"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },

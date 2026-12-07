@@ -250,3 +250,70 @@ console.log(JSON.stringify(out));
     assert res["clampNeg"] == {"x": 60, "y": 76}
     assert res["clampOver"]["x"] + 323 == 1220
     assert res["clampOver"]["y"] + 60 == 653
+
+
+def test_promo_composer_focal_zoom_and_pixel_pan_math_via_node() -> None:
+    script = """
+import * as m from './static/promo-composer.mjs';
+
+// 1. 1:1 pixel-accurate panning at 1.5x zoom
+const r0 = m.computeCoverImageDrawRect(1280, 720, 1.5, 0, 0);
+const panned = m.computePixelPanTransform({
+  imgWidth: 1280,
+  imgHeight: 720,
+  zoom: 1.5,
+  initPanX: 0,
+  initPanY: 0,
+  deltaX: 84,
+  deltaY: -45,
+});
+const r1 = m.computeCoverImageDrawRect(1280, 720, 1.5, panned.panX, panned.panY);
+
+// 2. Cursor-anchored focal zoom: image point under (960, 240) stays pinned when zooming 1.2x -> 2.0x
+const fPrev = m.computeCoverImageDrawRect(1280, 720, 1.2, 0.25, -0.2);
+const fx = 960;
+const fy = 240;
+const uPrev = (fx - fPrev.dx) / fPrev.dw;
+const vPrev = (fy - fPrev.dy) / fPrev.dh;
+const fZoom = m.computeFocalZoomTransform({
+  imgWidth: 1280,
+  imgHeight: 720,
+  currentZoom: 1.2,
+  currentPanX: 0.25,
+  currentPanY: -0.2,
+  nextZoom: 2.0,
+  focalX: fx,
+  focalY: fy,
+});
+const fAfter = m.computeCoverImageDrawRect(1280, 720, fZoom.zoom, fZoom.panX, fZoom.panY);
+const uAfter = (fx - fAfter.dx) / fAfter.dw;
+const vAfter = (fy - fAfter.dy) / fAfter.dh;
+
+// 3. Zoom-out (< 1.0x) enables blurred backdrop & allows panning within canvas
+const zoomOutRect = m.computeCoverImageDrawRect(1200, 1600, 0.72, 0.5, 0);
+
+console.log(JSON.stringify({
+  dxDelta: r1.dx - r0.dx,
+  dyDelta: r1.dy - r0.dy,
+  needsBackdropCover: r1.needsBackdrop,
+  uDiff: Math.abs(uAfter - uPrev),
+  vDiff: Math.abs(vAfter - vPrev),
+  zoomOutNeedsBackdrop: zoomOutRect.needsBackdrop,
+  zoomOutZoom: zoomOutRect.zoom,
+}));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT_DIR,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    res = json.loads(proc.stdout.strip())
+    assert abs(res["dxDelta"] - 84.0) < 0.05
+    assert abs(res["dyDelta"] - (-45.0)) < 0.05
+    assert res["needsBackdropCover"] is False
+    assert res["uDiff"] < 1e-4
+    assert res["vDiff"] < 1e-4
+    assert res["zoomOutNeedsBackdrop"] is True
+    assert res["zoomOutZoom"] == 0.72
