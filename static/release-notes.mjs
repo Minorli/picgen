@@ -1,0 +1,238 @@
+export const CURRENT_CLIENT_VERSION = "0.1.86"
+
+// Existing active users upgrading from versions before `last_seen_version` was tracked
+// receive a single consolidated summary starting after 0.1.83 (i.e. the 0.1.84–0.1.86 upgrades).
+export const LEGACY_EXISTING_USER_BASELINE = "0.1.83"
+
+/**
+ * Curated user-facing release notes written in plain consultant language.
+ * - `notable: true`: triggers a one-time greeting card for existing users who haven't seen it yet.
+ * - `notable: false`: silent maintenance/bugfix release — never pops up automatically,
+ *   but remains browsable anytime in the Account Menu's "更新日志".
+ */
+export const RELEASE_NOTES = Object.freeze([
+  Object.freeze({
+    version: "0.1.86",
+    date: "2026-12-07",
+    notable: true,
+    badge: "贴心升级",
+    title: "新功能更新提醒与常驻「更新日志」上线",
+    cta: Object.freeze({
+      label: "去体验推广图新交互 →",
+      uiMode: "professional",
+      mode: "promo",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "不打扰",
+        text: "仅上线实用新功能时提醒一次，点“知道了”后跟账号多端同步已读；日常底层小修静默更新不弹窗。",
+      }),
+      Object.freeze({
+        tag: "随时查",
+        text: "右上角账号下拉菜单新增「更新日志」常驻入口，长挂未刷新的旧标签页也会在空闲时温和提示一键刷新。",
+      }),
+    ]),
+  }),
+  Object.freeze({
+    version: "0.1.85",
+    date: "2026-12-07",
+    notable: true,
+    badge: "交互升级",
+    title: "推广图底图默认直拖 + 滚轮优雅放大缩小",
+    cta: Object.freeze({
+      label: "去试试推广图缩放 →",
+      uiMode: "professional",
+      mode: "promo",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "更顺手",
+        text: "取消了“拖动底图”勾选框：点在文字上拖就是调排版，点在空白背景照片上直接拖即可 1:1 平移取景。",
+      }),
+      Object.freeze({
+        tag: "自由缩放",
+        text: "鼠标停在画布上滚轮（或触控板双指捏合）即可在 50%–300% 围绕光标放大缩小；竖图缩小自动配柔和虚化衬底不留黑边，双击空白秒回 100%。",
+      }),
+    ]),
+  }),
+  Object.freeze({
+    version: "0.1.84",
+    date: "2026-12-03",
+    notable: true,
+    badge: "重磅新功能",
+    title: "专业模式新增「推广图」1280×720 图层合成工作台",
+    cta: Object.freeze({
+      label: "打开推广图工作台 →",
+      uiMode: "professional",
+      mode: "promo",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "双底图入口",
+        text: "位于「海报生成」右侧：既可一句话生成纯净无字 16:9 摄影底图，也可直接上传/粘贴本地照片。",
+      }),
+      Object.freeze({
+        tag: "合规快出",
+        text: "内置带 ® 标官方 6人游 Logo、四周安全红框防越界拖放与固定 25px 底部亮证，一键下载或保存均严格小于 500KB JPG。",
+      }),
+    ]),
+  }),
+  Object.freeze({
+    version: "0.1.83",
+    date: "2026-12-02",
+    notable: true,
+    badge: "地图升级",
+    title: "「行程路线 2.0」真实地理定位 + 2 秒免费点位预览",
+    cta: Object.freeze({
+      label: "去试试行程路线 2.0 →",
+      uiMode: "professional",
+      mode: "itinerary",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "点位精准",
+        text: "接入真实世界海岸线与全球旅游坐标库，自动剥离国内出发门户、归并同城酒店驻点，告别方位错乱。",
+      }),
+      Object.freeze({
+        tag: "先核对再出图",
+        text: "支持 2 秒免费生成真实地理点位蓝图并手动增删站点，内置杂志路书版/全景地图版与 4 套高定手绘画风。",
+      }),
+    ]),
+  }),
+  Object.freeze({
+    version: "0.1.82",
+    date: "2026-12-01",
+    notable: false,
+    badge: "海报大片",
+    title: "全球 20 套高定海报样板库与防许愿构图护栏",
+    cta: Object.freeze({
+      label: "浏览海报全球样板 →",
+      uiMode: "professional",
+      mode: "generate",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "20套母版",
+        text: "覆盖 8 大目的地板块，支持一键切换 5 种下半部版式、6 档摄影光影与 5 种主标题商业美术字。",
+      }),
+      Object.freeze({
+        tag: "防许愿护栏",
+        text: "输入简短主题词时自动补齐大片景深与留白构图，同时严禁 AI 编造虚假天数、酒店与价格。",
+      }),
+    ]),
+  }),
+])
+
+export function normalizeVersion(value) {
+  const raw = String(value || "")
+    .trim()
+    .replace(/^[vV]/, "")
+  return parseSemver(raw) ? raw : ""
+}
+
+export function parseSemver(version) {
+  const cleaned = String(version || "")
+    .trim()
+    .replace(/^[vV]/, "")
+    .split(/[-+]/)[0]
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(cleaned)
+  if (!match) {
+    return null
+  }
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+export function compareSemver(left, right) {
+  const a = parseSemver(left)
+  const b = parseSemver(right)
+  if (!a || !b) {
+    return null
+  }
+  for (let idx = 0; idx < 3; idx += 1) {
+    if (a[idx] > b[idx]) return 1
+    if (a[idx] < b[idx]) return -1
+  }
+  return 0
+}
+
+export function maxSemver(first, second) {
+  const a = normalizeVersion(first)
+  const b = normalizeVersion(second)
+  if (!a) return b
+  if (!b) return a
+  return compareSemver(a, b) >= 0 ? a : b
+}
+
+export function detectNewerServerVersion({
+  clientVersion = CURRENT_CLIENT_VERSION,
+  serverVersion = "",
+} = {}) {
+  const cmp = compareSemver(serverVersion, clientVersion)
+  return cmp !== null && cmp > 0
+}
+
+export function resolveUnreadReleasePlan({
+  currentVersion = CURRENT_CLIENT_VERSION,
+  serverLastSeen = "",
+  localLastSeen = "",
+  isFirstRunNewUser = false,
+  catalog = RELEASE_NOTES,
+  maxSections = 3,
+} = {}) {
+  const targetVersion = normalizeVersion(currentVersion) || CURRENT_CLIENT_VERSION
+  const effectiveLastSeen = maxSemver(serverLastSeen, localLastSeen)
+
+  // Brand-new zero-history user on first login: skip popup so we don't collide with onboarding
+  if (!effectiveLastSeen && isFirstRunNewUser) {
+    return {
+      shouldAutoOpen: false,
+      markSilentlyAs: targetVersion,
+      effectiveLastSeen: "",
+      missedNotable: [],
+      primaryCta: null,
+      targetVersion,
+    }
+  }
+
+  const baseline = effectiveLastSeen || LEGACY_EXISTING_USER_BASELINE
+  if (compareSemver(baseline, targetVersion) >= 0) {
+    return {
+      shouldAutoOpen: false,
+      markSilentlyAs: "",
+      effectiveLastSeen,
+      missedNotable: [],
+      primaryCta: null,
+      targetVersion,
+    }
+  }
+
+  const missedAll = catalog.filter((entry) => {
+    const afterBaseline = compareSemver(entry.version, baseline)
+    const withinCurrent = compareSemver(entry.version, targetVersion)
+    return afterBaseline !== null && afterBaseline > 0 && withinCurrent !== null && withinCurrent <= 0
+  })
+
+  const missedNotable = missedAll.filter((entry) => entry.notable === true).slice(0, Math.max(1, maxSections))
+
+  // All missed versions were silent bugfix/maintenance patches -> mark read silently without nagging!
+  if (!missedNotable.length) {
+    return {
+      shouldAutoOpen: false,
+      markSilentlyAs: targetVersion,
+      effectiveLastSeen,
+      missedNotable: [],
+      primaryCta: null,
+      targetVersion,
+    }
+  }
+
+  const primaryCta = missedNotable.find((entry) => entry.cta)?.cta || null
+  return {
+    shouldAutoOpen: true,
+    markSilentlyAs: "",
+    effectiveLastSeen,
+    missedNotable,
+    primaryCta,
+    targetVersion,
+  }
+}

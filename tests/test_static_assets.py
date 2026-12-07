@@ -13,7 +13,7 @@ def test_legacy_responses_model_storage_is_migrated_once() -> None:
     settings_js = (ROOT_DIR / "static" / "responses-settings.mjs").read_text(encoding="utf-8")
 
     assert 'const DEPRECATED_RESPONSES_MODELS = new Set(["gpt-5.4"])' in app_js
-    assert 'from "./responses-settings.mjs?v=0.1.85"' in app_js
+    assert 'from "./responses-settings.mjs?v=0.1.86"' in app_js
     assert 'const LEGACY_DEFAULT_RESPONSES_MODEL = "gpt-5.5"' in settings_js
     assert "const RESPONSES_MODEL_STORAGE_VERSION = 5" in settings_js
     assert "function migrateStoredResponsesSettings" in settings_js
@@ -38,7 +38,7 @@ def test_logo_overlay_uses_uploaded_asset_without_ai_guidance() -> None:
     assert 'const COMPANY_LOGO_URL = "6renyou.png"' in app_js
     assert "composeLogoOverlayForCandidates" in app_js
     assert "createOfficialLogoCanvas" in app_js
-    assert 'from "./logo-placement.mjs?v=0.1.85"' in app_js
+    assert 'from "./logo-placement.mjs?v=0.1.86"' in app_js
     assert "chooseLogoPlacement" in app_js
     assert "calculateLogoPlacementScore" in app_js
     assert "calculateOfficialLogoPixelMatch" in app_js
@@ -2620,3 +2620,22 @@ def test_promo_mode_workbench_and_designer_specs() -> None:
     assert "minmax(430px, 496px) minmax(0, 1fr)" in styles_css
     assert "./promo-composer.mjs?v=" in app_js
     assert "node --check static/promo-composer.mjs" in check_sh
+
+
+def test_release_notes_modal_and_version_lockstep() -> None:
+    pyproject = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
+    version_line = next(line for line in pyproject.splitlines() if line.startswith("version = "))
+    expected_version = version_line.split('"', 2)[1]
+
+    release_js = (ROOT_DIR / "static" / "release-notes.mjs").read_text(encoding="utf-8")
+    index_html = (ROOT_DIR / "static" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
+    check_sh = (ROOT_DIR / "scripts" / "check.sh").read_text(encoding="utf-8")
+
+    assert f'export const CURRENT_CLIENT_VERSION = "{expected_version}"' in release_js
+    assert f'version: "{expected_version}"' in release_js
+    assert f'from "./release-notes.mjs?v={expected_version}"' in app_js
+    assert 'id="openReleaseNotesButton"' in index_html
+    assert 'id="releaseNotesModal"' in index_html
+    assert 'id="newVersionBanner"' in index_html
+    assert "node --check static/release-notes.mjs" in check_sh

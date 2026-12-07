@@ -1,6 +1,6 @@
 # PicGen Console
 
-> **当前版本：`v0.1.85`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
+> **当前版本：`v0.1.86`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
 
 **PicGen Console** 是一套面向企业与高定旅行视觉创作团队的本地/私有云 AI 图像工作台与可观测网关。它将 OpenAI 兼容的 `/v1/images/generations`、`/v1/images/edits`、`/v1/responses`（含 `image_generation` 工具）与 `/v1/files` 接口封装为具备**账号组织权限、防许愿提示词编译、品牌规范自动叠标、1280×720 推广图实时图层合成、真 GIS 行程路线地图重绘、AI 版权/文字双检、部门群协作与全链路审计**的生产级平台。
 
@@ -65,7 +65,7 @@
 
 - **原比例保护与像素级蒙版编辑**：编辑模式默认自动继承输入源图宽高比（防止横图被误压为竖版海报）；支持双槽“左风格模板 + 右实拍素材”参考生图、“基于当前结果延展”以及 PNG 透明蒙版局部重绘（服务端对蒙版外非透明区域逐像素保留原图），并提供无上限长度的版本链追溯。
 - **AI 版权风险与文字一致性自动双检**：出图后后台异步校验画面版权风险与用户文案逐字准确度；编辑模式自动对“编辑前 / 编辑后”双图分别转写比对，提示未被要求改动却发生漂移的文字。
-- **Team Chat 部门群协作与站内分享**：按公司/部门隔离的站内实时群聊、未读角标、群公告、部门共享参考资产库、站内成品定向分享与个人收藏夹。
+- **Team Chat 部门群协作、站内分享与智能版本更新通知**：按公司/部门隔离的站内实时群聊、未读角标、群公告、部门共享参考资产库、站内成品定向分享与个人收藏夹；内置分级**版本更新亮点通知与常驻「更新日志」**（`release-notes.mjs`，仅对老用户展示新功能亮点摘要且账号多端已读同步，零历史新用户首登免打扰，长挂旧标签页空闲时温和提示刷新）。
 - **独立四标签管理员控制台（`admin-console.mjs`）**：涵盖 **用户与组织管理（支持搜索与一键调岗审计）、密码重置审批与 Bug 反馈处理、全员满意度与出图统计看板、全局模型与通道路由诊断**。
 
 ---
@@ -128,6 +128,7 @@ flowchart LR
 | `static/global-templates.mjs` / `brand-designer.mjs` | 全球 20 套高定大片母版库（三轴组合编译）与海报排版规则前端编译辅助 |
 | `static/logo-placement.mjs` | 四变体官方透明 Logo 区域复杂度评分、重采样已有 Logo 像素匹配识别与防重贴 |
 | `static/simple-preview.mjs` / `admin-console.mjs` | 简洁模式实时文案预览核对卡、独立四标签宽屏管理员控制台视图逻辑 |
+| `static/release-notes.mjs` | 分级版本亮点日志库、语义化版本对比、新老用户未读摘要聚合与长挂页面新版本探测 |
 | `static/responses-settings.mjs` / `url-safety.mjs` | 本地历史模型配置平滑迁移与前端自定义 URL 安全校验 |
 | `static/logos/promo/` | 从官方带 `®` 标矢量 PDF 无损提取的 4 套 SVG + 4x Retina 透明 PNG 资产 |
 
@@ -188,14 +189,14 @@ docker compose up -d
 或使用单容器运行：
 
 ```bash
-docker build -t minorli/picgen:0.1.85 .
+docker build -t minorli/picgen:0.1.86 .
 docker run -d --name picgen \
   -p 8000:8000 \
   -e PICGEN_ADMIN_PASSWORD="your-strong-admin-password" \
   -e PICGEN_DEFAULT_API_KEY="sk-your-upstream-key" \
   -v picgen-data:/app/data \
   --restart unless-stopped \
-  minorli/picgen:0.1.85
+  minorli/picgen:0.1.86
 ```
 
 构建并推送多标签镜像到镜像仓库：
@@ -203,7 +204,7 @@ docker run -d --name picgen \
 ```bash
 ./scripts/docker-build-push.sh --tag minorli/picgen:latest
 # 或覆盖参数：
-IMAGE=minorli/picgen VERSION=0.1.85 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
+IMAGE=minorli/picgen VERSION=0.1.86 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
 ```
 
 容器镜像设计要点：
@@ -365,6 +366,7 @@ IMAGE=minorli/picgen VERSION=0.1.85 PLATFORM=linux/amd64 ./scripts/docker-build-
 | `GET/PUT` | `/api/preferences` | 读取或全量保存个人创作偏好（不含任何 API Key） |
 | `PATCH` | `/api/preferences/ui-mode` | 窄接口独立持久化“简洁模式 / 专业模式”切换状态 |
 | `PATCH` | `/api/preferences/simple-checklist` | 窄接口独立持久化新手引导清单完成状态 |
+| `PATCH` | `/api/preferences/last-seen-version` | 窄接口独立持久化当前账号已读版本号（跨设备多端同步防重复弹窗） |
 
 ### 6.3 海报生图、图像编辑、推广图与行程路线 2.0
 
@@ -463,7 +465,7 @@ data/
 
 ### 8.1 提交前必测门禁
 
-每次提交代码或发版前必须完整通过以下静态、类型、前端模块与单测门禁（当前包含 **27 个后端源码文件 Mypy 严格类型检查、9 个前端 JS/MJS 模块 `node --check` 语法检查与 716+ 项 Pytest 自动化测试**）：
+每次提交代码或发版前必须完整通过以下静态、类型、前端模块与单测门禁（当前包含 **27 个后端源码文件 Mypy 严格类型检查、10 个前端 JS/MJS 模块 `node --check` 语法检查与 719+ 项 Pytest 自动化测试**）：
 
 ```bash
 ./scripts/check.sh && uv lock --check && git diff --check
@@ -499,6 +501,7 @@ data/
 
 ### 近期核心里程碑
 
+- **`v0.1.86`**：上线 **智能版本更新亮点通知、多端已读同步与常驻「更新日志」**——仅对有感知的新功能升级（`notable: true`）向老用户弹出一次精简汇总卡并一键直达新功能（底层小修静默已读、零历史新账号首登免打扰）；`user_preferences.last_seen_version` 随账号多设备同步；右上角账号菜单新增常驻「更新日志」入口，长挂未刷新的旧标签页在空闲态提供非阻断右下角温和刷新横幅。
 - **`v0.1.85`**：推广图画布交互体验升级——移除“拖动底图”勾选开关，改为**空白背景默认 1:1 直拖平移**；新增**鼠标滚轮 / 触控板与移动端双指焦点中心缩放（`50%–300%`）**、画布上方快捷缩放胶囊条（`− / 滑杆 / ＋ / 100%`）、缩小 `<100%` 时的同源高斯模糊无黑边氛围衬底，以及双击空白一键复位。
 - **`v0.1.84`**：专业模式上线 **「推广图」`1280×720` 图层合成工作台**（左栏拓宽至 `430–496px`、双入口底图、官方带 `®` 标四变体矢量提取 Logo、四周红框安全区硬钳制拖放、思源黑体/思源宋体切换、25px 固定思源黑体合规亮证、双端严格 `< 500KB` `4:4:4` 高清 JPG 导出与入库）。
 - **`v0.1.83`**：上线 **「行程路线 2.0」真 GIS 地理定位与微缩地标手绘地图引擎**（离线全球旅游坐标/微缩地标库、Web Mercator 海岸线地形瓦片蓝图、2 秒免费点位胶囊预览微调、双版式 × 四大高定画风、蓝图与成图同步缩放对比）。
@@ -509,7 +512,7 @@ data/
 
 ### 项目文档导航
 
-- 📜 **完整版本演进历史（`0.1.55` – `0.1.84`）**：[`CHANGELOG.md`](CHANGELOG.md)
+- 📜 **完整版本演进历史（`0.1.55` – `0.1.86`）**：[`CHANGELOG.md`](CHANGELOG.md)
 - ✅ **历次双模式实测与工程验收记录**：[`ACCEPTANCE-REPORT.md`](ACCEPTANCE-REPORT.md)
 - 🎨 **Arco Design 设计令牌与视觉规范映射说明**：[`ARCO-STYLE-NOTES.md`](ARCO-STYLE-NOTES.md)
 - 🛡️ **仓库常驻工程纪律与生产运维守则**：[`AGENTS.md`](AGENTS.md)

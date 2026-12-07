@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.85"
+} from "./logo-placement.mjs?v=0.1.86"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.85"
+} from "./brand-designer.mjs?v=0.1.86"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.85"
+} from "./responses-settings.mjs?v=0.1.86"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.85"
+} from "./url-safety.mjs?v=0.1.86"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.85"
+} from "./simple-preview.mjs?v=0.1.86"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.85"
+} from "./admin-console.mjs?v=0.1.86"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,7 +48,7 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.85"
+} from "./global-templates.mjs?v=0.1.86"
 import {
   PROMO_BG_ZOOM,
   PROMO_LOGO_VARIANTS,
@@ -68,7 +68,14 @@ import {
   hitTestPromoLayer,
   measurePromoLayers,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.85"
+} from "./promo-composer.mjs?v=0.1.86"
+import {
+  CURRENT_CLIENT_VERSION,
+  RELEASE_NOTES,
+  detectNewerServerVersion,
+  normalizeVersion,
+  resolveUnreadReleasePlan,
+} from "./release-notes.mjs?v=0.1.86"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -78,6 +85,7 @@ const HISTORY_KEY = "picgen-console-history-v1"
 const TEAM_CHAT_RECENT_DM_KEY = "picgen-team-chat-recent-dms-v1"
 const UI_MODE_KEY = "picgen-ui-mode-v1"
 const SIMPLE_CHECKLIST_KEY = "picgen-simple-checklist-v1"
+const LAST_SEEN_VERSION_KEY = "picgen-last-seen-version-v1"
 const UI_MODES = new Set(["simple", "professional"])
 const SIMPLE_SCENE_ICONS = Object.freeze({
   "travel-poster-premium": "image",
@@ -317,6 +325,7 @@ function getAllModalElements() {
     refs.profileModal,
     refs.changePasswordModal,
     refs.bugReportModal,
+    refs.releaseNotesModal,
     refs.promptConfirmModal,
   ].filter(Boolean)
 }
@@ -1356,6 +1365,23 @@ const refs = {
   bugReportStatus: document.querySelector("#bugReportStatus"),
   submitBugReportButton: document.querySelector("#submitBugReportButton"),
   closeBugReportButton: document.querySelector("#closeBugReportButton"),
+  openReleaseNotesButton: document.querySelector("#openReleaseNotesButton"),
+  accountReleaseVersionBadge: document.querySelector("#accountReleaseVersionBadge"),
+  releaseNotesModal: document.querySelector("#releaseNotesModal"),
+  releaseNotesBackdrop: document.querySelector("#releaseNotesBackdrop"),
+  releaseNotesKicker: document.querySelector("#releaseNotesKicker"),
+  releaseNotesVersionChip: document.querySelector("#releaseNotesVersionChip"),
+  releaseNotesTitle: document.querySelector("#releaseNotesTitle"),
+  releaseNotesSubtitle: document.querySelector("#releaseNotesSubtitle"),
+  releaseNotesList: document.querySelector("#releaseNotesList"),
+  closeReleaseNotesButton: document.querySelector("#closeReleaseNotesButton"),
+  toggleAllReleaseNotesButton: document.querySelector("#toggleAllReleaseNotesButton"),
+  dismissReleaseNotesButton: document.querySelector("#dismissReleaseNotesButton"),
+  tryReleaseFeatureButton: document.querySelector("#tryReleaseFeatureButton"),
+  newVersionBanner: document.querySelector("#newVersionBanner"),
+  newVersionBannerText: document.querySelector("#newVersionBannerText"),
+  reloadNewVersionButton: document.querySelector("#reloadNewVersionButton"),
+  dismissNewVersionBannerButton: document.querySelector("#dismissNewVersionBannerButton"),
   promptConfirmModal: document.querySelector("#promptConfirmModal"),
   promptConfirmBackdrop: document.querySelector("#promptConfirmBackdrop"),
   promptConfirmTitle: document.querySelector("#promptConfirmTitle"),
@@ -1406,6 +1432,10 @@ function scopedStorageKey(baseKey) {
 
 function settingsStorageKey() {
   return scopedStorageKey(STORAGE_KEY)
+}
+
+function lastSeenVersionStorageKey() {
+  return scopedStorageKey(LAST_SEEN_VERSION_KEY)
 }
 
 function legacySettingsStorageKey() {
@@ -1495,6 +1525,7 @@ function enterAuthGate(mode = state.authMode || "login", message = "") {
     refs.teamChatModal,
     refs.profileModal,
     refs.bugReportModal,
+    refs.releaseNotesModal,
     refs.changePasswordModal,
     refs.adminConsoleModal,
     refs.promptConfirmModal,
@@ -1555,6 +1586,10 @@ function enterAppShell() {
   refs.authOverlay?.setAttribute("aria-hidden", "true")
   if (refs.authError) {
     refs.authError.textContent = ""
+  }
+  if (state.appReady) {
+    evaluateReleaseNotesOnReady()
+    startNewVersionWatchdog()
   }
 }
 
@@ -7224,6 +7259,312 @@ function closeBugReportModal() {
   syncModalOpenState()
 }
 
+/* ==================== Release Notes ("What's New") & Stale-Tab Refresh Hint ==================== */
+
+function markReleaseVersionSeen(version = CURRENT_CLIENT_VERSION, { syncServer = true } = {}) {
+  const cleanVersion = normalizeVersion(version) || CURRENT_CLIENT_VERSION
+  saveJSON(lastSeenVersionStorageKey(), cleanVersion)
+  if (state.userPreferences) {
+    state.userPreferences.last_seen_version = cleanVersion
+  }
+  if (syncServer && state.serverConfig?.auth_enabled !== false && state.currentUser) {
+    void syncUserPreferences({
+      quiet: true,
+      endpoint: "/api/preferences/last-seen-version",
+      method: "PATCH",
+      preferencesPayload: { version: cleanVersion },
+    })
+  }
+}
+
+function applyReleaseNoteCta(cta) {
+  closeReleaseNotesModal({ markSeen: true })
+  if (!cta) {
+    return
+  }
+  if (cta.uiMode && state.uiMode !== cta.uiMode) {
+    applyUiMode(cta.uiMode, { persist: true, sync: true })
+  }
+  if (cta.mode) {
+    setMode(cta.mode)
+  }
+}
+
+function renderReleaseNotesEntries(entries, { showPerCardJump = false, omitCtaTarget = null } = {}) {
+  if (!refs.releaseNotesList) {
+    return
+  }
+  refs.releaseNotesList.replaceChildren()
+  entries.forEach((entry) => {
+    const card = document.createElement("article")
+    card.className = "release-note-card"
+    if (entry.version === CURRENT_CLIENT_VERSION) {
+      card.classList.add("is-latest")
+    }
+
+    const head = document.createElement("div")
+    head.className = "release-note-card-head"
+    const titleGroup = document.createElement("div")
+    titleGroup.className = "release-note-title-group"
+
+    const verChip = document.createElement("span")
+    verChip.className = "release-note-ver"
+    verChip.textContent = `v${entry.version}`
+    titleGroup.append(verChip)
+
+    if (entry.badge) {
+      const badge = document.createElement("span")
+      badge.className = "release-note-badge"
+      badge.textContent = entry.badge
+      titleGroup.append(badge)
+    }
+
+    const dateEl = document.createElement("span")
+    dateEl.className = "release-note-date"
+    dateEl.textContent = entry.date || ""
+    head.append(titleGroup, dateEl)
+
+    const heading = document.createElement("h3")
+    heading.className = "release-note-heading"
+    heading.textContent = entry.title || ""
+
+    const list = document.createElement("ul")
+    list.className = "release-note-items"
+    ;(entry.highlights || []).forEach((item) => {
+      const li = document.createElement("li")
+      if (item.tag) {
+        const tagEl = document.createElement("span")
+        tagEl.className = "release-item-tag"
+        tagEl.textContent = item.tag
+        li.append(tagEl)
+      }
+      const textEl = document.createElement("span")
+      textEl.textContent = item.text || ""
+      li.append(textEl)
+      list.append(li)
+    })
+
+    card.append(head, heading, list)
+
+    const isSameAsFooterCta =
+      omitCtaTarget &&
+      entry.cta &&
+      (entry.cta.uiMode || "") === (omitCtaTarget.uiMode || "") &&
+      (entry.cta.mode || "") === (omitCtaTarget.mode || "")
+
+    if (showPerCardJump && entry.cta?.label && !isSameAsFooterCta) {
+      const jumpRow = document.createElement("div")
+      jumpRow.className = "release-note-jump-row"
+      const jumpBtn = document.createElement("button")
+      jumpBtn.type = "button"
+      jumpBtn.className = "ghost-button small-button"
+      jumpBtn.textContent = entry.cta.label
+      jumpBtn.addEventListener("click", () => applyReleaseNoteCta(entry.cta))
+      jumpRow.append(jumpBtn)
+      card.append(jumpRow)
+    }
+
+    refs.releaseNotesList.append(card)
+  })
+}
+
+function syncReleaseNotesDialogChrome() {
+  const modalState = state.releaseNotesModalState || {
+    mode: "history",
+    missedNotable: [],
+    primaryCta: null,
+    showingAll: true,
+  }
+  const showingAll = Boolean(modalState.showingAll || modalState.mode === "history")
+  const entries = showingAll ? RELEASE_NOTES : modalState.missedNotable
+
+  if (refs.accountReleaseVersionBadge) {
+    refs.accountReleaseVersionBadge.textContent = `v${CURRENT_CLIENT_VERSION}`
+  }
+  if (refs.releaseNotesVersionChip) {
+    refs.releaseNotesVersionChip.textContent = `v${CURRENT_CLIENT_VERSION}`
+  }
+
+  if (showingAll) {
+    if (refs.releaseNotesKicker) refs.releaseNotesKicker.textContent = "版本更新记录"
+    if (refs.releaseNotesTitle) refs.releaseNotesTitle.textContent = "PicGen 近期更新日志"
+    if (refs.releaseNotesSubtitle) {
+      refs.releaseNotesSubtitle.textContent = "随时可在此回看近期上线的新功能与交互改进。"
+    }
+    if (refs.dismissReleaseNotesButton) refs.dismissReleaseNotesButton.textContent = "关闭"
+    refs.tryReleaseFeatureButton?.classList.add("hidden")
+    if (refs.toggleAllReleaseNotesButton) {
+      const canCollapseBack = modalState.mode === "whats-new" && modalState.missedNotable.length > 0
+      refs.toggleAllReleaseNotesButton.classList.toggle("hidden", !canCollapseBack)
+      refs.toggleAllReleaseNotesButton.textContent = "返回本次更新摘要"
+    }
+    renderReleaseNotesEntries(entries, { showPerCardJump: true })
+  } else {
+    if (refs.releaseNotesKicker) refs.releaseNotesKicker.textContent = "新版本已就绪"
+    if (refs.releaseNotesTitle) {
+      refs.releaseNotesTitle.textContent =
+        entries.length > 1 ? `为您汇总近期 ${entries.length} 项实用升级` : (entries[0]?.title || "本次更新亮点")
+    }
+    if (refs.releaseNotesSubtitle) {
+      refs.releaseNotesSubtitle.textContent = "仅在上线实用新功能时提醒一次，点“知道了”后多设备同步不再重弹。"
+    }
+    if (refs.dismissReleaseNotesButton) refs.dismissReleaseNotesButton.textContent = "知道了"
+    const cta = modalState.primaryCta
+    if (refs.tryReleaseFeatureButton) {
+      refs.tryReleaseFeatureButton.classList.toggle("hidden", !cta?.label)
+      if (cta?.label) {
+        refs.tryReleaseFeatureButton.textContent = cta.label
+      }
+    }
+    if (refs.toggleAllReleaseNotesButton) {
+      const hasMore = RELEASE_NOTES.length > entries.length
+      refs.toggleAllReleaseNotesButton.classList.toggle("hidden", !hasMore)
+      refs.toggleAllReleaseNotesButton.textContent = "查看近期全部版本记录"
+    }
+    renderReleaseNotesEntries(entries, { showPerCardJump: entries.length > 1, omitCtaTarget: cta })
+  }
+}
+
+function openReleaseNotesModal({ mode = "history", missedNotable = [], primaryCta = null } = {}) {
+  state.releaseNotesModalState = {
+    mode,
+    missedNotable,
+    primaryCta,
+    showingAll: mode === "history",
+  }
+  syncReleaseNotesDialogChrome()
+  prepareModalOpen()
+  refs.releaseNotesModal?.classList.remove("hidden")
+  refs.releaseNotesModal?.setAttribute("aria-hidden", "false")
+  syncModalOpenState()
+  window.setTimeout(() => refs.dismissReleaseNotesButton?.focus(), 0)
+}
+
+function closeReleaseNotesModal({ markSeen = true } = {}) {
+  const wasOpen = refs.releaseNotesModal && !refs.releaseNotesModal.classList.contains("hidden")
+  if (wasOpen && markSeen) {
+    markReleaseVersionSeen(CURRENT_CLIENT_VERSION)
+  }
+  refs.releaseNotesModal?.classList.add("hidden")
+  refs.releaseNotesModal?.setAttribute("aria-hidden", "true")
+  syncModalOpenState()
+}
+
+function showNewVersionRefreshBanner(serverVersion) {
+  const cleanVer = normalizeVersion(serverVersion)
+  if (!cleanVer || state.isBusy || state.dismissedNewVersionBanner === cleanVer) {
+    return
+  }
+  if (document.body.classList.contains("auth-gate")) {
+    return
+  }
+  state.detectedNewServerVersion = cleanVer
+  if (refs.newVersionBannerText) {
+    refs.newVersionBannerText.textContent = `发现新版本 v${cleanVer} 已上线，空闲时刷新即可体验新功能。`
+  }
+  refs.newVersionBanner?.classList.remove("hidden")
+}
+
+function hideNewVersionRefreshBanner({ dismissCurrent = false } = {}) {
+  if (dismissCurrent && state.detectedNewServerVersion) {
+    state.dismissedNewVersionBanner = state.detectedNewServerVersion
+  }
+  refs.newVersionBanner?.classList.add("hidden")
+}
+
+async function probeServerVersionIfIdle({ force = false } = {}) {
+  if (state.isBusy || document.body.classList.contains("auth-gate")) {
+    return
+  }
+  const now = Date.now()
+  if (!force && now - Number(state.lastVersionProbeAt || 0) < 45_000) {
+    return
+  }
+  state.lastVersionProbeAt = now
+  try {
+    const resp = await fetch("api/ready", { cache: "no-store" })
+    if (!resp.ok) {
+      return
+    }
+    const payload = await resp.json()
+    if (
+      payload?.version &&
+      detectNewerServerVersion({
+        clientVersion: CURRENT_CLIENT_VERSION,
+        serverVersion: payload.version,
+      })
+    ) {
+      showNewVersionRefreshBanner(payload.version)
+    }
+  } catch {
+    // Silent best-effort check
+  }
+}
+
+function startNewVersionWatchdog() {
+  if (state.newVersionWatchdogBound) {
+    return
+  }
+  state.newVersionWatchdogBound = true
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      void probeServerVersionIfIdle()
+    }
+  })
+  window.setInterval(() => {
+    if (document.visibilityState === "visible") {
+      void probeServerVersionIfIdle()
+    }
+  }, 10 * 60 * 1000)
+}
+
+function evaluateReleaseNotesOnReady() {
+  if (refs.accountReleaseVersionBadge) {
+    refs.accountReleaseVersionBadge.textContent = `v${CURRENT_CLIENT_VERSION}`
+  }
+  // If open browser tab is already older than deployed backend, suggest refresh instead
+  if (
+    detectNewerServerVersion({
+      clientVersion: CURRENT_CLIENT_VERSION,
+      serverVersion: state.serverConfig?.app_version || "",
+    })
+  ) {
+    showNewVersionRefreshBanner(state.serverConfig.app_version)
+    return
+  }
+
+  const userScopeId = state.currentUser?.id ?? "anonymous"
+  if (state.releaseNotesCheckedUserScope === userScopeId) {
+    return
+  }
+  state.releaseNotesCheckedUserScope = userScopeId
+
+  const isFirstRunNewUser =
+    state.history.length === 0 &&
+    Number(state.userGeneratedImageCount || 0) === 0 &&
+    !state.userPreferences?.updated_at
+
+  const plan = resolveUnreadReleasePlan({
+    currentVersion: CURRENT_CLIENT_VERSION,
+    serverLastSeen: state.userPreferences?.last_seen_version || "",
+    localLastSeen: loadJSON(lastSeenVersionStorageKey(), ""),
+    isFirstRunNewUser,
+  })
+
+  if (plan.markSilentlyAs) {
+    markReleaseVersionSeen(plan.markSilentlyAs)
+    return
+  }
+
+  if (plan.shouldAutoOpen && !document.body.classList.contains("modal-open")) {
+    openReleaseNotesModal({
+      mode: "whats-new",
+      missedNotable: plan.missedNotable,
+      primaryCta: plan.primaryCta,
+    })
+  }
+}
+
 function openChangePasswordModal() {
   prepareModalOpen()
   refs.changePasswordModal?.classList.remove("hidden")
@@ -8928,6 +9269,8 @@ function resetWorkspaceForUserScope() {
   state.userPreferences = null
   state.userGeneratedImageCount = null
   state.simpleFirstRunEligible = null
+  state.releaseNotesCheckedUserScope = null
+  refs.newVersionBanner?.classList.add("hidden")
   state.simpleChecklist = { steps: [], dismissed: false, completed: false }
   state.lastRegenerationRequest = null
   state.rerunInProgress = false
@@ -10699,6 +11042,9 @@ function setBusy(isBusy, label, options = {}) {
     state.rerunExecutionSnapshot = currentFormSnapshot()
   }
   state.isBusy = isBusy
+  if (isBusy) {
+    refs.newVersionBanner?.classList.add("hidden")
+  }
   if (isBusy && state.uiMode === "simple") {
     markSimpleChecklistStep(2)
   }
@@ -15054,6 +15400,29 @@ function bindEvents() {
       closeTeamChatMessageMenu()
     }
   })
+  refs.openReleaseNotesButton?.addEventListener("click", () => {
+    closeAccountDropdownMenu()
+    openReleaseNotesModal({ mode: "history" })
+  })
+  refs.closeReleaseNotesButton?.addEventListener("click", () => closeReleaseNotesModal({ markSeen: true }))
+  refs.dismissReleaseNotesButton?.addEventListener("click", () => closeReleaseNotesModal({ markSeen: true }))
+  refs.releaseNotesBackdrop?.addEventListener("click", () => closeReleaseNotesModal({ markSeen: true }))
+  refs.toggleAllReleaseNotesButton?.addEventListener("click", () => {
+    if (!state.releaseNotesModalState) {
+      return
+    }
+    state.releaseNotesModalState.showingAll = !state.releaseNotesModalState.showingAll
+    syncReleaseNotesDialogChrome()
+  })
+  refs.tryReleaseFeatureButton?.addEventListener("click", () => {
+    applyReleaseNoteCta(state.releaseNotesModalState?.primaryCta || null)
+  })
+  refs.reloadNewVersionButton?.addEventListener("click", () => {
+    window.location.reload()
+  })
+  refs.dismissNewVersionBannerButton?.addEventListener("click", () => {
+    hideNewVersionRefreshBanner({ dismissCurrent: true })
+  })
   refs.bugReportButton?.addEventListener("click", () => {
     closeAccountDropdownMenu()
     openBugReportModal()
@@ -15661,6 +16030,11 @@ function bindEvents() {
       if (refs.bugReportModal && !refs.bugReportModal.classList.contains("hidden")) {
         event.preventDefault()
         closeBugReportModal()
+        return
+      }
+      if (refs.releaseNotesModal && !refs.releaseNotesModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeReleaseNotesModal({ markSeen: true })
         return
       }
       if (!refs.previewModal.classList.contains("hidden")) {

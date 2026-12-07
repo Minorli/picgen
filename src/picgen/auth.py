@@ -318,6 +318,7 @@ class AuthStore:
                         logo_overlay_enabled INTEGER NOT NULL DEFAULT 1,
                         auto_copyright_check_enabled INTEGER NOT NULL DEFAULT 1,
                         simple_checklist_completed INTEGER NOT NULL DEFAULT 0,
+                        last_seen_version TEXT NOT NULL DEFAULT '',
                         updated_at TEXT NOT NULL,
                         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                     );
@@ -2532,6 +2533,7 @@ class AuthStore:
                     logo_overlay_enabled,
                     auto_copyright_check_enabled,
                     simple_checklist_completed,
+                    last_seen_version,
                     updated_at
                 FROM user_preferences
                 WHERE user_id = ?
@@ -2555,6 +2557,7 @@ class AuthStore:
         logo_overlay_enabled: bool | None = None,
         auto_copyright_check_enabled: bool | None = None,
         simple_checklist_completed: bool | None = None,
+        last_seen_version: str | None = None,
         ui_mode: str | None = None,
     ) -> dict[str, Any]:
         if ui_mode is not None and ui_mode not in _UI_MODES:
@@ -2582,6 +2585,9 @@ class AuthStore:
             "simple_checklist_completed": (
                 None if simple_checklist_completed is None else int(simple_checklist_completed)
             ),
+            "last_seen_version": (
+                last_seen_version.strip()[:32] if last_seen_version is not None else None
+            ),
             "updated_at": now,
         }
         with self._lock, self._connect() as conn:
@@ -2599,6 +2605,7 @@ class AuthStore:
                     logo_overlay_enabled,
                     auto_copyright_check_enabled,
                     simple_checklist_completed,
+                    last_seen_version,
                     updated_at
                 )
                 VALUES (
@@ -2613,6 +2620,7 @@ class AuthStore:
                     COALESCE(:logo_overlay_enabled, 1),
                     COALESCE(:auto_copyright_check_enabled, 1),
                     COALESCE(:simple_checklist_completed, 0),
+                    COALESCE(:last_seen_version, ''),
                     :updated_at
                 )
                 ON CONFLICT(user_id) DO UPDATE SET
@@ -2644,6 +2652,10 @@ class AuthStore:
                         :simple_checklist_completed,
                         user_preferences.simple_checklist_completed
                     ),
+                    last_seen_version = COALESCE(
+                        :last_seen_version,
+                        user_preferences.last_seen_version
+                    ),
                     updated_at = excluded.updated_at
                 """,
                 values,
@@ -2661,6 +2673,7 @@ class AuthStore:
                     logo_overlay_enabled,
                     auto_copyright_check_enabled,
                     simple_checklist_completed,
+                    last_seen_version,
                     updated_at
                 FROM user_preferences
                 WHERE user_id = ?
@@ -4046,6 +4059,7 @@ class AuthStore:
             "logo_overlay_enabled": "INTEGER NOT NULL DEFAULT 1",
             "auto_copyright_check_enabled": "INTEGER NOT NULL DEFAULT 1",
             "simple_checklist_completed": "INTEGER NOT NULL DEFAULT 0",
+            "last_seen_version": "TEXT NOT NULL DEFAULT ''",
             "updated_at": "TEXT NOT NULL DEFAULT ''",
         })
         _ensure_columns(conn, "generation_jobs", {
@@ -5140,6 +5154,7 @@ def _default_user_preferences(user_id: int) -> dict[str, Any]:
         "logo_overlay_enabled": True,
         "auto_copyright_check_enabled": True,
         "simple_checklist_completed": False,
+        "last_seen_version": "",
         "updated_at": None,
     }
 
@@ -5158,6 +5173,7 @@ def _user_preferences_from_row(user_id: int, row: sqlite3.Row) -> dict[str, Any]
         "logo_overlay_enabled": bool(row["logo_overlay_enabled"]),
         "auto_copyright_check_enabled": bool(row["auto_copyright_check_enabled"]),
         "simple_checklist_completed": bool(row["simple_checklist_completed"]),
+        "last_seen_version": str(row["last_seen_version"] or ""),
         "updated_at": row["updated_at"],
     }
 

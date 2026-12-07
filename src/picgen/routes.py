@@ -120,6 +120,7 @@ from .schemas import (
     ItineraryMapRenderRequest,
     ItineraryMapV2GenerateRequest,
     ItineraryMapV2PreviewRequest,
+    LastSeenVersionPreferenceRequest,
     OrganizationUnitRequest,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
@@ -2549,6 +2550,7 @@ def create_router() -> APIRouter:
     async def config(request: Request) -> ConfigResponse:
         settings = get_settings(request)
         return ConfigResponse(
+            app_version=__version__,
             generate_url=settings.default_generate_url,
             edit_url=settings.default_edit_url,
             responses_url=settings.default_responses_url,
@@ -3006,6 +3008,9 @@ def create_router() -> APIRouter:
                 simple_checklist_completed=(
                     parsed.simple_checklist_completed if "simple_checklist_completed" in explicit_fields else None
                 ),
+                last_seen_version=(
+                    parsed.last_seen_version if "last_seen_version" in explicit_fields else None
+                ),
                 ui_mode=parsed.ui_mode if "ui_mode" in explicit_fields else None,
             )
         )
@@ -3024,6 +3029,23 @@ def create_router() -> APIRouter:
             lambda: auth_store.update_user_preferences(
                 user_id=user.id,
                 simple_checklist_completed=parsed.completed,
+            )
+        )
+        return {"status": "ok", "preferences": preferences}
+
+    @router.patch("/api/preferences/last-seen-version")
+    async def update_last_seen_version_preference(
+        body: Any = JSON_BODY,
+        user: AuthUser | None = Depends(require_current_user),
+        auth_store: AuthStore = Depends(get_auth_store),
+    ) -> dict[str, Any]:
+        if user is None:
+            raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+        parsed = _validate_request(LastSeenVersionPreferenceRequest, _ensure_dict(body))
+        preferences = await anyio.to_thread.run_sync(
+            lambda: auth_store.update_user_preferences(
+                user_id=user.id,
+                last_seen_version=parsed.version,
             )
         )
         return {"status": "ok", "preferences": preferences}

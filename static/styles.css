@@ -8540,3 +8540,318 @@ body.ui-simple-mode .promo-stage-panel {
     flex: 1 1 auto;
   }
 }
+
+/* ==================== Release Notes Modal & Stale-Tab Refresh Banner ==================== */
+
+.account-version-pill {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ux-primary-1, #e8fff4);
+  color: var(--ux-primary-8, #007156);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.release-notes-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.release-notes-dialog {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(560px, 100%);
+  max-height: min(82vh, 680px);
+  padding: 22px 24px 18px;
+  border: 1px solid var(--ux-border-2, #e5e6eb);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.18);
+  overflow: hidden;
+}
+
+.release-notes-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.release-notes-eyebrow-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.release-notes-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--ux-primary-1, #e8fff4);
+  color: var(--ux-primary-8, #007156);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.release-notes-version-chip {
+  color: var(--ux-text-3, #86909c);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.release-notes-header h2 {
+  margin: 0 0 4px;
+  color: var(--ux-text-1, #1d2129);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+.release-notes-header > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.release-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
+.release-note-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--ux-border-2, #e5e6eb);
+  border-radius: 12px;
+  background: var(--ux-fill-1, #f7f8fa);
+}
+
+.release-note-card.is-latest {
+  border-color: rgba(0, 149, 104, 0.28);
+  background: linear-gradient(180deg, rgba(232, 255, 244, 0.55) 0%, #ffffff 100%);
+}
+
+.release-note-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.release-note-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.release-note-ver {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.release-note-card.is-latest .release-note-ver {
+  background: var(--ux-primary-6, #009568);
+}
+
+.release-note-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 149, 104, 0.1);
+  color: var(--ux-primary-8, #007156);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.release-note-date {
+  color: var(--ux-text-3, #86909c);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.release-note-heading {
+  margin: 0;
+  color: var(--ux-text-1, #1d2129);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.release-note-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release-note-items li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ux-text-2, #4e5969);
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.release-item-tag {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  padding: 1px 7px;
+  border: 1px solid rgba(0, 149, 104, 0.22);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ux-primary-8, #007156);
+  font-size: 11.5px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.release-note-jump-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.release-notes-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ux-border-1, #f2f3f5);
+}
+
+.release-notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.release-notes-footer .text-button,
+.new-version-banner .text-button {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--ux-text-2, #4e5969);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.release-notes-footer .text-button:hover,
+.new-version-banner .text-button:hover {
+  background: var(--ux-fill-2, #f2f3f5);
+  color: var(--ux-text-1, #1d2129);
+}
+
+.release-notes-footer .text-button:focus-visible,
+.new-version-banner .text-button:focus-visible {
+  outline: none;
+  box-shadow: var(--ux-focus-ring-primary);
+}
+
+.new-version-banner {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 74;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: min(460px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border: 1px solid rgba(0, 149, 104, 0.34);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.new-version-banner-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ux-text-1, #1d2129);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.new-version-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ux-primary-6, #009568);
+  box-shadow: 0 0 0 3px rgba(0, 149, 104, 0.18);
+}
+
+.new-version-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 820px) {
+  .release-notes-modal {
+    padding: 12px;
+  }
+
+  .release-notes-dialog {
+    padding: 16px;
+    max-height: 88vh;
+  }
+
+  .release-notes-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .release-notes-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .release-notes-actions > button {
+    flex: 1 1 auto;
+  }
+
+  .new-version-banner {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: none;
+  }
+}
