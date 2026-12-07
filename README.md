@@ -1,480 +1,516 @@
 # PicGen Console
 
-一个面向 OpenAI 兼容图像生成 / 编辑接口的本地工作台，当前版本 **0.1.69**。它把
-`/v1/images/generations`、`/v1/images/edits` 与 `/v1/responses`（含 `image_generation` 工具）
-包装成统一可观测的代理，前端是一套零依赖的 Web 控制台。
+> **当前版本：`v0.1.84`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
 
-适合场景：
+**PicGen Console** 是一套面向企业与高定旅行视觉创作团队的本地/私有云 AI 图像工作台与可观测网关。它将 OpenAI 兼容的 `/v1/images/generations`、`/v1/images/edits`、`/v1/responses`（含 `image_generation` 工具）与 `/v1/files` 接口封装为具备**账号组织权限、防许愿提示词编译、品牌规范自动叠标、1280×720 推广图实时图层合成、真 GIS 行程路线地图重绘、AI 版权/文字双检、部门群协作与全链路审计**的生产级平台。
 
-- 本地图像 / 编辑日常实验
-- 私有部署，对接兼容 OpenAI 协议的国内/自建上游
-- 嵌入企业内部工具链，作为带审计、限流、健康检查的接口网关
+---
+
+## 目录
+
+- [界面预览](#界面预览)
+- [一、核心创作引擎与产品能力全景](#一核心创作引擎与产品能力全景)
+- [二、系统架构与源码模块地图](#二系统架构与源码模块地图)
+- [三、快速启动与容器化部署](#三快速启动与容器化部署)
+- [四、完整环境变量配置参考](#四完整环境变量配置参考)
+- [五、图像通道路由与付费请求安全边界](#五图像通道路由与付费请求安全边界)
+- [六、REST API 接口全景](#六rest-api-接口全景)
+- [七、文件存储布局、SQLite 数据模型与安全机制](#七文件存储布局sqlite-数据模型与安全机制)
+- [八、开发质量门禁、快捷键与常见排障](#八开发质量门禁快捷键与常见排障)
+- [九、近期版本演进与文档导航](#九近期版本演进与文档导航)
+
+---
 
 ## 界面预览
 
-![PicGen Console 主程序界面](demo1.png)
+![PicGen Console v0.1.84 双模式与推广图图层合成工作台](demo1.png)
 
-## 0.1.69 主要特性
+---
 
-- 默认 Responses 主模型升级为 `gpt-6-astra`；Images 与 Responses 图片工具使用 `gpt-image-2.5-sunburst`，候选列表提供 `gpt-image-2.5-flare`。
-- 浏览器加载设置和工作区时更新精确旧默认，自定义模型保留。图片质量仍为 `high`，路由、数据库结构及历史记录不变。
-- 部署时请同步持久化 `.env` 中的 `PICGEN_DEFAULT_MODEL` 与 `PICGEN_DEFAULT_RESPONSES_MODEL`；环境变量优先于代码默认。
-- 兼容代理已接受新模型 ID 并返回有效图片；长海报完整链路通过。部分方图测试返回不同画幅，继续保留原图与现有尺寸不一致提示，不能保证每次严格按尺寸返回。
+## 一、核心创作引擎与产品能力全景
 
-### 0.1.68
+### 1.1 双模式渐进式交互架构（简洁模式 vs 专业模式）
 
-- **普通海报空结果提示准确**：Responses 流正常结束但没有可用图片时，普通生图任务不再误显示“路线图 AI 底图”，统一提示图片生成服务未返回图片，同时保留 `upstream_no_image` 与 request ID。
-- **空流终态更易排查**：结构化日志新增脱敏后的 SSE 事件类型、Responses 终态与上游错误码；不记录上游错误正文，不改变非幂等付费生图的单次请求语义。
+- **简洁模式（`ui-simple-mode`）**：面向一线旅行顾问的 **「1 选场景 → 2 填内容 → 3 出成品」** 零门槛工作流。内置产品营销海报、行程概览图、对客用车介绍图、A1 双卡产品对比图、榜单清单图、局部改图与自由创作场景卡；表单底部实时展示画面文字核对卡片，免拦截弹窗一键直出，主页直接集成「收到分享」与「最近作品」。
+- **专业模式（`ui-professional-mode`）**：面向资深顾问与设计师的四标签全功能工作台（**`海报生成` ｜ `推广图` ｜ `行程路线` ｜ `编辑图像`**），左栏拓宽至 `430–496px` 以承载精细参数，左轨集成「作品库 / 记录 / 分享」，底部收纳折叠式「任务队列、参数摘要与运行诊断」抽屉；普通用户无需接触底层 API Key、模型或通道参数。
 
-### 0.1.67
+### 1.2 海报生成引擎（品牌设计规范 `v1.9.2` + 20 套全球母版 + 防许愿护栏）
 
-- **数据库故障不再假健康**：`/api/ready` 会用短超时 `quick_check` 验证 SQLite，并对数据库与输出目录所在文件系统执行相邻临时文件的 write、fsync 和清理；任一依赖异常时返回 HTTP 503。完整性结果最长缓存 5 分钟，文件身份、大小或修改时间变化会立即重检。
-- **容器健康检查覆盖 SQLite**：Dockerfile 与 Compose 改探测 `/api/ready`；`/api/health` 继续只表示进程存活。就绪结果缓存 5 秒，限制高频请求造成的探针写放大。
+- **品牌视觉规范自动编译（`brand_rules.py` + `brand-designer.mjs`）**：
+  - **双字体字阶与通透构图**：强制主标题/条目名/价格数字采用高质感衬线/商业美术字（价格字号 `≤ 0.68 × 主标题`），正文说明采用细字重黑体；严禁两段式生硬割裂或大面积死黑压底，支持一键出纯净无字底图（供 Canva / PS 二次排版）。
+  - **四变体官方透明 Logo 与产品 ID 确定性合成（`logo-placement.mjs`）**：内置标准/紧凑 × 正片深色字/深底反白字 4 款官方透明资产，按画面左上角底色亮度与画幅比例自动择优并校验 `≥ 1/2 A` 安全边距（重采样后已有官方 Logo 自动识别防重贴）；右上角 `ID:xxxx` 以 60% 不透明度常规细黑体与 Logo 水平中线精准对齐（对客用车介绍图自动豁免 ID）。
+- **全球 20 套高定大片组合引擎（`global-templates.mjs`）**：覆盖极地邮轮、日本东方四时、丝路古文明、非洲荒野游猎、欧洲雪山庄园、海岛顶奢酒店、名校亲子澳新及秘境山居等 8 大业务板块，支持实时切换 **5 种下半部信息版式 × 6 档大师摄影光影 × 5 种主标题美术字**，提供“↻ 换灵感”与“清空填新词”防旧示范词残留保护。
+- **前后端双重“防许愿式一句话出图”护栏**：自动识别过短、缺少画面支点的许愿式输入，支持前端一键展开导演级构图提示词或匹配目的地样板；后端在严禁编造虚假天数、酒店与报价的前提下，自动补齐前中远三层景深、自然黄金光影与杂志留白结构。
 
-- **简洁模式壳层统一**：顶栏、状态、预览和页脚使用既有 Arco token 重做；专业模式除模式按钮和“我的收藏”需求文案外保持原像素。
-- **编辑 Logo 缩放检测闭环**：检测坐标按源画布到结果画布的宽度比例缩放，缺失尺寸会先补齐；保留判定记录匹配率、像素数、阈值和候选关联，便于追查误判。
-- **蒙版与错误边界加固**：PNG-8 `tRNS` 蒙版恢复逐像素保留；空 `param` 可继续触发候选数降级；深层错误体和 Pillow 解压炸弹异常均受控处理。
-- **收藏与聊天状态诚实**：“团队灵感流”改为“我的收藏”，可见共享图片支持各自收藏；取消筛选会同步隐藏说明，聊天轮询不重绘未变化消息且隔离跨房间和乱序状态。
-- **行程图稳定性提升**：字体子集失败会继续尝试候选目录，SVG 渲染移出事件循环，长标题和副标题分档缩小并安全截断。
-- **多图结果数量透明**：Responses 请求多张但上游少返回时，结果区明确显示请求数和返回数。
+### 1.3 推广图 `1280×720` 图层合成工作台（`promo.py` + `promo-composer.mjs`）
 
-- **模式切换更醒目**：简洁模式和专业模式的切换按钮使用主绿色与白色图文，在桌面和移动端都更容易识别。
+专为标准化 `16:9`（`1280×720px`）横版投放与宣发物料打造的前后端协同图层合成器：
 
-- **避免重采样后的 LOGO 重复叠加**：已有官方 LOGO 即使被上游缩放并产生少量像素位移，也会在严格颜色阈值下识别并保留，不再另贴第二枚 LOGO。
+- **双底图入口**：
+  1. **一句话提示词生底图**（`POST /api/promo/generate-background`）：顾问只需输入简短画面主题（如“挪威极光与冰原海岸”），系统自动编译为最高优先级**零文字纯摄影底图**，并按所选排版注入**左文右景 / 右文左景 / 全景通透**负空间构图，Lanczos 无损拟合为精确 `1280×720`。
+  2. **本地图片上传 / 拖拽 / `Ctrl+V` 粘贴**：非 `16:9` 原图自动按 `object-fit: cover` 无变形铺满画布，支持 `1.00x–2.20x` 无级缩放与底图视野拖拽平移。
+- **设计师强约束实时 Canvas 交互**：
+  - **四周红框安全区**：精确锁定 **左 `60px`、右 `60px`、上 `76px`、下 `67px`**（安全区 `x ∈ [60, 1220], y ∈ [76, 653]`）；编辑态展示半透明红框与尺寸标注及中线磁吸辅助线，**下载与保存时 100% 自动剥离红框**，且所有文案图层鼠标拖放硬性钳制不越界。
+  - **三行可拖放文案层**（可选 **思源黑体 / 思源宋体**，支持单层独立拖放或“三行文案整组联动拖放”）：① **大标题**字号锁定 `72px–150px`；② **小标题/背书行**最小字号锁定 `≥ 30px`（`30px–60px`）；③ **行动号召行**（默认 `#E64106` 橙红胶囊按钮 `找 6 人游定制 →`）最小字号锁定 `≥ 30px`。
+  - **两项必含固定元素**：① 顶部带 `®` 注册商标的 **6人游®定制旅行** 官方四变体矢量提取 Logo（支持**顶部居左 / 顶部居中 / 顶部居右**及自动随背景明暗切换）；② 底部合规亮证 `北京六人游国际旅行社股份有限公司/许可文号:旅发(2016)22号`（**强制锁定思源黑体 · `25px` 不可改动**，支持**底部居左 / 底部居右**）。
+- **严格 `< 500KB` 高清 JPG 导出与归档**：浏览器端直接下载与服务端 `POST /api/promo/save` 归档入库均采用自适应质量阶梯编码（上限锁定 `490,000 Bytes`，高画质段启用 `4:4:4` 无损色度采样保持橙色按钮与绿色图形标边缘锐利）。
 
-- **行程图按需嵌入标题字体**：仅打包本次标题和日期实际使用的字形，保留原字体效果，同时显著降低 SVG 体积和客户浏览器解码压力。
+### 1.4 行程路线 2.0：真 GIS 地理定位 + 高定微缩地标手绘地图（`gazetteer.py` + `itinerary_v2.py`）
 
-- **简洁模式可直接接收分享**：主页新增“收到分享”区块，支持刷新并直接打开同事分享的成品；新用户无需先切换到专业模式。
+- **真实世界地理坐标锁定**：内置离线 `0ms` 全球核心旅游城市、秘境、卫星城与顶奢酒店坐标及微缩地标库（`gazetteer.py`），结合空间连续性在线 GIS 地理编码（Nominatim / 高德 / Mapbox）与真实 Web Mercator 海岸线地形瓦片拼接蓝图，彻底消除 AI 凭空捏造海岸线或颠倒南北东西方位的问题。
+- **驻点智能清洗与聚合**：自动剥离远途国内出发门户城市（如欧洲环线自动剥离“北京/上海”往返段）、归并卫星住宿区（如“梅斯特雷”归并入“威尼斯”、“坐忘林”归并入“二世谷”）、识别单日往返支线并保持 `1..N` 严格连续编号。
+- **2 秒免费真 GIS 点位核对 + 四大高定画风**：生成付费手绘地图前，可先 **2 秒免费预览真实 GIS 蓝图** 并通过驻点胶囊实时增删点位；支持自动匹配或手选 **「全景高定手绘地图版」** 与 **「上地图 + 下路书杂志概览版」** 双版式，内置 **凝脂浮雕·高定杂志风、晴空水彩·蔚蓝手绘风、传世羊皮·古典探险风、极夜流金·奢华黑金风** 4 套审美体系，出图后支持「真 GIS 蓝图 vs 高定手绘成图」双图联动同步缩放对比。
 
-- **局部改图保留蒙版外原图**：服务端按 OpenAI 蒙版语义合成最终图片，透明区域采用编辑结果；PNG 成品的非透明区域逐像素保留输入原图。
+### 1.5 图像编辑、智能双检与团队协作治理
 
-- **避免重复叠加官方 LOGO**：发现标准位置已有官方透明 PNG 时直接保留原文件，不重复贴入、不重新编码；新贴入时仍默认锁定左上标准位置，只在安全区复杂度明显改善时移动。
+- **原比例保护与像素级蒙版编辑**：编辑模式默认自动继承输入源图宽高比（防止横图被误压为竖版海报）；支持双槽“左风格模板 + 右实拍素材”参考生图、“基于当前结果延展”以及 PNG 透明蒙版局部重绘（服务端对蒙版外非透明区域逐像素保留原图），并提供无上限长度的版本链追溯。
+- **AI 版权风险与文字一致性自动双检**：出图后后台异步校验画面版权风险与用户文案逐字准确度；编辑模式自动对“编辑前 / 编辑后”双图分别转写比对，提示未被要求改动却发生漂移的文字。
+- **Team Chat 部门群协作与站内分享**：按公司/部门隔离的站内实时群聊、未读角标、群公告、部门共享参考资产库、站内成品定向分享与个人收藏夹。
+- **独立四标签管理员控制台（`admin-console.mjs`）**：涵盖 **用户与组织管理（支持搜索与一键调岗审计）、密码重置审批与 Bug 反馈处理、全员满意度与出图统计看板、全局模型与通道路由诊断**。
 
-- **完整展示真实输出比例**：结果预览与候选缩略图使用完整包含布局，纵向或横向图片不再被工作区网格裁切。
+---
 
-- **正常页面刷新不再误限流**：业务 API 仍受每分钟总配额保护，5 秒 burst 只约束写请求；生成完成后的统计刷新、工作区重载和作品列表读取不会互相挤占短时写入配额。
+## 二、系统架构与源码模块地图
 
-- **多候选兼容参数路径**：上游若以 `tools[0].n` 等嵌套参数路径拒绝候选数量，自动去掉 `n` 并并发补齐候选；结构化识别只针对候选数字段，不会误重试内容审核错误。
+### 2.1 分层架构图
 
-- **上游参数错误不再误报审核**：`invalid_mask_image_format` 会提示客户改用像素尺寸一致的标准 PNG，不再仅因通用 `image_generation_user_error` 类型就提示“内容审核未通过”；明确的内容政策 code 和文案仍会正确分类。
+```mermaid
+flowchart LR
+  subgraph Client["浏览器零构建前端 (static/)"]
+    UI["双模式壳层 index.html + styles.css"]
+    AppJS["核心控制器 app.js"]
+    MJS["专职 ES 模块 (*.mjs)<br/>品牌规范 / 全球20母版 / 推广图合成<br/>Logo寻优 / 预览 / 管理台"]
+    UI --> AppJS --> MJS
+  end
 
-- **Responses 候选数量收敛**：强制使用图像工具、关闭并行工具调用并把请求数量写入提示词；上游仍越界时在落盘前按 `sample_count` 截断，避免单图任务意外生成 6 张候选并拖到数百秒，同时不再为非官方 `n` 参数自动重发付费请求。
+  subgraph Gateway["FastAPI 安全与治理网关 (src/picgen/)"]
+    MW["六层中间件链<br/>RequestID / SecurityHeaders / BodyLimit<br/>RateLimit / ProxyAuth / CORS"]
+    Routes["统一业务路由 routes.py"]
+    Engines["五大领域引擎<br/>brand_rules / recipes / promo<br/>itinerary_v2 + gazetteer"]
+    Store["持久化与审计<br/>auth.py (SQLite WAL)<br/>storage.py (原子落盘)"]
+    Notify["异步通知中心 notifications.py<br/>Telegram / SMTP / Webhook"]
+    MW --> Routes
+    Routes --> Engines
+    Routes --> Store
+    Routes --> Notify
+  end
 
-- **简洁模式尺寸提示**：上游返回不同画幅时继续保留完整原图，并在结果按钮上方直接显示请求尺寸、实际尺寸和未缩放说明；提示随结果持久化，刷新后仍可见。
+  subgraph Upstream["外部上游服务"]
+    ImgAPI["OpenAI 兼容图像网关<br/>/v1/images/generations<br/>/v1/images/edits"]
+    RespAPI["Responses & Files 网关<br/>/v1/responses + /v1/files"]
+    GIS["GIS 地理与瓦片服务<br/>离线 Gazetteer / Nominatim / AMap / Mapbox"]
+  end
 
-- **分享成功反馈可见**：站内分享完成后，清空接收人选择不会再覆盖成功状态，客户可以明确看到实际分享人数。
-
-- **并发认证加固**：旧密码校验、账号锁复核和会话创建绑定在同一事务中，密码重置或并发锁定后不再产生有效旧密码会话；不同格式头像并发上传也不会互相删除。
-- **尺寸重试按画幅选优**：上游多次返回错误尺寸时，优先保留最接近目标画幅和尺寸的候选，不再误选像素更多但方向错误的图片；额外调用次数和失败原因会写入图片元数据。
-- **前端异步状态隔离**：会话过期会取消未完成的提示词确认，候选切换会作废旧版权/文字检查，历史参数重跑不会覆盖当前工作区草稿。
-- **存储与格式边界修复**：派生图写入当天目录并清理危险文件名，保留期扫描不跟随符号链接，JPEG EXIF 方向和 SVG 非法 XML 字符得到正确处理。
-- **通知不再阻塞提交**：Bug 通知先记录 `pending` 后在后台更新结果，异常会被消费和记录，进程停机时执行限时收尾。
-
-- **统一生图入口**：生成、参考图、延展和编辑统一提交 `/api/image-jobs`，由服务端根据尺寸、模式和输入图选择 Images Generate、Images Edit 或 Responses，前端不再自行猜测调用路径。
-- **模型信息分权展示**：普通用户工作台不再展示或提交模型、通道、接口和思考等级；管理员高级设置可覆盖这些参数，并可在任务中心查看实际执行的 transport、model 和 reasoning effort。
-- **实际执行记录一致**：任务完成时用上游真实执行信息更新 `generation_jobs`，避免页面显示 `gpt-image-2`、任务表记录 `gpt-5.5`、实际请求却使用 `gpt-5.6-sol` 的不一致。
-- **精确尺寸服务端路由**：`1088x2240`、`3840x2160` 和其它合法非 Images 原生尺寸自动走 Responses + `gpt-6-astra` + `reasoning.effort=xhigh`；Images 原生尺寸按是否有输入图选择生成或编辑接口。
-- **Responses 旧模型彻底退役**：修复 IndexedDB 工作区快照在设置迁移后再次写回 `gpt-5.5`；数据库升级到 schema v13，前端同步迁移本地设置和工作区，服务端对所有入口无条件把精确旧默认值归一化为 `gpt-5.6-sol`。
-- **LOGO 标准位置优先**：官方 LOGO 默认固定在左上标准位置，只有候选区域的归一化复杂度同时达到绝对和相对改善阈值才会移动；评分覆盖扩大后的安全区，并提高 LOGO 本体区域权重，惩罚邻近文字和高密度边缘。
-- **Responses 运行时配置**：现有用户保存的旧默认 `gpt-5.5` 会一次性迁移到 `gpt-5.6-sol`；默认思考等级通过 `PICGEN_DEFAULT_RESPONSES_REASONING_EFFORT` 配置，当前为 `xhigh`，无需重新改代码。
-- **编辑前后文字对比**：编辑模式自动把"编辑前/编辑后"两张图分别转写并程序化比对，未被要求修改的
-  文字发生变化会立即在文字一致性面板提示（个别形近字可能超出自动识别能力，面板会注明需人工复核）。
-- **无标签提示词也做文字校验**：提示词里没有"标题：/亮点："等标签时（表格、自由排版很常见），
-  文字一致性检查不再空转放行，而是把完整提示词原文作为文字来源逐字核对成图。
-- **版本历史不再受图库规模限制**：改为按版本链查询，图片超过 200 张后新图的版本记录不再 404。
-- **候选图 ID 精确对齐**：上游返回不可用候选时不再错位挂接 `generated_image_id`，杜绝反馈/收藏/LOGO
-  成品写错记录；全占位响应会明确报错而不是"成功但没图"。
-- **成功通知移出请求路径**：Telegram 通知改为后台发送并自动重试瞬时失败，生图完成不再被通知超时拖慢。
-- **路线图排版加固**：国家大字和站点签条互不遮挡，签条不再压住其他站点的路线圆点；日期完整显示。
-- **一批健壮性修复**：`.env.example` 逗号写法不再崩溃启动、空 Bearer 头返回 401 而非 500、
-  上游连接被掐断正确重试、保留期清理不再提前一天删图、关闭登录时路线图/匿名保存可用等。
-- **透明 LOGO 成品**：最终成品只叠加官方透明 PNG，不再因为深色或复杂背景自动绘制半透明底板；Telegram 通知默认超时提高到 15 秒并记录可诊断的失败类型。
-- **标题/正文文字分层**：主标题在逐字准确和高识别度前提下，允许商业美术字、手写标题、立体描边、金属或笔刷字效；正文、地名、日期、序号、说明和贴士继续严格清晰逐字。
-- **严格尺寸兜底**：普通海报、编辑图和 Responses 图像工具仍会把用户选择的 `size` 传给上游；若上游按比例降采样，PicGen 会在本地用高质量 cover fit 保存为请求的精确画布，并在响应 metadata 里保留 `upstream_actual_size` 便于排障。路线图仍可按行程内容推测构图尺寸。
-- **默认最高图片质量**：OpenAI Images / Responses 图像工具默认发送 `quality: "high"`，兼容 `gpt-image-2` 的官方最高质量参数。
-- **异步 + 连接池**：底层用 `httpx.AsyncClient`，含连接池、分段超时、指数退避重试。
-- **类型化校验**：所有请求/响应走 Pydantic v2 模型，参数错误统一以中文报错返回。
-- **结构化日志**：`logging` + 自定义格式（console / json 双模式），所有日志自动带 `request_id`，
-  并对 `api_key / authorization / proxy_auth_token` 等敏感字段自动脱敏。
-- **请求中间件**：
-  - `RequestIdMiddleware` — 生成或透传 `X-Request-ID`
-  - `SecurityHeadersMiddleware` — `X-Content-Type-Options / X-Frame-Options / Referrer-Policy / Permissions-Policy / Cache-Control`
-  - `BodySizeLimitMiddleware` — 拒绝超大请求（默认 64 MB）
-  - `RateLimitMiddleware` — 滑动窗口限流（默认业务 API 120 req/min + 写请求 20 burst/5s）
-  - `ProxyAuthMiddleware` — 可选 Bearer / `X-Proxy-Token` 鉴权
-  - `CORSMiddleware` — 配置化跨域
-- **原子化落盘**：图片与 sidecar JSON 用临时文件 + rename 写入，崩溃不留半截文件；核心生成、
-  反馈、分享和取图送达数据会进入 SQLite，便于管理员后续审计。
-- **健康分级**：`/api/health` 仅看进程存活；`/api/ready` 联动客户端、输出存储、SQLite 与数据库文件系统、版本号。
-- **Telegram 统一通知**：可配置 Telegram Bot 接收后台/上游异常、成功生图、Bug 反馈和找回密码申请；
-  消息以 `【PicGen｜分类】` 开头，Telegram 列表里可直接区分事件类型和关键标题。
-- **旅行提示词标签**：生成提示词下方的快捷标签改为“高级旅行 / 精致海报 / 酒店质感 /
-  山野度假 / 电影光影 / 色彩克制”，更贴近 6 人游当前常用出图方向。
-- **账号自助维护**：普通用户可登录后自助修改密码；忘记密码优先走邮箱自助重置，没有邮箱或
-  SMTP 不可用时仍会通知管理员，且对外保持枚举安全。
-- **交付一致性**：请求集成 6 人游 LOGO 时，成品保存完成前下载按钮会进入处理中状态，避免误下无 LOGO 底图。
-- **精准路线图**：AI 只负责高级漫画地图底图，最终路线、编号、日期和地点文字由程序按真实坐标覆盖；
-  手动尺寸优先，只有选择“自动比例”时才会根据真实经纬度自动选择横版、竖版或方图。
-- **私有文件缓存**：鉴权后的 `/files/...` 图片使用 private cache 指令，避免共享代理缓存私有交付物。
-- **会话清理**：后台保留循环会定期清理过期登录会话，避免 sessions 表长期只增不减。
-- **OpenAPI**：默认开启 `/api/docs`（Swagger）与 `/api/openapi.json`。
-- **生产级 CLI**：支持 `--workers / --log-level / --log-format / --reload / --prune-now / --print-config`。
-- **容器化**：`Dockerfile` 多层缓存 + 非 root 用户 + healthcheck；`docker-compose.yml` 直接可跑。
-
-## 启动
-
-### 本地（开发）
-
-```bash
-./scripts/bootstrap.sh          # uv sync
-./scripts/dev.sh                # 自动重载
+  Client <-->|"同源 Cookie / Bearer + JSON"| MW
+  Routes -->|"httpx 连接池 (非幂等计费保护)"| ImgAPI
+  Routes -->|"SSE 流解析 / 独立上传连接"| RespAPI
+  Engines --> GIS
 ```
 
-默认监听 `http://127.0.0.1:8000`，OpenAPI 文档在 `http://127.0.0.1:8000/api/docs`。
+### 2.2 源码目录职责速查
 
-### 本地（生产单机）
+| 路径 | 职责说明 |
+| --- | --- |
+| `src/picgen/main.py` / `cli.py` | FastAPI 应用工厂、生命周期管理（连接池、后台过期清理、停机通知收尾）与生产 CLI 入口 |
+| `src/picgen/config.py` | 基于 `Pydantic Settings` 的类型化运行时配置、安全校验与脱敏导出 |
+| `src/picgen/middleware.py` | `X-Request-ID` 注入、安全响应头、请求体大小限制、读写分级滑动窗口限流、代理 Token 鉴权 |
+| `src/picgen/routes.py` / `schemas.py` | 60+ REST 接口编排、Pydantic v2 中文错误翻译、服务端参数托管与尺寸自适应归一化 |
+| `src/picgen/brand_rules.py` / `recipes.py` | 6人游海报设计规范 `v1.9.2` 编译、防许愿构图增强护栏、简洁模式场景配方定义 |
+| `src/picgen/promo.py` | 推广图 `1280×720` 无字摄影底图负空间提示词编译、Lanczos 拟合与 `<500KB` `4:4:4` JPG 编码器 |
+| `src/picgen/itinerary_v2.py` / `gazetteer.py` | 行程路线 2.0 离线全球旅游坐标/地标库、驻点智能归并、Web Mercator 真实地形蓝图与手绘重绘指令 |
+| `src/picgen/itinerary_map.py` | 经典 SVG/PNG 矢量路线图投影、字体按需子集化与跨日界线航线解缠 |
+| `src/picgen/auth.py` | SQLite WAL 认证与业务数据库（21 张表、schema 自动迁移、PBKDF2 锁外哈希、组织隔离授权） |
+| `src/picgen/storage.py` / `readiness.py` | 临时文件 + `os.replace` 原子图片与 sidecar 落盘、路径穿越防御、SQLite + 文件系统双写就绪探针 |
+| `src/picgen/upstream/` | `httpx.AsyncClient` 封装、增量 SSE 解析、`/v1/files` 连接隔离、非幂等计费请求前置建连恢复 |
+| `src/picgen/notifications.py` / `redaction.py` | Telegram 分级通知、阿里云/企业邮箱 SMTP 自助重置密码、企业微信/Server酱 Webhook 与全链路敏感字段脱敏 |
+| `static/app.js` / `index.html` / `styles.css` | 零构建双模式前端主控、Arco Design `--ux-*` 设计令牌体系与三视口响应式布局 |
+| `static/promo-composer.mjs` | `1280×720` 推广图实时 Canvas 合成引擎、四周红框防越界钳制、磁吸辅助线与浏览器 `<500KB` JPG 导出 |
+| `static/global-templates.mjs` / `brand-designer.mjs` | 全球 20 套高定大片母版库（三轴组合编译）与海报排版规则前端编译辅助 |
+| `static/logo-placement.mjs` | 四变体官方透明 Logo 区域复杂度评分、重采样已有 Logo 像素匹配识别与防重贴 |
+| `static/simple-preview.mjs` / `admin-console.mjs` | 简洁模式实时文案预览核对卡、独立四标签宽屏管理员控制台视图逻辑 |
+| `static/responses-settings.mjs` / `url-safety.mjs` | 本地历史模型配置平滑迁移与前端自定义 URL 安全校验 |
+| `static/logos/promo/` | 从官方带 `®` 标矢量 PDF 无损提取的 4 套 SVG + 4x Retina 透明 PNG 资产 |
+
+---
+
+## 三、快速启动与容器化部署
+
+### 3.1 环境前置要求
+
+- **Python**：`>= 3.12`
+- **包管理器**：[`uv`](https://docs.astral.sh/uv/)
+- **Node.js**：`>= 20`（仅用于 `./scripts/check.sh` 静态校验前端 ES 模块语法，**前端运行无需任何 npm 依赖或打包构建**）
+- **Docker**（容器部署时）：Docker Engine + Docker Compose V2（`docker compose`）
+
+### 3.2 本地开发启动
 
 ```bash
-./scripts/serve.sh              # 多 worker、JSON 日志
+cp .env.example .env
+# 编辑 .env，至少填入 PICGEN_DEFAULT_API_KEY 与本地 PICGEN_ADMIN_PASSWORD
+
+./scripts/bootstrap.sh          # 执行 uv sync 安装锁定依赖
+./scripts/dev.sh                # 启动热重载开发服务
 ```
 
-可通过环境变量覆盖：
+默认监听 `http://127.0.0.1:8000`：
+- Web 工作台：`http://127.0.0.1:8000`
+- Swagger OpenAPI 文档：`http://127.0.0.1:8000/api/docs`
+- 就绪探针：`http://127.0.0.1:8000/api/ready`
+
+### 3.3 本地或裸机生产运行
 
 ```bash
 PICGEN_HOST=0.0.0.0 \
-PICGEN_PORT=8080 \
-PICGEN_WORKERS=4 \
+PICGEN_PORT=8000 \
+PICGEN_WORKERS=1 \
 PICGEN_LOG_FORMAT=json \
 ./scripts/serve.sh
 ```
 
-### Docker
+> **注意**：当启用本地 SQLite 会话与限流状态时，单实例部署建议保持 `--workers 1`（基于 `asyncio` + `anyio` 线程池已支持高并发非阻塞上游 I/O，同时避免多进程内存限流桶分裂与 SQLite 写锁竞争）。
+
+CLI 支持的全部运维参数：
 
 ```bash
-docker build -t minorli/picgen:0.1.69 .
-docker run --rm -p 8000:8000 \
-  -v picgen-data:/app/data \
-  minorli/picgen:0.1.69
+uv run picgen --print-config    # 打印脱敏后的生效配置并退出
+uv run picgen --prune-now       # 按 PICGEN_STORAGE_RETENTION_DAYS 立即执行一次过期图片清理
+uv run picgen --host 0.0.0.0 --port 8000 --workers 1 --log-format json --log-level INFO
 ```
 
-或：
+### 3.4 Docker 与 Docker Compose V2 部署
+
+直接通过 Docker Compose 启动（推荐）：
 
 ```bash
 docker compose up -d
 ```
 
-发布镜像按 `openai-shelf` 的 Docker Hub 命名方式：
+或使用单容器运行：
 
 ```bash
-./scripts/docker-build-push.sh
+docker build -t minorli/picgen:0.1.84 .
+docker run -d --name picgen \
+  -p 8000:8000 \
+  -e PICGEN_ADMIN_PASSWORD="your-strong-admin-password" \
+  -e PICGEN_DEFAULT_API_KEY="sk-your-upstream-key" \
+  -v picgen-data:/app/data \
+  --restart unless-stopped \
+  minorli/picgen:0.1.84
 ```
 
-默认会构建并推送 `minorli/picgen:0.1.69`。也可以覆盖：
+构建并推送多标签镜像到镜像仓库：
 
 ```bash
-IMAGE=minorli/picgen VERSION=0.1.69 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
+./scripts/docker-build-push.sh --tag minorli/picgen:latest
+# 或覆盖参数：
+IMAGE=minorli/picgen VERSION=0.1.84 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
 ```
 
-镜像不会包含 `.env`、本地用户库或历史图片。容器内置 `HEALTHCHECK` 探测 `/api/ready`，以非 root
-用户 `picgen` 运行。`docker-compose.yml` 使用 `picgen-data` volume 保存 `/app/data`，因此注册用户、
-用量统计和落盘结果会在容器重启后继续保留。
+容器镜像设计要点：
+- **零敏感信息入镜**：源码目录的 `.env`、`data/` 与历史图片均被 `.dockerignore` 排除；容器内 `PICGEN_ENV_FILE` 默认指向持久化卷中的 `/app/data/.env`。
+- **最小权限与真就绪探针**：以非 root 用户 `picgen`（`UID/GID 10001`）运行，`HEALTHCHECK` 探测 `/api/ready`（同时校验进程、HTTP 客户端、输出目录写权限与 SQLite `quick_check`）。
 
-容器内默认固定三条上游 URL：
+### 3.5 生产环境零中断升级与 SQLite WAL 在线热备规范
 
-- `https://sub.tidba.com/v1/images/generations`
-- `https://sub.tidba.com/v1/images/edits`
-- `https://sub.tidba.com/v1/responses`
+生产数据库启用了 **SQLite WAL 模式**（依赖同一挂载与 IPC 命名空间下的 `-shm` 共享内存索引）。升级容器前请严格遵守以下零损切换流程：
 
-普通用户不接触 API Key、模型或上游地址。部署时应设置全站服务端 Key：运行容器时传入
-`PICGEN_DEFAULT_API_KEY`，或在持久化 volume 的 `/app/data/.env` 中写入该变量。管理员高级设置仅用于诊断或
-切换自定义提供者；自定义 Key 只会发送给本次实际选中的自定义端点，不会串用到默认提供者。一个 Key 只能覆盖
-同一 scheme、host 和 port 的自定义端点；多个不同提供者必须分开配置。
+1. **确认无运行中生图任务**（若 `running > 0`，等待任务自然结束）：
+   ```bash
+   docker exec -i picgen /app/.venv/bin/python -c '
+   import sqlite3
+   con = sqlite3.connect("/app/data/auth.sqlite3")
+   print("running_jobs =", con.execute("SELECT COUNT(*) FROM generation_jobs WHERE status=\"running\"").fetchone()[0])
+   '
+   ```
+2. **在运行中容器同一命名空间内执行在线热备并校验完整性**（**严禁在容器运行期间从宿主机直接打开宿主机挂载路径下的 `auth.sqlite3`**）：
+   ```bash
+   docker exec -i picgen /app/.venv/bin/python -c '
+   import sqlite3
+   src = sqlite3.connect("/app/data/auth.sqlite3")
+   dst = sqlite3.connect("/tmp/auth-backup.sqlite3")
+   with dst:
+       src.backup(dst)
+   assert dst.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+   dst.close(); src.close()
+   '
+   docker cp picgen:/tmp/auth-backup.sqlite3 ./backups/auth-pre-upgrade.sqlite3
+   docker exec picgen rm -f /tmp/auth-backup.sqlite3
+   ```
+3. **备份 `docker-compose.yml`、更新镜像版本号并平滑重建**：
+   ```bash
+   docker compose pull && docker compose up -d
+   curl -fsS http://127.0.0.1:8000/api/ready
+   ```
 
-## 配置
+---
 
-所有配置走 `Pydantic Settings`，可通过环境变量或 `.env` 文件提供。完整模板见
-[`.env.example`](.env.example)。容器镜像把 `PICGEN_ENV_FILE` 指向 `/app/data/.env`，便于把运行期配置
-放在持久化 volume 中；源码目录里的 `.env` 不会被打进镜像。常用项：
+## 四、完整环境变量配置参考
 
-| 变量 | 说明 | 默认 |
+所有配置均通过 `PICGEN_*` 环境变量或 `.env` 文件加载（完整示例见 [`.env.example`](.env.example)）：
+
+### 4.1 上游模型与通道路由
+
+| 变量 | 说明 | 默认值 |
 | --- | --- | --- |
-| `PICGEN_DEFAULT_API_KEY` | 服务端默认上游 key（浏览器留空即用此值） | 空 |
-| `PICGEN_DEFAULT_GENERATE_URL` / `PICGEN_DEFAULT_EDIT_URL` / `PICGEN_DEFAULT_RESPONSES_URL` | 上游接口 URL | Tidb 兼容代理 |
-| `PICGEN_DEFAULT_MODEL` / `PICGEN_DEFAULT_RESPONSES_MODEL` | 默认模型 | `gpt-image-2.5-sunburst` / `gpt-6-astra` |
-| `PICGEN_DEFAULT_RESPONSES_REASONING_EFFORT` | `gpt-5.6-sol` 默认思考等级，可选 `low/medium/high/xhigh/max/ultra`；其它模型为兼容性不发送该字段 | `xhigh` |
-| `PICGEN_DEFAULT_SIZE` | 默认生图尺寸；当前按 6 人游主场景设置 | `1088x2240` |
-| `PICGEN_UPSTREAM_TIMEOUT_SECONDS` | 单次上游请求总超时 | 1200 |
-| `PICGEN_UPSTREAM_MAX_RETRIES` | 5xx / 网络瞬时错误重试次数 | 2 |
-| `PICGEN_SIZE_MISMATCH_MAX_RETRIES` | 上游按比例缩小返回时自动重新生成的次数（仅精确尺寸+单张；保留最接近目标的一次结果）。上游确定性缩小时开重试只会重复扣费，默认关闭 | 0 |
-| `PICGEN_UPSTREAM_MAX_CONNECTIONS` | 连接池上限 | 64 |
-| `PICGEN_RATE_LIMIT_PER_MINUTE` / `PICGEN_RATE_LIMIT_BURST` | 限流配额 | 120 / 20 |
-| `PICGEN_MAX_REQUEST_BODY_BYTES` / `PICGEN_MAX_IMAGE_BYTES` | 请求与图片大小上限 | 64 MB / 32 MB |
-| `PICGEN_CORS_ALLOW_ORIGINS` | 允许跨域来源（逗号分隔，空=禁用 CORS） | 空 |
-| `PICGEN_PROXY_AUTH_TOKEN` | 可选 Bearer 鉴权 token；未设置则不校验 | 空 |
-| `PICGEN_AUTH_ENABLED` | 启用应用内账号登录 | `true` |
-| `PICGEN_SELF_REGISTRATION_ENABLED` | 允许用户自助注册；生产环境默认关闭 | `false` |
-| `PICGEN_ALLOW_ANONYMOUS_EXECUTION_OVERRIDES` | 关闭登录时允许浏览器覆盖上游 URL、Key、模型和 reasoning；仅限可信本地环境 | `false` |
-| `PICGEN_ADMIN_USERNAME` / `PICGEN_ADMIN_PASSWORD` | 内置管理员账号；生产环境必须设置管理员密码 | `admin` / 空 |
-| `PICGEN_PUBLIC_BASE_URL` | 生成密码重置邮件链接时使用的公网地址 | 请求来源 |
-| `PICGEN_SMTP_HOST` / `PICGEN_SMTP_PORT` | SMTP 主机与端口 | 空 / `465` |
-| `PICGEN_SMTP_USERNAME` / `PICGEN_SMTP_PASSWORD` | SMTP 登录账号与授权码/密码 | 空 |
-| `PICGEN_SMTP_FROM_EMAIL` / `PICGEN_SMTP_FROM_NAME` | 发件人地址与名称 | 空 / `PicGen` |
-| `PICGEN_SMTP_USE_TLS` / `PICGEN_SMTP_STARTTLS` | SMTP SSL 或 STARTTLS | `true` / `false` |
-| `PICGEN_PASSWORD_RESET_TOKEN_MINUTES` | 邮箱重置链接有效期 | `30` |
-| `PICGEN_BUG_REPORT_WEBHOOK_URL` | 可选兼容 webhook；未配置 Telegram 时用于 Bug 反馈/找回密码通知 | 空 |
-| `PICGEN_BUG_REPORT_WEBHOOK_KIND` | webhook 类型：`wecom` / `serverchan` / `generic` | `wecom` |
-| `PICGEN_ERROR_ALERT_TELEGRAM_BOT_TOKEN` / `PICGEN_ERROR_ALERT_TELEGRAM_CHAT_ID` | Telegram 通知；用于后台异常、成功生图、Bug 反馈和找回密码申请 | 空 |
-| `PICGEN_TRUST_FORWARDED_FOR` | 反向代理后启用，用 `X-Forwarded-For` 作为客户端 IP | `false` |
-| `PICGEN_STORAGE_RETENTION_DAYS` | 输出按天清理（0=保留） | 0 |
-| `PICGEN_LOG_LEVEL` / `PICGEN_LOG_FORMAT` | 日志等级 / `console`\|`json` | `INFO` / `console` |
+| `PICGEN_DEFAULT_API_KEY` | 服务端托管的默认上游 API Key（普通用户无感知） | 空 |
+| `PICGEN_DEFAULT_GENERATE_URL` | 上游 Images 生图端点 | `https://sub.tidba.com/v1/images/generations` |
+| `PICGEN_DEFAULT_EDIT_URL` | 上游 Images 编辑端点 | `https://sub.tidba.com/v1/images/edits` |
+| `PICGEN_DEFAULT_RESPONSES_URL` | 上游 Responses 多模态端点（同源自动推导 `/v1/files`） | `https://sub.tidba.com/v1/responses` |
+| `PICGEN_DEFAULT_MODEL` | 默认图像生成/编辑模型（`.env.example` 与生产 Compose 推荐 `gpt-image-2.6-sunburst`） | `gpt-image-2.6-sunburst`（代码回退 `gpt-image-2.5-sunburst`） |
+| `PICGEN_DEFAULT_RESPONSES_MODEL` | 默认识图质检、坐标推理与 Responses 主模型 | `gpt-6-astra` |
+| `PICGEN_DEFAULT_RESPONSES_REASONING_EFFORT` | Responses 推理强度（`low / medium / high / xhigh / max / ultra`） | `xhigh` |
+| `PICGEN_DEFAULT_SIZE` | 默认海报画幅尺寸 | `1088x2240` |
+| `PICGEN_PREFER_IMAGES_FOR_GENERATION` | 普通无参考图生图优先直连 `/v1/images/generations` | Compose 默认 `true` |
+| `PICGEN_PREFER_IMAGES_FOR_EDITING` | 改图与带参考图任务优先直连 `/v1/images/edits` | Compose 默认 `true` |
 
-随时可以查看运行时实际配置：
+### 4.2 HTTP 客户端、限流与付费重试安全
 
-```bash
-uv run picgen --print-config
-```
-
-输出会自动脱敏 `default_api_key`、`proxy_auth_token` 与 Bug 反馈 webhook URL。
-
-生产环境默认关闭自助注册。系统内置 `PICGEN_ADMIN_USERNAME` 对应的管理员账号，
-`PICGEN_ADMIN_PASSWORD` 设置后会在启动时创建或更新管理员密码。管理员登录后可在“用户管理”创建账号，
-并在“组织与部门”先添加公司/部门，再用用户 ID 将账号分配到相应组织。确需开放自助注册时，显式设置
-`PICGEN_SELF_REGISTRATION_ENABLED=true` 并重启服务；使用 Docker Compose 时可在部署环境或 Compose 的
-`.env` 文件中设置。自助注册的新账号仍不属于任何组织，必须由管理员分配。普通用户只能查看自己的用量；
-管理员可以查看所有用户用量、结果满意度反馈、Bug 反馈并维护用户。
-
-即使关闭 `PICGEN_AUTH_ENABLED`，执行参数覆盖默认仍是关闭的，必须由服务端提供上游 Key 和 URL。只有完全可信的
-本地开发环境才应启用 `PICGEN_ALLOW_ANONYMOUS_EXECUTION_OVERRIDES=true`；启用后页面会显示高级设置。管理员若填写
-自定义上游 URL，必须同时填写该上游自己的 API Key，PicGen 不会把服务端默认 Key 自动发送到其它地址。
-
-忘记密码支持邮箱自助重置。用户在 Profile 里填写邮箱后，提交“忘记密码”会收到一次性重置链接；
-链接默认 30 分钟有效，成功重置后会清掉该用户其它会话。为避免账号枚举，接口无论账号是否存在都返回同一句
-提示；没有邮箱、SMTP 未配置或邮件发送失败时，系统仍会把找回申请发给管理员作为兜底。
-
-阿里云可用两类 SMTP 来源：
-
-- **阿里云邮件推送 DirectMail**：先在控制台完成发信域名、SPF/DKIM/DMARC 和发信地址配置，再使用
-  SMTP 发信地址作为 `PICGEN_SMTP_USERNAME` 和 `PICGEN_SMTP_FROM_EMAIL`，密码填控制台生成的 SMTP
-  授权密码。常用主机为 `smtpdm.aliyun.com`，SSL 端口 `465`。
-- **阿里云企业邮箱**：用企业邮箱账号作为 `PICGEN_SMTP_USERNAME` 和 `PICGEN_SMTP_FROM_EMAIL`，
-  密码填邮箱密码或客户端授权码；SMTP 主机和端口以企业邮箱控制台为准，通常也是 SSL 465 或 STARTTLS 587。
-
-示例：
-
-```dotenv
-PICGEN_PUBLIC_BASE_URL=https://picgen.example.com
-PICGEN_SMTP_HOST=smtpdm.aliyun.com
-PICGEN_SMTP_PORT=465
-PICGEN_SMTP_USERNAME=noreply@example.com
-PICGEN_SMTP_PASSWORD=your-smtp-auth-code
-PICGEN_SMTP_FROM_EMAIL=noreply@example.com
-PICGEN_SMTP_FROM_NAME=PicGen
-PICGEN_SMTP_USE_TLS=true
-PICGEN_SMTP_STARTTLS=false
-PICGEN_PASSWORD_RESET_TOKEN_MINUTES=30
-```
-
-Bug 反馈和找回密码申请会先写入本地认证库，再优先发送到 Telegram。配置
-`PICGEN_ERROR_ALERT_TELEGRAM_BOT_TOKEN` 和 `PICGEN_ERROR_ALERT_TELEGRAM_CHAT_ID` 后，上游限流/超时/异常响应、
-后端未预期错误、成功生图摘要、Bug 反馈和需要管理员兜底的找回密码申请都会发送到该 chat；登录失败、参数校验、
-提示词为空等用户可修正错误不会刷屏。旧版企业微信/Server 酱 webhook 仍作为兼容回退：未配置 Telegram
-但配置 `PICGEN_BUG_REPORT_WEBHOOK_URL` 时，Bug 反馈和找回密码申请会走 webhook。通知正文和返回给用户的技术
-详情都会脱敏。
-用户对结果选择“满意”后，可以把图片链接、提示词、模型和备注分享给站内其他用户，接收方会在左侧
-“收到分享”里看到。
-
-## 图像通道
-
-PicGen 0.1.69 把四类图像操作统一提交给 `/api/image-jobs`，实际通道由服务端决定：
-
-| 用户操作 | 默认接口 | 默认模型 |
+| 变量 | 说明 | 默认值 |
 | --- | --- | --- |
-| Images 原生尺寸、无参考图 | `/api/image-jobs` → `/v1/images/generations` | `gpt-image-2.5-sunburst` |
-| Images 原生尺寸、含输入图 | `/api/image-jobs` → `/v1/images/edits` | `gpt-image-2.5-sunburst` |
-| `1088x2240`、`3840x2160` 或其它合法精确尺寸 | `/api/image-jobs` → `/v1/responses` | `gpt-6-astra` + `xhigh` |
+| `PICGEN_UPSTREAM_TIMEOUT_SECONDS` | 上游单次读写等待超时（秒） | `1200` |
+| `PICGEN_UPSTREAM_CONNECT_TIMEOUT_SECONDS` | 建立 TCP/TLS 连接及连接池等待超时（秒） | `15` |
+| `PICGEN_UPSTREAM_MAX_CONNECTIONS` / `PICGEN_UPSTREAM_MAX_KEEPALIVE` | 上游连接池最大连接数 / 保活连接数 | `64` / `16` |
+| `PICGEN_UPSTREAM_MAX_RETRIES` | **仅限 POST 尚未发出请求字节前的建连重试次数**及图片结果下载重试次数 | `2` |
+| `PICGEN_UPSTREAM_RETRY_BACKOFF` | 退避基准间隔（秒） | `0.75` |
+| `PICGEN_SIZE_MISMATCH_MAX_RETRIES` | 上游返回尺寸不符时自动重生成次数（默认 `0` 关闭，避免确定性降采样时重复计费） | `0` |
+| `PICGEN_UPSTREAM_USER_AGENT` | 请求上游网关使用的 User-Agent（留空使用内置桌面 Chrome UA） | 内置 Chrome UA |
+| `PICGEN_MAX_REQUEST_BODY_BYTES` / `PICGEN_MAX_IMAGE_BYTES` | 请求体上限 / 单张输入图片上限 | `64 MB` / `32 MB` |
+| `PICGEN_RATE_LIMIT_PER_MINUTE` / `PICGEN_RATE_LIMIT_BURST` | 业务 API 每分钟总配额 / 写操作 5 秒突发上限（`0` 表示不限制） | `120` / `20` |
 
-普通用户只选择任务模式和尺寸，不显示模型或通道。管理员可在高级设置里使用自动路由、优先 Images 或强制
-Responses，并覆盖模型、接口和 reasoning effort。非 Images 原生精确尺寸即使选择 Images 仍会切到 Responses，
-避免上游静默返回错误尺寸。Responses 参考图会优先上传到同源 `/v1/files` 获取 `file_id`，必要时回退内联 Base64。
-旧 `/api/generate`、`/api/edit` 和 `/api/responses-image` 仅为未刷新页面与既有客户端保留；登录后的普通用户即使
-继续提交 URL、Key、模型或 reasoning 覆盖，服务端也会忽略这些字段并使用部署配置。
+### 4.3 认证、组织权限与网络安全
 
-## 接口概览
-
-| 路径 | 方法 | 说明 |
+| 变量 | 说明 | 默认值 |
 | --- | --- | --- |
-| `/api/config` | GET | 返回前端用的配置（不含 key 明文） |
-| `/api/health` | GET | 进程健康 |
-| `/api/ready` | GET | 联动健康（输出存储、SQLite、数据库存储、HTTP 客户端、版本） |
-| `/api/image-jobs` | POST | 统一生成、参考图、延展和编辑入口，由服务端选择实际通道 |
-| `/api/generate` | POST | 调上游 Images 生成接口（默认通道） |
-| `/api/edit` | POST | 调上游 Images 编辑接口（默认通道，含参考图 / 延展 / 编辑） |
-| `/api/responses-image` | POST | 调上游 Responses + `image_generation` 工具，含 SSE 流解析（兜底通道） |
-| `/files/{relative_path}` | GET | 服务本地落盘图片（防路径穿越） |
-| `/api/usage` | GET | 登录用户用量；管理员返回全员汇总 |
-| `/api/admin/users` | GET/POST | 管理员查看/创建用户 |
-| `/api/admin/users/{user_id}` | DELETE | 管理员删除用户 |
-| `/api/feedback` | POST | 登录用户提交生成结果满意度 |
-| `/api/feedback/summary` | GET | 管理员查看满意度汇总 |
-| `/api/bug-reports` | POST/GET | 登录用户提交 Bug；管理员查看 Bug 列表 |
-| `/api/users` | GET | 登录用户获取可分享对象 |
-| `/api/shares` | POST | 登录用户分享满意结果给站内用户 |
-| `/api/shares/inbox` | GET | 登录用户查看收到的分享 |
-| `/api/docs` | GET | Swagger UI |
-| `/api/openapi.json` | GET | OpenAPI schema |
+| `PICGEN_AUTH_ENABLED` | 启用应用内账号会话认证与作品权限隔离 | `true` |
+| `PICGEN_SELF_REGISTRATION_ENABLED` | 是否开放自助注册（生产环境建议保持 `false`，由管理员分配账号与部门） | `false` |
+| `PICGEN_ADMIN_USERNAME` / `PICGEN_ADMIN_PASSWORD` | 内置管理员用户名与启动同步密码（生产环境必填强密码） | `admin` / 空 |
+| `PICGEN_AUTH_DB_PATH` | SQLite 数据库文件路径（留空默认 `<PICGEN_DATA_DIR>/auth.sqlite3`） | 空 |
+| `PICGEN_AUTH_COOKIE_NAME` / `PICGEN_AUTH_COOKIE_SECURE` | 会话 Cookie 名称 / 是否强制 HTTPS `Secure` 属性 | `picgen_session` / `false` |
+| `PICGEN_AUTH_SESSION_DAYS` | 登录会话有效期（天） | `14` |
+| `PICGEN_ALLOW_ANONYMOUS_EXECUTION_OVERRIDES` | 关闭登录时是否允许前端覆盖 URL/Key/模型（仅限本机可信调试） | `false` |
+| `PICGEN_PROXY_AUTH_TOKEN` | 可选外层网关 Bearer / `X-Proxy-Token` 鉴权令牌 | 空 |
+| `PICGEN_CORS_ALLOW_ORIGINS` / `PICGEN_CORS_ALLOW_CREDENTIALS` | 允许跨域来源（逗号分隔，空=禁用 CORS） / 是否允许携带凭据 | 空 / `false` |
+| `PICGEN_TRUST_FORWARDED_FOR` | 位于可信反向代理后时开启，使用 `X-Forwarded-For` 识别客户端 IP | `false` |
 
-错误统一返回：
+### 4.4 行程路线 GIS、自助改密邮件、通知与存储清理
+
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `PICGEN_MAP_PROVIDER` | 在线地理编码提供方（`nominatim` / `amap` / `mapbox`，留空自动按已配密钥回退，优先结合离线 `gazetteer.py`） | 空（自动） |
+| `PICGEN_AMAP_KEY` / `PICGEN_MAPBOX_TOKEN` | 可选高德 Web 服务 Key / Mapbox Token | 空 |
+| `PICGEN_NOMINATIM_URL` / `PICGEN_MAP_GEOCODE_TIMEOUT_SECONDS` | Nominatim 检索地址 / 地理编码单次超时（秒） | OSM 官方地址 / `4.0` |
+| `PICGEN_PUBLIC_BASE_URL` | 生成密码重置邮件链接的公网根地址（如 `https://picgen.example.com`） | 请求 Origin |
+| `PICGEN_SMTP_HOST` / `PICGEN_SMTP_PORT` | SMTP 服务器地址与端口（如阿里云邮件推送 `smtpdm.aliyun.com:465`） | 空 / `465` |
+| `PICGEN_SMTP_USERNAME` / `PICGEN_SMTP_PASSWORD` | SMTP 登录账号与授权码 | 空 |
+| `PICGEN_SMTP_FROM_EMAIL` / `PICGEN_SMTP_FROM_NAME` | 发件人邮箱与显示名 | 空 / `PicGen` |
+| `PICGEN_SMTP_USE_TLS` / `PICGEN_SMTP_STARTTLS` | 启用 SSL 直连或 STARTTLS | `true` / `false` |
+| `PICGEN_PASSWORD_RESET_TOKEN_MINUTES` | 一次性密码重置链接有效期（分钟） | `30` |
+| `PICGEN_ERROR_ALERT_TELEGRAM_BOT_TOKEN` / `PICGEN_ERROR_ALERT_TELEGRAM_CHAT_ID` | Telegram 机器人告警与生图/反馈/找回密码统一通知配置 | 空 |
+| `PICGEN_ERROR_ALERT_TELEGRAM_TIMEOUT_SECONDS` | Telegram 推送超时（秒） | `15` |
+| `PICGEN_BUG_REPORT_WEBHOOK_URL` / `PICGEN_BUG_REPORT_WEBHOOK_KIND` | 兼容 Webhook 通知（支持 `wecom` / `serverchan` / `generic`） | 空 / `wecom` |
+| `PICGEN_STORAGE_RETENTION_DAYS` | 历史输出按天自动清理保留天数（`0` 表示永久保留） | `0` |
+| `PICGEN_LOG_LEVEL` / `PICGEN_LOG_FORMAT` | 日志级别 / 输出格式（`console` 或生产推荐的 `json`） | `INFO` / `console` |
+
+---
+
+## 五、图像通道路由与付费请求安全边界
+
+### 5.1 服务端智能通道路由表
+
+前端普通用户工作台统一隐藏底层通道细节，由服务端按任务形态与配置自动选择最优执行链路：
+
+| 业务场景 | 入口端点 | 实际执行链路与归一化行为 |
+| --- | --- | --- |
+| **普通海报生成**（无参考图） | `POST /api/image-jobs` | 开启 `PICGEN_PREFER_IMAGES_FOR_GENERATION` 时直连 `/v1/images/generations`（`gpt-image-2.6-sunburst`）；长竖幅 `1088×2240` 自动注入纵横比自然语言锚点并在同分桶输出时无损归一化为精确目标像素 |
+| **参考图生图 / 局部蒙版改图 / 结果延展** | `POST /api/image-jobs` | 开启 `PICGEN_PREFER_IMAGES_FOR_EDITING` 时直连 `/v1/images/edits`（multipart 传输原图与蒙版，蒙版外非透明区域服务端逐像素保留原图）；显式指定 Responses 时经独立短连接上传 `/v1/files` 后调用 `/v1/responses` |
+| **推广图 16:9 纯净底图生成** | `POST /api/promo/generate-background` | 调用 `/v1/images/generations` 请求 `1536×864` 零文字负空间摄影原片，服务端 Lanczos 无变形拟合为精确 `1280×720` PNG |
+| **推广图图层合成归档** | `POST /api/promo/save` | 接收前端 `1280×720` 合成画布（已剥离安全红框），服务端二次校验并以 `4:4:4` 高画质阶梯压缩为严格 `< 500KB` JPG 写入作品库 |
+| **行程路线 2.0 点位预览** | `POST /api/itinerary-map/v2/preview` | 纯本地 `gazetteer.py` + GIS + Web Mercator 海岸线地形瓦片拼接，**2 秒免费生成真实地理蓝图与可编辑驻点胶囊**（不消耗生图额度） |
+| **行程路线 2.0 高定手绘成图** | `POST /api/itinerary-map/v2/generate` | 将锁定真实地理坐标的 GIS 蓝图送入图像编辑/重绘通道，生成带微缩地标插画与中文签条的高定手绘路线图 |
+| **版权风险与文字一致性双检** | `POST /api/copyright-risk`<br>`POST /api/text-fidelity` | 调用 `/v1/responses`（`gpt-6-astra`）对成品进行多模态视觉审校与编辑前后逐字差异对比 |
+
+### 5.2 非幂等付费生图接口安全铁律
+
+生图与改图属于高成本、非幂等计费调用。PicGen 在 `src/picgen/upstream/` 中严格执行以下重试边界：
+1. **仅建连前有限恢复**：只有在首次建立 TCP/TLS 连接失败、**尚未向上游套接字发送任何请求字节**时，才允许按 `PICGEN_UPSTREAM_MAX_RETRIES` 进行有限建连恢复。
+2. **发出后零自动重放**：一旦请求字节已发出，任何上游读取超时、`4xx/5xx` HTTP 错误、SSE 中途断流、无图终态或内容安全拦截，**严禁自动重发付费请求**，直接向前端返回清晰准确的分级中文错误与 `request_id`。
+3. **跨源密钥零泄漏**：管理员在诊断模式下若填写自定义上游 URL，必须显式提供对应端点的 API Key；系统绝不会把服务端默认 `PICGEN_DEFAULT_API_KEY` 发送至非默认 scheme/host/port。
+
+---
+
+## 六、REST API 接口全景
+
+除 `/api/health` 与 `/api/ready` 外，所有业务接口均遵循认证与限流策略，所有响应均携带 `X-Request-ID` 头。交互式文档可访问 `/api/docs` 或 `/api/openapi.json`。
+
+### 6.1 系统配置与健康探针
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/health` | 轻量进程存活探针（Liveness，不触发磁盘/数据库 I/O） |
+| `GET` | `/api/ready` | 深度就绪探针（Readiness，校验存储目录写/fsync、SQLite `quick_check`、HTTP 客户端与当前版本号） |
+| `GET` | `/api/config` | 返回前端初始化公开配置（模型默认项、开关、限额、品牌规范版本，**绝不含密钥明文**） |
+| `GET` | `/api/recipes` | 获取简洁模式与品牌场景配方列表 |
+| `GET` | `/api/success-templates` | 获取当前用户可复用的高分成功模板 |
+
+### 6.2 账号认证、个人资料与偏好设置
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/api/auth/login` / `/api/auth/logout` | 账号密码登录（含防爆破锁定与同事务会话签发） / 安全登出 |
+| `POST` | `/api/auth/register` | 自助注册（仅当 `PICGEN_SELF_REGISTRATION_ENABLED=true` 时开放，新账号默认未分配部门） |
+| `POST` | `/api/password-reset-requests` | 提交忘记密码找回申请（优先发一次性重置邮件，无邮箱/SMTP 异常时自动转管理员审批，对外防账号枚举） |
+| `POST` | `/api/password-reset/confirm` | 使用一次性重置 Token 设置新密码并吊销历史会话 |
+| `GET` | `/api/me` / `PUT` `/api/me/profile` | 获取当前登录用户信息 / 更新姓名、手机、微信、邮箱、职位与备注 |
+| `PUT` | `/api/me/password` / `POST` `/api/me/avatar` | 修改当前账号密码 / 上传更新个人头像（`no-cache` 实时生效） |
+| `GET/PUT` | `/api/preferences` | 读取或全量保存个人创作偏好（不含任何 API Key） |
+| `PATCH` | `/api/preferences/ui-mode` | 窄接口独立持久化“简洁模式 / 专业模式”切换状态 |
+| `PATCH` | `/api/preferences/simple-checklist` | 窄接口独立持久化新手引导清单完成状态 |
+
+### 6.3 海报生图、图像编辑、推广图与行程路线 2.0
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/api/image-jobs` | **统一图像创作主入口**（支持 `generate` / `reference` / `edit` / `variant`） |
+| `POST` | `/api/final-images` | 保存前端叠加官方透明 Logo 与右上角 `ID:xxxx` 后的最终交付成品图，并关联原生成记录 |
+| `POST` | `/api/promo/generate-background` | **推广图工作台**：一句话生成 `1280×720` 纯净无字负空间 16:9 摄影底图 |
+| `POST` | `/api/promo/save` | **推广图工作台**：将合成好的 `1280×720` 推广图编码为 `< 500KB` `4:4:4` JPG 并存入作品库 |
+| `POST` | `/api/itinerary-map/v2/preview` | **行程路线 2.0**：2 秒免费解析行程文本、归并驻点并渲染真实 Web Mercator GIS 海岸线蓝图 |
+| `POST` | `/api/itinerary-map/v2/generate` | **行程路线 2.0**：基于确认后的真实 GIS 驻点蓝图生成高定微缩地标手绘路线图 |
+| `POST` | `/api/itinerary-map/plan` / `render` | 经典版路线图坐标规划与矢量 SVG/PNG 渲染兼容接口 |
+| `POST` | `/api/copyright-risk` / `/api/text-fidelity` | 成品版权风险审校 / 画面文字逐字一致性（及改图前后文字对比）校验 |
+| `POST` | `/api/generate` / `edit` / `responses-image` | 兼容旧版客户端的底层直调入口（普通登录用户提交的执行覆盖参数仍会被服务端安全剥离） |
+
+### 6.4 作品库、任务历史、版本链、分享与质量反馈
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/files/{relative_path}` | 按所有者 / 被分享人 / 同部门群资产 / 管理员权限校验分发私有图片文件，并记录送达审计 |
+| `GET` | `/api/gallery` / `PUT` `/api/gallery/{id}` | 分页检索个人作品库（支持关键词与只看收藏） / 更新收藏状态与自定义标签 |
+| `GET` | `/api/generated-images/{id}` | 查询单张生成作品完整详情与审计元数据 |
+| `GET` | `/api/generated-images/{id}/versions` | 按完整父子派生版本链查询一张作品的全部历史演进版本（不受图库总规模限制） |
+| `GET` | `/api/jobs` | 游标分页查询当前用户的生成任务历史 |
+| `GET` | `/api/image-stats` / `/api/usage` | 个人出图计数胶囊 / 用量统计（管理员返回全站与各成员汇总） |
+| `GET` | `/api/users` / `/api/org-units` | 获取站内可分享成员列表 / 已注册组织部门列表 |
+| `POST` | `/api/shares` / `GET` `/api/shares/inbox` | 将作品定向分享给站内同事 / 查看“收到分享”收件箱 |
+| `POST` | `/api/feedback` / `GET` `/api/feedback/summary` | 提交作品满意度评价（满意/一般/不好及原因） / 管理员查看满意度统计看板 |
+| `POST/GET` | `/api/bug-reports` | 用户一键上报带上下文的 Bug 反馈 / 管理员查看反馈列表 |
+
+### 6.5 Team Chat 部门群协作与管理员控制台
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/team-chat/members` / `unread` | 获取群聊与私聊成员列表 / 轮询未读消息计数 |
+| `GET/POST` | `/api/team-chat/messages` | 拉取部门群或私信消息流 / 发送文本或作品卡片消息 |
+| `POST` | `/api/team-chat/read` | 标记房间消息已读位置 |
+| `GET/PUT` | `/api/team-chat/group-announcement` | 读取或更新本部门群置顶公告 |
+| `GET/POST` | `/api/team-chat/group-assets` | 浏览本部门共享参考图与高分资产库 / 将作品存入部门群资产 |
+| `GET` | `/api/team-chat/group-stats` / `group-summary` | 本部门协作活跃度与资产统计摘要 |
+| `GET/POST` | `/api/admin/users` | 管理员查看全员列表 / 创建新员工账号 |
+| `PUT/DELETE` | `/api/admin/users/{user_id}/password` / `{user_id}` | 管理员重置指定用户密码（立即吊销旧会话与旧找回链接） / 删除用户 |
+| `GET/POST` | `/api/admin/org-units` | 管理员查看或新增“公司 - 部门”组织单元 |
+| `PUT` | `/api/admin/users/{user_id}/org` | 管理员为员工分配部门或一键调岗（支持填写调岗原因并写入审计表） |
+| `GET` | `/api/admin/org-audit` / `org-stats` | 查询组织调岗审计流水 / 各部门出图与成员分布统计 |
+| `GET` | `/api/admin/password-reset-requests` | 管理员查看待人工协助处理的密码找回申请队列 |
+
+统一错误返回结构：
 
 ```json
 {
-  "error": "缺少 API Key",
+  "error": "生成结果未通过安全检查，请调整画面描述后重试。",
   "details": null,
-  "code": "bad_request",
-  "request_id": "1f8e3a92b40c"
+  "code": "content_policy_violation",
+  "request_id": "9c41f2a08b1e"
 }
 ```
 
-所有响应都带 `X-Request-ID` 响应头，便于和上游日志拼接。
+---
 
-## 上游接口契约
+## 七、文件存储布局、SQLite 数据模型与安全机制
 
-生成接口（默认）：
-
-```json
-{
-  "model": "gpt-image-2.5-sunburst",
-  "prompt": "...",
-  "size": "1088x2240",
-  "quality": "auto",
-  "background": "auto",
-  "output_format": "png",
-  "output_compression": 100,
-  "moderation": "auto"
-}
-```
-
-编辑接口（默认，multipart）会发送 `model / prompt / image / mask / size / quality / background /
-output_format / output_compression / moderation`。本机校验后透传给 `/v1/images/edits`，避免把生成区
-的隐藏字段误带入；同时把业务模式（`edit / variant / reference`）写进 sidecar 元数据。
-
-Responses 兜底通道默认 `stream: true`，并优先把参考图上传到同源 `/v1/files` 获取 `file_id`：
-
-```json
-{
-  "model": "gpt-6-astra",
-  "reasoning": {"effort": "xhigh"},
-  "stream": true,
-  "input": [
-    {
-      "role": "user",
-      "content": [
-        {"type": "input_text", "text": "把背景改成纯白"},
-        {"type": "input_image", "file_id": "file-..."}
-      ]
-    }
-  ],
-  "tools": [{"type": "image_generation", "model": "gpt-image-2.5-sunburst", "size": "1088x2240", "quality": "auto"}]
-}
-```
-
-`/v1/files` 失败时，可通过请求里的 `allow_inline_fallback` 开关决定是否退回内联 Base64。
-
-## 落盘与用户数据
+### 7.1 原子化文件落盘结构
 
 ```text
-data/outputs/YYYYMMDD/<username>-<mode>-<HHMMSS>-<uuid>.png
-data/outputs/YYYYMMDD/<username>-<mode>-<HHMMSS>-<uuid>.json   # sidecar 元数据
+data/
+├── auth.sqlite3                                                 # SQLite WAL 核心业务与认证数据库
+├── avatars/                                                     # 用户头像（private, no-cache）
+└── outputs/
+    └── YYYYMMDD/
+        └── <username>/
+            ├── <username>-<mode>-<HHMMSS>-<uuid>.png|jpg        # 原子写入的原始图 / 合成成品图
+            └── <username>-<mode>-<HHMMSS>-<uuid>.json           # 同名 sidecar 诊断与溯源元数据
 ```
 
-登录用户的新图会在文件名里带安全化用户名作为前缀，旧文件名保持兼容。图片仍按日期目录分组；
-sidecar JSON 保留在图片旁边，主要用于排障、人工取证和离线导出。系统事实数据以 SQLite 为准：
+- 所有图片与 sidecar JSON 均通过**同目录临时文件 + `fsync` + `os.replace` 原子重命名**落盘，即使进程意外中断也绝不会留下半截损坏图片。
+- 输出文件名包含随机 UUID，鉴权通过后返回 `Cache-Control: private, max-age=31536000, immutable`（既加速个人浏览器复用，又防止公共代理服务器缓存私有交付物）。
 
-- `users / sessions`：账号、角色、登录与活跃时间。
-- `user_preferences`：用户默认模型、尺寸、格式、通道和 LOGO/版权检查开关；不保存 API Key。
-- `generation_jobs / generated_images`：每次生成请求、每张结果图、文件路径、字节数、是否请求 LOGO。
-- `image_delivery_events`：图片是否通过 `/files/...` 成功返回给用户。
-- `result_feedback / shared_results / bug_reports`：满意度、站内分享和 Bug 反馈。
+### 7.2 SQLite WAL 核心数据域（21 张表，自动迁移）
 
-当前下载格式跟随上游 Images API：`png / jpeg / webp`。PSD 是 Photoshop 的分层工程格式，单张 AI
-生成结果本身是扁平位图，不能无损还原成可编辑图层；如需后期微调，建议下载 PNG 或透明 PNG 进入 PS
-编辑。未来可另做“PSD 导出包”，但那需要服务端显式生成图层结构，而不是简单改扩展名。
+- **身份、安全与偏好**：`schema_migrations`、`users`、`sessions`、`password_reset_requests`、`user_preferences`
+- **组织架构与调岗审计**：`organization_units`、`organization_audit_events`
+- **任务生命周期与作品版本链**：`generation_jobs`、`generated_images`、`generated_image_metadata`、`gallery_image_metadata`、`gallery_image_tags`、`image_delivery_events`、`usage_events`
+- **协作、分享与质量反馈**：`shared_results`、`result_feedback`、`bug_reports`、`team_chat_messages`、`team_chat_reads`、`group_announcements`、`group_saved_items`
 
-落盘走临时文件 + `os.replace`，崩溃不会留下半截文件。设置 `PICGEN_STORAGE_RETENTION_DAYS>0`
-后，服务运行期间会有后台任务定期（每 6 小时）清理过期日期目录；也可随时手动跑一次性清理：
+### 7.3 安全纵深机制
+
+- **严格授权边界**：`/files/outputs/...` 按**作品所有者、显式结构化分享接收人、同组织部门群资产成员、管理员**四类身份校验，越权访问统一以 `404` 拒绝防探测。
+- **SSRF 与重定向防御**：自定义上游地址校验拒绝内网环回、链路本地与云厂商元数据网段（`169.254.169.254` 等），并拦截跨源危险重定向。
+- **同源 CSRF 与凭据吊销闭环**：写接口执行同源校验；密码修改、管理员重置密码或角色变更在同一事务中吊销该用户关联会话与未消费的找回链接。
+- **全链路脱敏（`redaction.py`）**：结构化日志、`--print-config`、Telegram/Webhook 告警与前端“技术详情”折叠框自动剥离所有 API Key、Token、Cookie 与原始敏感凭据。
+
+---
+
+## 八、开发质量门禁、快捷键与常见排障
+
+### 8.1 提交前必测门禁
+
+每次提交代码或发版前必须完整通过以下静态、类型、前端模块与单测门禁（当前包含 **27 个后端源码文件 Mypy 严格类型检查、9 个前端 JS/MJS 模块 `node --check` 语法检查与 716+ 项 Pytest 自动化测试**）：
 
 ```bash
-uv run picgen --prune-now
+./scripts/check.sh && uv lock --check && git diff --check
 ```
 
-## 安全建议
+若修改涉及前端 DOM、CSS 层叠上下文、顶栏下拉菜单、模态框或交互画布，还须使用真实 Google Chrome（Playwright）同时走查**简洁模式**与**专业模式**下的 `1440×900`、`1120×800` 与 `375×812` 三个视口，并对浮层与控件执行 `document.elementFromPoint(cx, cy)` 真实像素命中校验（详见 [`AGENTS.md`](AGENTS.md) 与 [`CONTRIBUTING.md`](CONTRIBUTING.md)）。
 
-- 本地使用建议保持 `PICGEN_HOST=127.0.0.1`。
-- 对外部署务必：
-  - 设置 `PICGEN_PROXY_AUTH_TOKEN`，API 客户端通过 `Authorization: Bearer <token>` 或
-    `X-Proxy-Token: <token>` 调用 `/api/*`。使用自带 Web 控制台时，需在浏览器控制台执行
-    `localStorage.setItem("picgen-proxy-token", "<token>")` 后刷新页面，前端会自动附带该头。
-  - 设置强随机 `PICGEN_ADMIN_PASSWORD`，不要使用空密码启动对外服务。
-  - 通过反代终止 TLS，并设置 `PICGEN_TRUST_FORWARDED_FOR=true`。
-  - 按需配置 `PICGEN_CORS_ALLOW_ORIGINS`。
-  - 收紧 `PICGEN_MAX_REQUEST_BODY_BYTES` / `PICGEN_MAX_IMAGE_BYTES` 以降低 DoS 面积。
+### 8.2 键盘与画布交互快捷键
 
-`/api/health` 与 `/api/ready` 默认绕过鉴权与限流，便于容器探针；就绪结果会短时缓存。
+| 快捷键 / 手势 | 作用范围 | 功能说明 |
+| --- | --- | --- |
+| `Ctrl / Cmd + Enter` | 全局输入区 | 提交当前活动模式的生成或编辑请求 |
+| `Ctrl / Cmd + K` | 全局（非输入焦点） | 一键触发「＋ 新建任务」重置当前工作区 |
+| `Alt / Option + 1` | 专业模式 | 快速切换至「海报生成」并聚焦提示词框 |
+| `Alt / Option + 2` | 专业模式 | 快速切换至「编辑图像」并聚焦改图指令框 |
+| `Alt / Option + 3` | 专业模式 | 快速切换至「行程路线」并聚焦行程输入框 |
+| `/` | 全局（非输入焦点） | 立即聚焦当前模式的主文本输入框 |
+| `Ctrl / Cmd + V` | 全局 | 在海报生成、推广图或编辑模式下直接从剪贴板粘贴参考图/底图（在纯文本输入框内粘贴富文本时不会误劫持文字） |
+| `方向键 ↑↓←→`（配合 `Shift`） | 推广图 `1280×720` 画布 | 对当前选中的标题/胶囊图层执行 `1px`（按住 `Shift` 为 `10px`）像素级微调，自动遵守四周红框安全边界 |
+| `按住 Alt 拖拽`（或勾选“拖动底图”） | 推广图 `1280×720` 画布 | 拖动调整底层背景照片的裁切取景视野 |
+| `滚轮 / 双击 / 拖拽` | 大图预览与前后对比弹窗 | 放大后滚轮顺滑上下检视长海报、双击快速放大/复位、「前后对比」模式下左右双图同步缩放与同步平移 |
+| `Esc` | 全局弹窗与下拉菜单 | 按优先级依次关闭确认弹窗、管理员控制台、Team Chat、大图预览或顶栏菜单 |
 
-## 可观测性
+### 8.3 常见上游排障指南
 
-- 控制台日志（默认）人类可读，每行带 `request_id`，便于本地调试。
-- 生产部署建议 `PICGEN_LOG_FORMAT=json`，JSON 直接喂日志聚合系统。
-- 关键事件覆盖：`http_request`、`upstream_*_start/ok/http_error/timeout/retry`、
-  `rate_limited`、`proxy_auth_failed`、`storage_saved`、`storage_pruned` 等。
-- 敏感字段（api_key / authorization / token）自动脱敏，不会泄漏到日志或 `--print-config` 中。
+- **Cloudflare `Error 1010`（`browser_signature_banned`）**：表示上游 CDN 拦截了默认 HTTP 客户端指纹。可在 `.env` 中调整 `PICGEN_UPSTREAM_USER_AGENT` 与上游网关白名单 UA 对齐；系统不会自动重放此类被拒请求以免加剧封禁。
+- **兼容代理 `/v1/images/edits` 偶发 `502`**：若特定第三方代理在大图编辑上超时，管理员可在控制台「模型与通道配置」中临时切换通道策略，或排查代理侧超时阈值。
+- **上游 `1.57MP` 物理像素上限与长竖图归一化**：部分上游模型对 `1088×2240` 请求会原生输出同比例分桶（如 `848×1855`）；PicGen 会自动识别同分桶输出并高质量无损归一化为精确 `1088×2240`，同时在 sidecar 元数据中保留 `upstream_actual_size` 供审计溯源。若上游返回了完全不同方向/画幅的图片，系统不会强行拉伸裁切，而是保留完整原图并在结果区显式提示实际尺寸。
 
-## 开发与测试
+---
 
-```bash
-./scripts/test.sh        # pytest
-./scripts/check.sh       # ruff + mypy + pytest
-```
+## 九、近期版本演进与文档导航
 
-测试覆盖：
+### 近期核心里程碑
 
-- 路由：生成 / 编辑 / Responses 全链路，含错误与回退分支
-- 中间件：请求 ID、安全头、限流、Body 上限、Bearer 鉴权
-- httpx 客户端：5xx 重试、超时翻译、SSE 解析、远端图下载
-- 存储：原子落盘、路径穿越防御、保留期清理
+- **`v0.1.84`**：专业模式上线 **「推广图」`1280×720` 图层合成工作台**（左栏拓宽至 `430–496px`、双入口底图、官方带 `®` 标四变体矢量提取 Logo、四周红框安全区硬钳制拖放、思源黑体/思源宋体切换、25px 固定思源黑体合规亮证、双端严格 `< 500KB` `4:4:4` 高清 JPG 导出与入库）。
+- **`v0.1.83`**：上线 **「行程路线 2.0」真 GIS 地理定位与微缩地标手绘地图引擎**（离线全球旅游坐标/微缩地标库、Web Mercator 海岸线地形瓦片蓝图、2 秒免费点位胶囊预览微调、双版式 × 四大高定画风、蓝图与成图同步缩放对比）。
+- **`v0.1.82`**：上线 **全球 20 套高定大片母版 × 三轴视觉变化引擎**、前后端双重**防许愿式提示词护栏**，并完成双模式工作台失效控件瘦身重构。
+- **`v0.1.80` – `v0.1.81`**：全站弹窗锁滚、长图预览同步缩放交互加固、上游 `1.57MP` 长竖图归一化校准及主标题高定商业美术字/东方书法笔意表现力恢复。
+- **`v0.1.79`**：全面落地 **6人游海报设计规范 `v1.9.2`**、四变体官方透明 Logo + 右上角低对比度 `ID:xxxx` 确定性合成，默认启用原生 Images 生图与改图直连通道（`gpt-image-2.6-sunburst`）。
+- **`v0.1.77` – `v0.1.78`**：简洁模式免弹窗实时核对直出、独立四标签宽屏管理员控制台、顶栏 `z-index` 层叠上下文修复、SSRF/CSRF/锁外哈希等全栈安全性能升级。
 
-## 使用方式
+### 项目文档导航
 
-1. `./scripts/bootstrap.sh && ./scripts/dev.sh`
-2. 浏览器访问 `http://127.0.0.1:8000`
-3. 普通用户选择尺寸并填写提示词；模型、通道、上游 URL 和 Key 由服务端管理
-4. Images 原生尺寸无输入图时走 `/v1/images/generations`，有输入图时走 `/v1/images/edits`
-5. `1088x2240`、`3840x2160` 等非原生精确尺寸自动走 Responses + `gpt-6-astra` + `xhigh`
-6. 想"换风格保持主体"时切到生成区的"基于当前结果延展"，系统会自动携带最新结果
-7. 管理员需要诊断兼容代理时，可在"高级设置"里强制 Responses 或填写自定义端点与对应 Key
-
-快捷操作：
-
-- `Cmd/Ctrl + Enter` 提交当前模式
-- `Alt + 1 / Alt + 2` 切换生成 / 编辑
-- `/` 聚焦提示词输入框
-
-## 常见上游错误
-
-### Cloudflare Error 1010
-
-返回中带 `Error 1010 / browser_signature_banned` 表示上游 CDN 按浏览器签名拦截。可调
-`PICGEN_UPSTREAM_USER_AGENT` 与上游约定的 UA 对齐；若仍被拒绝需要联系上游放行。
-PicGen 不会自动重试这类错误，以免触发更严格的封锁。
-
-### sub2api Images API 返回 502
-
-`/v1/images/edits` + `gpt-image-2` 在某些 OAuth 池兼容代理上可能在 ~3 分钟后 502。
-在"连接设置 → 图像通道"切到 Responses，把 Responses 接口 URL 配为相同站点的
-`/v1/responses`、模型用上游已验证的 `gpt-5.6-sol`，编辑 / 参考图 / 延展会自动改走流式
-`image_generation` 工具。带参考图时 PicGen 会先上传到 `/v1/files` 再用 `file_id` 调用。
-
-## 协作与开源
-
-- 公开协作，欢迎 fork + PR；贡献流程见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
-- 治理规则见 [`GOVERNANCE.md`](GOVERNANCE.md)，社区行为预期见 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)。
-- 协议：MIT，详见 [`LICENSE`](LICENSE)。
+- 📜 **完整版本演进历史（`0.1.55` – `0.1.84`）**：[`CHANGELOG.md`](CHANGELOG.md)
+- ✅ **历次双模式实测与工程验收记录**：[`ACCEPTANCE-REPORT.md`](ACCEPTANCE-REPORT.md)
+- 🎨 **Arco Design 设计令牌与视觉规范映射说明**：[`ARCO-STYLE-NOTES.md`](ARCO-STYLE-NOTES.md)
+- 🛡️ **仓库常驻工程纪律与生产运维守则**：[`AGENTS.md`](AGENTS.md)
+- 🤝 **开发贡献指南与门禁标准**：[`CONTRIBUTING.md`](CONTRIBUTING.md)
+- ⚖️ **开源治理、社区准则与许可证**：[`GOVERNANCE.md`](GOVERNANCE.md) ｜ [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) ｜ [`LICENSE`](LICENSE)

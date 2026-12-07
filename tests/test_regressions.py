@@ -392,6 +392,27 @@ def test_size_mismatch_retry_disabled(make_client, settings_factory) -> None:
     assert "size_mismatch_retries" not in payload
 
 
+def test_taller_portrait_157mp_bucket_normalizes_to_exact_1088x2240(make_client, settings_factory) -> None:
+    from test_api import png_b64_with_dimensions
+
+    settings = settings_factory(default_api_key="sk-test", size_mismatch_max_retries=0)
+    client, fake, _ = make_client(settings=settings)
+    fake.run_json.return_value = {
+        "data": [{"b64_json": png_b64_with_dimensions(848, 1855)}],
+        "created": 1,
+    }
+
+    response = _generate_poster(client)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload.get("size_mismatch") is not True
+    assert payload["saved_image_width"] == 1088
+    assert payload["saved_image_height"] == 2240
+    assert payload["image_size_normalized"] is True
+    assert payload["upstream_actual_size"] == "848x1855"
+
+
 def test_size_mismatch_failed_retry_is_auditable(make_client, settings_factory) -> None:
     from test_api import png_b64_with_dimensions
 

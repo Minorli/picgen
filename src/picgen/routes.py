@@ -18,11 +18,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import anyio
-from fastapi import APIRouter, Body, Depends, Request, Response
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
+from fastapi import Path as FastAPIPath
 from fastapi.responses import FileResponse, JSONResponse
 
 from . import __version__
@@ -36,13 +37,14 @@ from .auth import (
     UserExistsError,
     normalize_username,
 )
+from .brand_rules import BRAND_SPEC_VERSION, build_upstream_brand_guard
 from .config import (
     DEFAULT_RESPONSES_MODEL,
     LEGACY_DEFAULT_RESPONSES_MODEL,
     RESPONSES_REASONING_EFFORTS,
     Settings,
 )
-from .errors import APIError
+from .errors import NO_IMAGE_ERROR_MESSAGES, APIError
 from .itinerary_map import (
     apply_itinerary_coordinate_estimates,
     build_itinerary_map_plan_async,
@@ -51,6 +53,17 @@ from .itinerary_map import (
     render_itinerary_control_png,
     render_itinerary_map_svg,
     save_itinerary_map_svg,
+)
+from .itinerary_v2 import (
+    build_itinerary_v2_edit_prompt,
+    check_v2_plan_restricted_destinations,
+    compute_mercator_viewport,
+    extract_and_consolidate_itinerary,
+    fetch_stitched_basemap_async,
+    normalize_v2_style,
+    render_itinerary_v2_blueprint,
+    resolve_itinerary_v2_hubs_async,
+    select_v2_layout_and_size,
 )
 from .logging_config import get_logger, get_request_id, log_event
 from .notifications import (
@@ -62,6 +75,12 @@ from .notifications import (
     send_password_reset_email,
     send_password_reset_request_notification,
     smtp_notifications_enabled,
+)
+from .promo import (
+    PROMO_CANVAS_SIZE,
+    build_promo_background_prompt,
+    encode_promo_jpeg_under_500kb,
+    normalize_promo_background_png,
 )
 from .readiness import ReadinessProbe
 from .recipes import list_prompt_recipes, recipe_public_dict
@@ -75,6 +94,7 @@ from .restricted_destinations import (
     values_contain_restricted_destination,
 )
 from .schemas import (
+    _SQLITE_MAX_INT,
     AdminCreateUserRequest,
     AdminResetPasswordRequest,
     AdminUpdateUserOrgRequest,
@@ -98,9 +118,13 @@ from .schemas import (
     ImageResultResponse,
     ItineraryMapPlanRequest,
     ItineraryMapRenderRequest,
+    ItineraryMapV2GenerateRequest,
+    ItineraryMapV2PreviewRequest,
     OrganizationUnitRequest,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
+    PromoBackgroundGenerateRequest,
+    PromoSaveRequest,
     ReadinessResponse,
     ResponsesImageRequest,
     ShareResultRequest,
@@ -132,12 +156,15 @@ from .upstream import (
     validate_url,
 )
 from .upstream.client import UpstreamClient
+from .upstream.errors import response_image_diagnostics, sanitize_image_diagnostics
+from .upstream.payload import decode_base64_blob
 
 logger = get_logger("picgen.routes")
 _TEAM_CHAT_BOT_TASKS: set[asyncio.Task[dict[str, Any]]] = set()
+SqliteIdPath = Annotated[int, FastAPIPath(ge=1, le=_SQLITE_MAX_INT)]
 _ITINERARY_ID_RE = re.compile(
-    r"(?i)(?:行程\s*id|行程\s*ID|itinerary\s*id|trip\s*id|(?<![A-Za-z])id)"
-    r"\s*[:：#-]?\s*([A-Za-z0-9][A-Za-z0-9._-]{1,31})"
+    r"(?i)(?:(?:行程|itinerary|trip)\s*id\s*[:：#-]?\s*|(?<![A-Za-z0-9])id\b\s*[:：#]\s*)"
+    r"([A-Za-z0-9][A-Za-z0-9._-]{1,31})"
 )
 
 
@@ -211,6 +238,36 @@ def _highest_quality_image_options(options: dict[str, Any]) -> dict[str, Any]:
     return {**options, "quality": "high"}
 
 
+def _append_generation_canvas_prompt(prompt: str, size: str) -> str:
+    dimensions = _parse_requested_size(size)
+    if dimensions is None:
+        return prompt
+    width, height = dimensions
+    ratio = width / height
+    if height > width:
+        ratio_hint = (
+            "修长约 9:19 手机全面屏竖版"
+            if ratio <= 0.50
+            else "标准 9:16 竖版"
+            if ratio <= 0.60
+            else "竖版 2:3 画幅"
+            if ratio <= 0.70
+            else "竖版 3:4 封面画幅"
+        )
+        orientation = f"竖版长图（{ratio_hint}）"
+    elif width > height:
+        ratio_hint = "横版 16:9 宽屏" if ratio >= 1.70 else "横版 3:2 画幅"
+        orientation = f"横版宽图（{ratio_hint}）"
+    else:
+        orientation = "方形画布（1:1 正方形）"
+    return (
+        f"{prompt.rstrip()}\n\n"
+        f"画布尺寸要求：最终输出图片必须精确为 {width}x{height} 像素（宽x高）。"
+        f"构图必须为{orientation}，宽高比为 {width}:{height}；"
+        "请严格按该纵横比安排全部主体与文字，不得横竖颠倒、更换宽高比或裁掉内容。"
+    )
+
+
 def _responses_reasoning_options(
     model: str,
     reasoning_effort: str,
@@ -241,9 +298,9 @@ def _normalize_responses_model(
 
 IMAGES_API_EXACT_SIZES = frozenset({"auto", "1024x1024", "1024x1536", "1536x1024"})
 IMAGE_INPUT_MODES = frozenset({"reference", "edit", "variant"})
-USER_EXECUTION_OVERRIDE_FIELDS = frozenset(
-    {"api_key", "endpoint_url", "model", "reasoning_effort"}
-)
+USER_EXECUTION_OVERRIDE_FIELDS = frozenset({"api_key", "endpoint_url", "model", "reasoning_effort"})
+
+
 @dataclass(frozen=True)
 class ImageExecutionPlan:
     transport: str
@@ -260,11 +317,7 @@ def _server_managed_execution_payload(
 ) -> dict[str, Any]:
     if _execution_overrides_allowed(user, settings):
         return payload
-    return {
-        key: value
-        for key, value in payload.items()
-        if key not in USER_EXECUTION_OVERRIDE_FIELDS
-    }
+    return {key: value for key, value in payload.items() if key not in USER_EXECUTION_OVERRIDE_FIELDS}
 
 
 def _execution_overrides_allowed(user: AuthUser | None, settings: Settings) -> bool:
@@ -311,8 +364,7 @@ def _advanced_api_key_for_endpoint(
         (advanced.responses_url, settings.default_responses_url),
     )
     has_any_custom_endpoint = any(
-        value and _endpoint_differs(value, default_value)
-        for value, default_value in configured_endpoints
+        value and _endpoint_differs(value, default_value) for value, default_value in configured_endpoints
     )
     if selected_endpoint_is_custom or not has_any_custom_endpoint:
         return advanced.api_key
@@ -340,10 +392,7 @@ def _validate_advanced_api_key_scope(
     elif advanced.preferred_transport == "responses":
         key_endpoints = [(settings.default_responses_url, "Responses 图像接口 URL")]
     else:
-        key_endpoints = [
-            (default_value, label)
-            for _, default_value, label in configured_endpoints
-        ]
+        key_endpoints = [(default_value, label) for _, default_value, label in configured_endpoints]
 
     origins: set[tuple[str, str, int | None]] = set()
     for endpoint_url, label in key_endpoints:
@@ -374,7 +423,13 @@ def _resolve_image_job_transport(
     mode: str,
     has_input: bool,
     preferred_transport: str = "auto",
+    prefer_images_for_generation: bool = False,
+    prefer_images_for_editing: bool = False,
 ) -> str:
+    if prefer_images_for_editing and has_input and preferred_transport != "responses":
+        return "images-edit"
+    if prefer_images_for_generation and mode == "generate" and not has_input and preferred_transport != "responses":
+        return "images-generate"
     if preferred_transport == "responses" or size not in IMAGES_API_EXACT_SIZES:
         return "responses-image"
     if has_input or mode in IMAGE_INPUT_MODES:
@@ -395,6 +450,8 @@ def _resolve_image_execution_plan(
         mode=parsed.mode,
         has_input=has_input,
         preferred_transport=advanced.preferred_transport if advanced else "auto",
+        prefer_images_for_generation=settings.prefer_images_for_generation,
+        prefer_images_for_editing=settings.prefer_images_for_editing,
     )
     if transport == "images-generate":
         endpoint_url = (advanced.generate_url if advanced else None) or settings.default_generate_url
@@ -952,34 +1009,20 @@ def _structured_error_parameters(details: str | None) -> tuple[str, ...]:
             direct = tuple(
                 child
                 for key, child in value.items()
-                if key.lower() in {"param", "parameter"}
-                and isinstance(child, str)
-                and child.strip()
+                if key.lower() in {"param", "parameter"} and isinstance(child, str) and child.strip()
             )
-            nested = tuple(
-                parameter
-                for child in value.values()
-                for parameter in _walk(child, depth + 1)
-            )
+            nested = tuple(parameter for child in value.values() for parameter in _walk(child, depth + 1))
             return (*direct, *nested)
         if isinstance(value, list):
-            return tuple(
-                parameter for child in value for parameter in _walk(child, depth + 1)
-            )
+            return tuple(parameter for child in value for parameter in _walk(child, depth + 1))
         return ()
 
     return _walk(payload)
 
 
 def _is_sample_count_parameter(parameter: str) -> bool:
-    path_parts = tuple(
-        part for part in re.split(r"[.\[\]'\"\s]+", parameter.strip().lower()) if part
-    )
-    return bool(
-        path_parts
-        and path_parts[-1]
-        in {"n", "sample_count", "best_of", "num_images", "n_images", "samples"}
-    )
+    path_parts = tuple(part for part in re.split(r"[.\[\]'\"\s]+", parameter.strip().lower()) if part)
+    return bool(path_parts and path_parts[-1] in {"n", "sample_count", "best_of", "num_images", "n_images", "samples"})
 
 
 def _error_mentions_sample_count(exc: APIError) -> bool:
@@ -1154,10 +1197,14 @@ def _masked_edit_image_transform(
                 candidate_index=candidate_index,
                 error=type(exc).__name__,
             )
-            return generated_bytes, generated_mime, {
-                "mask_composited": False,
-                "mask_composite_error": type(exc).__name__,
-            }
+            return (
+                generated_bytes,
+                generated_mime,
+                {
+                    "mask_composited": False,
+                    "mask_composite_error": type(exc).__name__,
+                },
+            )
 
     return transform
 
@@ -1355,8 +1402,16 @@ async def _generate_itinerary_artwork(
     output_size: str,
     composition: dict[str, Any],
 ) -> dict[str, Any]:
-    endpoint_url = validate_url(settings.default_responses_url, "Responses 图像接口 URL")
-    api_key = (parsed.api_key or settings.default_api_key).strip()
+    endpoint_url = validate_url(
+        parsed.endpoint_url or settings.default_responses_url,
+        "Responses 图像接口 URL",
+    )
+    api_key = _resolve_execution_api_key(
+        requested_key=parsed.api_key,
+        endpoint_url=endpoint_url,
+        default_endpoint_url=settings.default_responses_url,
+        default_api_key=settings.default_api_key,
+    )
     if not api_key:
         return {}
     model = _normalize_responses_model(
@@ -1425,6 +1480,7 @@ async def _generate_itinerary_artwork(
             "endpoint_url": endpoint_url,
             "files_endpoint_url": sibling_endpoint_url(endpoint_url, "files"),
             "transport": "responses-itinerary-artwork",
+            "image_model": str(tool["model"]),
             "sample_count": 1,
             "logo_requested": parsed.logo_requested,
             "logo_overlay_applied": False,
@@ -1454,6 +1510,7 @@ async def _generate_itinerary_artwork(
             "prompt": parsed.title,
             "model": model,
             "transport": "responses-itinerary-artwork",
+            "image_model": str(tool["model"]),
             "size": f"{width}x{height}",
             "requested_size": composition["requested_size"],
             "composition": composition,
@@ -1468,12 +1525,7 @@ async def _generate_itinerary_artwork(
     )
     image_data_url = str(saved.get("image_data_url") or "")
     if not saved.get("saved_image_url") and not image_data_url:
-        raise APIError(
-            HTTPStatus.BAD_GATEWAY,
-            "路线图生成接口没有返回可保存的图片",
-            _details_text(compact_raw_response(upstream_response)),
-            code="upstream_no_image",
-        )
+        raise _no_image_error(upstream_response)
     image_mime = str(saved.get("saved_image_mime") or "")
     if (image_mime and not image_mime.startswith("image/")) or (
         image_data_url and not image_data_url.startswith("data:image/")
@@ -1514,6 +1566,7 @@ async def _generate_itinerary_artwork(
                 "prompt": parsed.title,
                 "model": model,
                 "transport": "responses-itinerary-artwork",
+                "image_model": str(tool["model"]),
                 "route_style": parsed.route_style,
                 "size": f"{width}x{height}",
                 "requested_size": composition["requested_size"],
@@ -1552,6 +1605,7 @@ async def _generate_itinerary_artwork(
     return {
         **image,
         "transport": "responses-itinerary-artwork",
+        "image_model": str(tool["model"]),
         "size": f"{width}x{height}",
         "requested_size": composition["requested_size"],
         "composition": composition,
@@ -1657,10 +1711,18 @@ async def _complete_itinerary_plan_with_ai_coordinates(
 ) -> dict[str, Any]:
     if plan.get("status") == "ready":
         return plan
-    endpoint_url = validate_url(settings.default_responses_url, "Responses 文本接口 URL")
-    api_key = (parsed.api_key or settings.default_api_key).strip()
-    if not api_key:
+    endpoint_url = validate_url(
+        parsed.endpoint_url or settings.default_responses_url,
+        "Responses 文本接口 URL",
+    )
+    if not (parsed.api_key or settings.default_api_key).strip():
         return plan
+    api_key = _resolve_execution_api_key(
+        requested_key=parsed.api_key,
+        endpoint_url=endpoint_url,
+        default_endpoint_url=settings.default_responses_url,
+        default_api_key=settings.default_api_key,
+    )
 
     model = _normalize_responses_model(
         parsed.model,
@@ -1800,12 +1862,7 @@ async def handle_itinerary_map_render(
                 user_id=user.id if user else None,
                 username=user.username if user else "",
             )
-            raise APIError(
-                HTTPStatus.BAD_GATEWAY,
-                "路线图 AI 底图这次没有生成成功，请稍后重试",
-                "Responses image generation completed without a usable image output.",
-                code="upstream_no_image",
-            ) from exc
+            raise
         except (OSError, ValueError, binascii.Error) as exc:
             log_event(
                 logger,
@@ -1920,6 +1977,571 @@ async def handle_itinerary_map_render(
     }
 
 
+async def _complete_v2_hubs_with_ai_coordinates(
+    *,
+    plan: dict[str, Any],
+    settings: Settings,
+    client: UpstreamClient,
+    api_key: str,
+) -> dict[str, Any]:
+    if plan.get("status") == "ready" or not api_key.strip():
+        return plan
+    unresolved = [h for h in plan.get("hubs", []) if isinstance(h, dict) and h.get("status") != "ok"]
+    if not unresolved:
+        return plan
+    fake_stops = [
+        {
+            "index": idx,
+            "date": str(h.get("stay_label") or ""),
+            "name": str(h.get("name") or ""),
+            "transport": str(h.get("transport") or ""),
+            "note": "",
+            "status": str(h.get("status") or ""),
+            "lat": h.get("lat"),
+            "lng": h.get("lng"),
+        }
+        for idx, h in enumerate(plan.get("hubs", []))
+    ]
+    endpoint_url = validate_url(settings.default_responses_url, "Responses 文本接口 URL")
+    model = _normalize_responses_model("", default_model=settings.default_responses_model)
+    upstream_payload = {
+        "model": model,
+        "instructions": ITINERARY_COORDINATE_INSTRUCTIONS,
+        **_responses_reasoning_options(
+            model,
+            settings.default_responses_reasoning_effort,
+            default_model=settings.default_responses_model,
+        ),
+        "input": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": _itinerary_coordinate_prompt({**plan, "stops": fake_stops}),
+                    }
+                ],
+            }
+        ],
+    }
+    try:
+        upstream_response = await client.run_responses(
+            endpoint_url,
+            api_key,
+            upstream_payload,
+            settings.upstream_user_agent,
+        )
+    except Exception:
+        return plan
+
+    estimates = [
+        est
+        for est in _parse_itinerary_coordinate_estimates(_extract_text_output(upstream_response))
+        if not stop_has_restricted_destination(est)
+    ]
+    hubs = [dict(h) for h in plan.get("hubs", [])]
+    for est in estimates:
+        try:
+            idx = int(est.get("index", -1))
+            lat_v = float(est["lat"])
+            lng_v = float(est["lng"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= idx < len(hubs) and -90 <= lat_v <= 90 and -180 <= lng_v <= 180 and hubs[idx].get("status") != "ok":
+            hubs[idx]["lat"] = lat_v
+            hubs[idx]["lng"] = lng_v
+            hubs[idx]["country"] = str(est.get("country") or hubs[idx].get("country") or "")
+            hubs[idx]["status"] = "ok"
+            hubs[idx]["source"] = "ai_approximate"
+    resolved_count = sum(1 for h in hubs if h.get("status") == "ok")
+    warnings = [
+        f"站点「{h['name']}」暂未匹配到精确坐标，建议补充所在城市或景区全称。" for h in hubs if h.get("status") != "ok"
+    ]
+    return {
+        **plan,
+        "hubs": hubs,
+        "resolved_count": resolved_count,
+        "status": "ready" if resolved_count >= 2 or (len(hubs) == 1 and resolved_count == 1) else "incomplete",
+        "warnings": warnings,
+    }
+
+
+async def _prepare_itinerary_v2_blueprint(
+    *,
+    parsed: ItineraryMapV2PreviewRequest,
+    settings: Settings,
+    client: UpstreamClient,
+    api_key_for_coord_fallback: str = "",
+) -> dict[str, Any]:
+    _ensure_no_restricted_destination_text(parsed.title, parsed.subtitle, parsed.description)
+    explicit_hubs = [h.model_dump() for h in parsed.hubs] if parsed.hubs else None
+    if explicit_hubs:
+        for h in explicit_hubs:
+            if stop_has_restricted_destination(h):
+                raise APIError(
+                    HTTPStatus.BAD_REQUEST,
+                    RESTRICTED_DESTINATION_ERROR,
+                    code=RESTRICTED_DESTINATION_CODE,
+                )
+
+    if not parsed.description.strip() and not explicit_hubs:
+        raise APIError(HTTPStatus.BAD_REQUEST, "请填写行程描述或途经城市", code="validation_error")
+
+    plan = extract_and_consolidate_itinerary(
+        description=parsed.description,
+        title=parsed.title,
+        subtitle=parsed.subtitle,
+        explicit_hubs=explicit_hubs,
+        exclude_long_haul_gateway=parsed.exclude_gateway,
+    )
+    if check_v2_plan_restricted_destinations(plan, parsed.description):
+        raise APIError(
+            HTTPStatus.BAD_REQUEST,
+            RESTRICTED_DESTINATION_ERROR,
+            code=RESTRICTED_DESTINATION_CODE,
+        )
+    if not plan.get("hubs"):
+        raise APIError(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            "未能在行程文本中识别出有效城市或站点，请输入如“罗马 → 佛罗伦萨 → 威尼斯”或逐日行程。",
+            code="itinerary_coordinates_required",
+        )
+
+    plan = await resolve_itinerary_v2_hubs_async(
+        plan,
+        nominatim_url=settings.nominatim_url,
+        user_agent=settings.upstream_user_agent,
+    )
+    if plan["status"] != "ready" and api_key_for_coord_fallback:
+        plan = await _complete_v2_hubs_with_ai_coordinates(
+            plan=plan,
+            settings=settings,
+            client=client,
+            api_key=api_key_for_coord_fallback,
+        )
+    if check_v2_plan_restricted_destinations(plan, parsed.description):
+        raise APIError(
+            HTTPStatus.BAD_REQUEST,
+            RESTRICTED_DESTINATION_ERROR,
+            code=RESTRICTED_DESTINATION_CODE,
+        )
+    if int(plan.get("resolved_count") or 0) == 0:
+        raise APIError(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            "路线图仍有地点无法自动定位，请补充所在国家或城市全称。",
+            "\n".join(str(w) for w in plan.get("warnings", [])),
+            code="itinerary_coordinates_required",
+        )
+
+    style = normalize_v2_style(parsed.style)
+    layout_mode, selected_size, width, height = select_v2_layout_and_size(
+        plan,
+        requested_layout=parsed.layout_mode,
+        requested_size=parsed.size,
+    )
+    scale = min(width, height) / 1088.0
+    pad_x = max(28, round(38 * scale))
+    top_safe = round((114 if parsed.logo_requested else 56) * scale)
+    my0 = top_safe + round(126 * scale)
+    my1 = (
+        round(height * 0.545)
+        if (layout_mode == "map-journal" and height > width)
+        else (height - max(34, round(44 * scale)))
+    )
+    prelim_viewport = compute_mercator_viewport(plan["hubs"], map_rect=(pad_x, my0, width - pad_x, my1))
+
+    enable_tiles = bool(parsed.fetch_tiles and settings.nominatim_url)
+    tile_cache_dir = settings.data_dir / "tile_cache"
+    raw_basemap, tiles_fetched = await fetch_stitched_basemap_async(
+        prelim_viewport,
+        cache_dir=tile_cache_dir,
+        enable_network_tiles=enable_tiles,
+    )
+    blueprint_png, viewport = await anyio.to_thread.run_sync(
+        lambda: render_itinerary_v2_blueprint(
+            plan,
+            layout_mode=layout_mode,
+            style=style,
+            width=width,
+            height=height,
+            raw_basemap=raw_basemap,
+            static_dir=settings.static_dir,
+            logo_requested=parsed.logo_requested,
+        )
+    )
+    blueprint_data_url = f"data:image/png;base64,{base64.b64encode(blueprint_png).decode('ascii')}"
+    return {
+        "plan": plan,
+        "style": style,
+        "layout_mode": layout_mode,
+        "selected_size": selected_size,
+        "width": width,
+        "height": height,
+        "viewport": viewport,
+        "tiles_fetched": tiles_fetched,
+        "blueprint_png": blueprint_png,
+        "blueprint_data_url": blueprint_data_url,
+    }
+
+
+async def handle_itinerary_map_v2_preview(
+    body: Any,
+    settings: Settings,
+    client: UpstreamClient,
+    user: AuthUser | None = None,
+) -> dict[str, Any]:
+    if settings.auth_enabled and user is None:
+        raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+    payload = _ensure_dict(body)
+    parsed = _validate_request(ItineraryMapV2PreviewRequest, payload)
+    prepared = await _prepare_itinerary_v2_blueprint(
+        parsed=parsed,
+        settings=settings,
+        client=client,
+        api_key_for_coord_fallback=settings.default_api_key,
+    )
+    plan = prepared["plan"]
+    return {
+        "status": "ready",
+        "title": plan["title"],
+        "subtitle": plan["subtitle"],
+        "origin_gateway_note": plan["origin_gateway_note"],
+        "layout_mode": prepared["layout_mode"],
+        "style": prepared["style"],
+        "size": prepared["selected_size"],
+        "hubs": prepared["viewport"]["projected"],
+        "daily_journal": plan["daily_journal"],
+        "notes": plan["notes"],
+        "warnings": plan["warnings"],
+        "tiles_fetched": prepared["tiles_fetched"],
+        "preview_data_url": prepared["blueprint_data_url"],
+    }
+
+
+async def handle_itinerary_map_v2_generate(
+    body: Any,
+    settings: Settings,
+    client: UpstreamClient,
+    user: AuthUser | None = None,
+) -> dict[str, Any]:
+    if settings.auth_enabled and user is None:
+        raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+    payload = _server_managed_execution_payload(_ensure_dict(body), user, settings)
+    parsed = _validate_request(ItineraryMapV2GenerateRequest, payload)
+
+    endpoint_url = validate_url(
+        parsed.endpoint_url or settings.default_edit_url,
+        "编辑接口 URL",
+    )
+    model = (parsed.model or settings.default_model).strip() or settings.default_model
+    api_key = _resolve_execution_api_key(
+        requested_key=parsed.api_key,
+        endpoint_url=endpoint_url,
+        default_endpoint_url=settings.default_edit_url,
+        default_api_key=settings.default_api_key,
+    )
+
+    prepared = await _prepare_itinerary_v2_blueprint(
+        parsed=parsed,
+        settings=settings,
+        client=client,
+        api_key_for_coord_fallback=api_key or settings.default_api_key,
+    )
+    plan = prepared["plan"]
+    selected_size = str(prepared["selected_size"])
+    layout_mode = prepared["layout_mode"]
+    style = prepared["style"]
+    width = int(prepared["width"])
+    height = int(prepared["height"])
+    blueprint_png: bytes = prepared["blueprint_png"]
+    blueprint_data_url: str = prepared["blueprint_data_url"]
+
+    itinerary_id = _resolve_itinerary_id(explicit_id=parsed.itinerary_id, prompt=parsed.description)
+
+    # Graceful offline/no-key mode: return the crisp GIS Blueprint PNG directly
+    if not parsed.generate_background or not api_key:
+        synthetic_upstream = {"data": [{"b64_json": base64.b64encode(blueprint_png).decode("ascii")}]}
+        saved_bp = await _finalize_image_response(
+            upstream_response=synthetic_upstream,
+            settings=settings,
+            client=client,
+            save_context={
+                "mode": "itinerary",
+                "prompt": plan["title"],
+                "model": "gis-blueprint-v2",
+                "endpoint_url": endpoint_url,
+                "transport": "program-gis-blueprint",
+                "size": selected_size,
+                "requested_size": parsed.size or "auto",
+                "strict_size": False,
+                "sample_count": 1,
+                "logo_requested": parsed.logo_requested,
+                **({"itinerary_id": itinerary_id} if itinerary_id else {}),
+                **_user_metadata(user),
+            },
+            extra={
+                "mode": "itinerary",
+                "prompt": plan["title"],
+                "model": "gis-blueprint-v2",
+                "transport": "program-gis-blueprint",
+                "size": selected_size,
+                "requested_size": parsed.size or "auto",
+                "layout_mode": layout_mode,
+                "style": style,
+                "logo_requested": parsed.logo_requested,
+                "gis_blueprint_data_url": blueprint_data_url,
+                "plan": plan,
+                **({"itinerary_id": itinerary_id} if itinerary_id else {}),
+            },
+        )
+        return saved_bp
+
+    edit_prompt = build_itinerary_v2_edit_prompt(
+        plan,
+        viewport=prepared["viewport"],
+        layout_mode=layout_mode,
+        style=style,
+        width=width,
+        height=height,
+        logo_requested=parsed.logo_requested,
+        itinerary_id=itinerary_id,
+    )
+    blueprint_part = {
+        "field_name": "image",
+        "filename": "gis-itinerary-blueprint.png",
+        "content_type": "image/png",
+        "data": blueprint_png,
+    }
+    image_options = _highest_quality_image_options(openai_image_options(payload))
+    fields: dict[str, Any] = {
+        "model": model,
+        "prompt": edit_prompt,
+        "size": selected_size,
+        **image_options,
+    }
+
+    async def _run_v2_edit() -> dict[str, Any]:
+        return await _run_multipart_candidates(
+            client=client,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            fields=fields,
+            files=[blueprint_part],
+            user_agent=settings.upstream_user_agent,
+            sample_count=1,
+        )
+
+    image_metadata = _image_reference_metadata([blueprint_part])
+    result = await _finalize_with_size_retry(
+        run_upstream=_run_v2_edit,
+        sample_count=1,
+        settings=settings,
+        client=client,
+        save_context={
+            "mode": "itinerary",
+            "prompt": plan["title"],
+            "original_prompt": parsed.description[:4000],
+            "effective_prompt": edit_prompt,
+            "model": model,
+            "endpoint_url": endpoint_url,
+            **image_metadata,
+            "transport": "images-edit",
+            "size": selected_size,
+            "requested_size": selected_size,
+            "strict_size": True,
+            "sample_count": 1,
+            "logo_requested": parsed.logo_requested,
+            "itinerary_v2": True,
+            "layout_mode": layout_mode,
+            "route_style": style,
+            **({"itinerary_id": itinerary_id} if itinerary_id else {}),
+            **_user_metadata(user),
+        },
+        extra={
+            "mode": "itinerary",
+            "prompt": plan["title"],
+            "model": model,
+            "transport": "images-edit",
+            "size": selected_size,
+            "requested_size": parsed.size or "auto",
+            "layout_mode": layout_mode,
+            "style": style,
+            "logo_requested": parsed.logo_requested,
+            "gis_blueprint_data_url": blueprint_data_url,
+            "plan": plan,
+            "hubs": prepared["viewport"]["projected"],
+            "endpoint_url": endpoint_url,
+            **image_metadata,
+            **({"itinerary_id": itinerary_id} if itinerary_id else {}),
+            **({"user": user.public_dict()} if user else {}),
+        },
+    )
+    return result
+
+
+async def handle_promo_generate_background(
+    body: Any,
+    settings: Settings,
+    client: UpstreamClient,
+    user: AuthUser | None = None,
+) -> dict[str, Any]:
+    if settings.auth_enabled and user is None:
+        raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+    payload = _server_managed_execution_payload(_ensure_dict(body), user, settings)
+    parsed = _validate_request(PromoBackgroundGenerateRequest, payload)
+    _ensure_no_restricted_destination_text(parsed.prompt)
+
+    endpoint_url = validate_url(
+        parsed.endpoint_url or settings.default_generate_url,
+        "生成接口 URL",
+    )
+    model = (parsed.model or settings.default_model).strip() or settings.default_model
+    api_key = _resolve_execution_api_key(
+        requested_key=parsed.api_key,
+        endpoint_url=endpoint_url,
+        default_endpoint_url=settings.default_generate_url,
+        default_api_key=settings.default_api_key,
+    )
+    if not api_key:
+        raise APIError(HTTPStatus.BAD_REQUEST, "缺少 API Key", code="bad_request")
+
+    upstream_prompt = build_promo_background_prompt(
+        parsed.prompt,
+        composition_hint=parsed.composition_hint,
+    )
+    image_options = _highest_quality_image_options(openai_image_options(payload))
+    upstream_payload: dict[str, Any] = {
+        "model": model,
+        "prompt": upstream_prompt,
+        "size": "1536x864",
+        **image_options,
+    }
+
+    async def _run_promo_bg_upstream() -> dict[str, Any]:
+        return await _run_json_candidates(
+            client=client,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            payload=upstream_payload,
+            user_agent=settings.upstream_user_agent,
+            sample_count=1,
+        )
+
+    def _transform_to_1280x720(raw_bytes: bytes, _mime: str, _index: int) -> tuple[bytes, str, dict[str, object]]:
+        return normalize_promo_background_png(raw_bytes)
+
+    return await _finalize_with_size_retry(
+        run_upstream=_run_promo_bg_upstream,
+        sample_count=1,
+        settings=settings,
+        client=client,
+        save_context={
+            "mode": "promo",
+            "prompt": parsed.prompt,
+            "original_prompt": parsed.prompt,
+            "effective_prompt": upstream_prompt,
+            "model": model,
+            "endpoint_url": endpoint_url,
+            "transport": "images-generate",
+            "size": PROMO_CANVAS_SIZE,
+            "requested_size": PROMO_CANVAS_SIZE,
+            "strict_size": False,
+            "sample_count": 1,
+            "logo_requested": False,
+            "promo_stage": "background",
+            "composition_hint": parsed.composition_hint,
+            **_user_metadata(user),
+        },
+        extra={
+            "mode": "promo",
+            "prompt": parsed.prompt,
+            "original_prompt": parsed.prompt,
+            "model": model,
+            "transport": "images-generate",
+            "size": PROMO_CANVAS_SIZE,
+            "requested_size": PROMO_CANVAS_SIZE,
+            "logo_requested": False,
+            "promo_stage": "background",
+            "composition_hint": parsed.composition_hint,
+            "endpoint_url": endpoint_url,
+            **({"user": user.public_dict()} if user else {}),
+        },
+        image_transform=_transform_to_1280x720,
+    )
+
+
+async def handle_promo_save(
+    body: Any,
+    settings: Settings,
+    client: UpstreamClient,
+    user: AuthUser | None = None,
+) -> dict[str, Any]:
+    if settings.auth_enabled and user is None:
+        raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+    payload = _ensure_dict(body)
+    parsed = _validate_request(PromoSaveRequest, payload)
+    _ensure_no_restricted_destination_text(parsed.title, parsed.subtitle, parsed.cta_text)
+
+    raw_bytes = decode_base64_blob(parsed.image_data_url)
+    try:
+        jpg_bytes, jpg_meta = await anyio.to_thread.run_sync(lambda: encode_promo_jpeg_under_500kb(raw_bytes))
+    except Exception as exc:
+        raise APIError(
+            HTTPStatus.BAD_REQUEST,
+            "推广图图像数据无效，无法编码为 1280x720 JPG",
+            code="invalid_image",
+        ) from exc
+
+    summary_title = (
+        " · ".join(part for part in (parsed.title.replace("\n", " "), parsed.subtitle) if part.strip())[:180]
+        or "6人游定制推广图"
+    )
+
+    synthetic_upstream = {"data": [{"b64_json": base64.b64encode(jpg_bytes).decode("ascii")}]}
+
+    def _keep_exact_jpg(_bytes: bytes, _mime: str, _idx: int) -> tuple[bytes, str, dict[str, object]]:
+        return jpg_bytes, "image/jpeg", jpg_meta
+
+    saved = await _finalize_image_response(
+        upstream_response=synthetic_upstream,
+        settings=settings,
+        client=client,
+        save_context={
+            "mode": "promo",
+            "prompt": summary_title,
+            "original_prompt": summary_title,
+            "model": "promo-composer-1280x720",
+            "transport": "promo-composer",
+            "size": PROMO_CANVAS_SIZE,
+            "requested_size": PROMO_CANVAS_SIZE,
+            "strict_size": False,
+            "sample_count": 1,
+            "logo_requested": True,
+            "logo_overlay_applied": True,
+            "promo_stage": "final_composed",
+            "promo_title": parsed.title,
+            "promo_subtitle": parsed.subtitle,
+            "promo_cta": parsed.cta_text,
+            **_user_metadata(user),
+        },
+        extra={
+            "mode": "promo",
+            "prompt": summary_title,
+            "model": "promo-composer-1280x720",
+            "transport": "promo-composer",
+            "size": PROMO_CANVAS_SIZE,
+            "requested_size": PROMO_CANVAS_SIZE,
+            "logo_requested": True,
+            "logo_overlay_applied": True,
+            "promo_stage": "final_composed",
+            **jpg_meta,
+            **({"user": user.public_dict()} if user else {}),
+        },
+        image_transform=_keep_exact_jpg,
+    )
+    return saved
+
+
 def create_router() -> APIRouter:
     router = APIRouter()
 
@@ -1934,6 +2556,9 @@ def create_router() -> APIRouter:
             default_responses_model=settings.default_responses_model,
             default_responses_reasoning_effort=settings.default_responses_reasoning_effort,
             default_size=settings.default_size,
+            prefer_images_for_generation=settings.prefer_images_for_generation,
+            prefer_images_for_editing=settings.prefer_images_for_editing,
+            brand_spec_version=BRAND_SPEC_VERSION,
             has_default_api_key=bool(settings.default_api_key),
             storage_dir=str(settings.outputs_dir),
             max_image_bytes=settings.max_image_bytes,
@@ -2079,9 +2704,7 @@ def create_router() -> APIRouter:
             raise APIError(HTTPStatus.BAD_REQUEST, "用户名已存在", code="user_exists") from exc
         except ValueError as exc:
             raise APIError(HTTPStatus.BAD_REQUEST, str(exc), code="validation_error") from exc
-        return await anyio.to_thread.run_sync(
-            lambda: _auth_response(settings=settings, user=user, session=session)
-        )
+        return await anyio.to_thread.run_sync(lambda: _auth_response(settings=settings, user=user, session=session))
 
     @router.post("/api/auth/login")
     async def login(
@@ -2109,9 +2732,7 @@ def create_router() -> APIRouter:
             ) from exc
         except (InvalidCredentialsError, ValueError) as exc:
             raise APIError(HTTPStatus.BAD_REQUEST, "用户名或密码错误", code="invalid_credentials") from exc
-        return await anyio.to_thread.run_sync(
-            lambda: _auth_response(settings=settings, user=user, session=session)
-        )
+        return await anyio.to_thread.run_sync(lambda: _auth_response(settings=settings, user=user, session=session))
 
     @router.post("/api/password-reset-requests")
     async def password_reset_request(
@@ -2138,9 +2759,9 @@ def create_router() -> APIRouter:
             if reset_request.get("notification_suppressed"):
                 return {"status": "ok", "message": PASSWORD_RESET_REQUEST_MESSAGE}
             if reset_request.get("email_available") and reset_request.get("reset_token"):
-                can_send_reset_email = smtp_notifications_enabled(
+                can_send_reset_email = smtp_notifications_enabled(settings) and _password_reset_email_can_include_link(
                     settings
-                ) and _password_reset_email_can_include_link(settings)
+                )
                 if smtp_notifications_enabled(settings) and not _password_reset_email_can_include_link(settings):
                     reset_notification_info = _safe_admin_reset_request_info(reset_request)
                     log_event(
@@ -2177,9 +2798,7 @@ def create_router() -> APIRouter:
                     reset_notification_info = _safe_admin_reset_request_info(reset_request)
             if not email_sent:
                 reset_notification_info = _safe_admin_reset_request_info(reset_request)
-                _spawn_notification_task(
-                    _notify_password_reset_request(settings, reset_notification_info)
-                )
+                _spawn_notification_task(_notify_password_reset_request(settings, reset_notification_info))
         return {"status": "ok", "message": PASSWORD_RESET_REQUEST_MESSAGE}
 
     @router.post("/api/password-reset/confirm")
@@ -2385,9 +3004,7 @@ def create_router() -> APIRouter:
                 logo_overlay_enabled=parsed.logo_overlay_enabled,
                 auto_copyright_check_enabled=parsed.auto_copyright_check_enabled,
                 simple_checklist_completed=(
-                    parsed.simple_checklist_completed
-                    if "simple_checklist_completed" in explicit_fields
-                    else None
+                    parsed.simple_checklist_completed if "simple_checklist_completed" in explicit_fields else None
                 ),
                 ui_mode=parsed.ui_mode if "ui_mode" in explicit_fields else None,
             )
@@ -2732,20 +3349,27 @@ def create_router() -> APIRouter:
 
     @router.get("/api/jobs")
     async def generation_jobs(
-        limit: int = 30,
+        limit: int = Query(default=30, ge=1, le=100),
+        before_id: int | None = Query(default=None, ge=1, le=9_223_372_036_854_775_807),
         user: AuthUser | None = Depends(require_current_user),
         auth_store: AuthStore = Depends(get_auth_store),
     ) -> dict[str, Any]:
         if user is None:
             raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
         jobs = await anyio.to_thread.run_sync(
-            lambda: auth_store.list_generation_jobs_for_user(user_id=user.id, limit=limit)
+            lambda: auth_store.list_generation_jobs_for_user(user_id=user.id, limit=limit + 1, before_id=before_id)
         )
-        return {"scope": "self", "count": len(jobs), "jobs": jobs}
+        page = jobs[:limit]
+        return {
+            "scope": "self",
+            "count": len(page),
+            "jobs": page,
+            "next_before_id": page[-1]["id"] if len(jobs) > limit else None,
+        }
 
     @router.get("/api/generated-images/{generated_image_id}")
     async def generated_image_detail(
-        generated_image_id: int,
+        generated_image_id: SqliteIdPath,
         user: AuthUser | None = Depends(require_current_user),
         auth_store: AuthStore = Depends(get_auth_store),
     ) -> dict[str, Any]:
@@ -2763,7 +3387,7 @@ def create_router() -> APIRouter:
 
     @router.get("/api/generated-images/{generated_image_id}/versions")
     async def generated_image_versions(
-        generated_image_id: int,
+        generated_image_id: SqliteIdPath,
         limit: int = 200,
         user: AuthUser | None = Depends(require_current_user),
         auth_store: AuthStore = Depends(get_auth_store),
@@ -2787,7 +3411,7 @@ def create_router() -> APIRouter:
 
     @router.put("/api/gallery/{generated_image_id}")
     async def update_gallery_item(
-        generated_image_id: int,
+        generated_image_id: SqliteIdPath,
         body: Any = JSON_BODY,
         user: AuthUser | None = Depends(require_current_user),
         auth_store: AuthStore = Depends(get_auth_store),
@@ -2811,13 +3435,20 @@ def create_router() -> APIRouter:
 
     @router.get("/api/usage")
     async def usage(
+        settings: Settings = Depends(get_settings),
         user: AuthUser | None = Depends(require_current_user),
         auth_store: AuthStore = Depends(get_auth_store),
     ) -> dict[str, Any]:
-        target_user_id = None if user is None or user.is_admin else user.id
+        if not settings.auth_enabled or user is None:
+            return {
+                "current_user": None,
+                "scope": "self",
+                "users": [],
+            }
+        target_user_id = None if user.is_admin else user.id
         users = await anyio.to_thread.run_sync(lambda: auth_store.usage_summary(target_user_id))
         return {
-            "current_user": user.public_dict() if user else None,
+            "current_user": user.public_dict(),
             "scope": "all" if target_user_id is None else "self",
             "users": users,
         }
@@ -2859,7 +3490,7 @@ def create_router() -> APIRouter:
 
     @router.put("/api/admin/users/{user_id}/org")
     async def admin_update_user_org(
-        user_id: int,
+        user_id: SqliteIdPath,
         body: Any = JSON_BODY,
         admin: AuthUser = Depends(require_admin_user),
         auth_store: AuthStore = Depends(get_auth_store),
@@ -2929,7 +3560,7 @@ def create_router() -> APIRouter:
 
     @router.put("/api/admin/users/{user_id}/password")
     async def admin_reset_user_password(
-        user_id: int,
+        user_id: SqliteIdPath,
         body: Any = JSON_BODY,
         admin: AuthUser = Depends(require_admin_user),
         auth_store: AuthStore = Depends(get_auth_store),
@@ -2949,7 +3580,7 @@ def create_router() -> APIRouter:
 
     @router.delete("/api/admin/users/{user_id}")
     async def admin_delete_user(
-        user_id: int,
+        user_id: SqliteIdPath,
         admin: AuthUser = Depends(require_admin_user),
         auth_store: AuthStore = Depends(get_auth_store),
     ) -> dict[str, Any]:
@@ -3059,9 +3690,7 @@ def create_router() -> APIRouter:
                 # offloaded, after the external notification already completed.
                 # Persist synchronously during shutdown so it cannot remain pending.
                 cancelled_status = (
-                    notification_status
-                    if notification_status != report["notification_status"]
-                    else "cancelled"
+                    notification_status if notification_status != report["notification_status"] else "cancelled"
                 )
                 try:
                     auth_store.update_bug_report_notification_status(report_id, cancelled_status)
@@ -3140,7 +3769,7 @@ def create_router() -> APIRouter:
         started_at = time.perf_counter()
         try:
             source_record = await anyio.to_thread.run_sync(
-                lambda: auth_store.generated_image_for_user(
+                lambda: auth_store.generated_image_detail_for_user(
                     generated_image_id=parsed.generated_image_id,
                     user_id=user.id,
                 )
@@ -3195,7 +3824,11 @@ def create_router() -> APIRouter:
                 _send_generation_success_alert(
                     settings,
                     _build_final_image_success_alert(
-                        image=updated,
+                        image={
+                            **updated,
+                            "lineage": source_record.get("lineage", {}),
+                            "metadata": source_record.get("metadata", {}),
+                        },
                         user=user,
                         elapsed_ms=round((time.perf_counter() - started_at) * 1000, 1),
                     ),
@@ -3227,7 +3860,7 @@ def create_router() -> APIRouter:
         settings: Settings = Depends(get_settings),
         user: AuthUser | None = Depends(require_current_user),
     ) -> dict[str, Any]:
-        if user is None:
+        if settings.auth_enabled and user is None:
             raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
         payload = _ensure_dict(body)
         parsed = _validate_request(ItineraryMapPlanRequest, payload)
@@ -3253,6 +3886,81 @@ def create_router() -> APIRouter:
             await _with_timing(
                 "/api/itinerary-map/render",
                 handle_itinerary_map_render,
+                body,
+                settings,
+                client,
+                auth_store,
+                user,
+                request,
+            )
+        )
+
+    @router.post("/api/itinerary-map/v2/preview")
+    async def itinerary_map_v2_preview(
+        body: Any = JSON_BODY,
+        settings: Settings = Depends(get_settings),
+        client: UpstreamClient = Depends(get_client),
+        user: AuthUser | None = Depends(require_current_user),
+    ) -> JSONResponse:
+        return JSONResponse(await handle_itinerary_map_v2_preview(body, settings, client, user))
+
+    @router.post("/api/itinerary-map/v2/generate")
+    async def itinerary_map_v2_generate(
+        request: Request,
+        body: Any = JSON_BODY,
+        settings: Settings = Depends(get_settings),
+        client: UpstreamClient = Depends(get_client),
+        auth_store: AuthStore = Depends(get_auth_store),
+        user: AuthUser | None = Depends(require_current_user),
+    ) -> JSONResponse:
+        return JSONResponse(
+            await _with_timing(
+                "/api/itinerary-map/v2/generate",
+                handle_itinerary_map_v2_generate,
+                body,
+                settings,
+                client,
+                auth_store,
+                user,
+                request,
+            )
+        )
+
+    @router.post("/api/promo/generate-background")
+    async def promo_generate_background(
+        request: Request,
+        body: Any = JSON_BODY,
+        settings: Settings = Depends(get_settings),
+        client: UpstreamClient = Depends(get_client),
+        auth_store: AuthStore = Depends(get_auth_store),
+        user: AuthUser | None = Depends(require_current_user),
+    ) -> JSONResponse:
+        return JSONResponse(
+            await _with_timing(
+                "/api/promo/generate-background",
+                handle_promo_generate_background,
+                body,
+                settings,
+                client,
+                auth_store,
+                user,
+                request,
+            )
+        )
+
+    @router.post("/api/promo/save")
+    async def promo_save(
+        request: Request,
+        body: Any = JSON_BODY,
+        settings: Settings = Depends(get_settings),
+        client: UpstreamClient = Depends(get_client),
+        auth_store: AuthStore = Depends(get_auth_store),
+        user: AuthUser | None = Depends(require_current_user),
+    ) -> JSONResponse:
+        return JSONResponse(
+            await _with_timing(
+                "/api/promo/save",
+                handle_promo_save,
                 body,
                 settings,
                 client,
@@ -3439,7 +4147,10 @@ def _text_fidelity_prompt(parsed: TextFidelityRequest) -> str:
             "1) 图中来自原文的每个短语必须逐字一致；"
             "换字、漏字、同音替换、繁简误换、数字或符号错误都算不通过（标题允许美术字造型但不允许改字）。\n"
             "2) 原文中明显要求出现的标题、列表项、名称、价格和日期是否都出现在图中。\n"
-            "3) 左上角“6人游定制旅行 / Friends & Family”是官方 LOGO，属于正常品牌元素，不要当作问题；"
+            "3) 左上角“6人游定制旅行 / Friends & Family / 6人游定制旅行®”是官方 LOGO、"
+            "右上角“ID:xxxx”为内部产品编号，均属于正常品牌元素，不要当作问题；"
+            "同时按 6人游规范，「行程亮点 / 体验活动 / 每日行程概览」等内部栏目标题默认省略不印出，"
+            "不要把省略内部栏目标题判为漏字；"
             "图中如出现原文没有的装饰性短语，只在“说明”里提一句，不要因此判不通过，除非它与原文内容矛盾或包含错字。\n"
             f"{_TEXT_FIDELITY_OUTPUT_FORMAT}\n"
             f"用户提示词原文：\n{parsed.prompt.strip()}\n\n"
@@ -3497,9 +4208,7 @@ def _transcript_diff_report(before_lines: list[str], after_lines: list[str], pro
     prompt_normalized = _normalize_transcript_line(prompt or "")
 
     def _full_text(lines: list[str]) -> str:
-        return "".join(
-            _normalize_transcript_line(line) for line in lines if not _is_logo_transcript_line(line)
-        )
+        return "".join(_normalize_transcript_line(line) for line in lines if not _is_logo_transcript_line(line))
 
     before_text = _full_text(before_lines)
     after_text = _full_text(after_lines)
@@ -3548,12 +4257,9 @@ def _text_fidelity_passed(text: str) -> bool:
     normalized = re.sub(r"\s+", "", text or "")
     if not normalized:
         return False
-    if "结论：通过" in normalized or "结论:通过" in normalized:
-        return True
-    failure_markers = ("结论：不通过", "结论:不通过", "不通过", "缺失", "疑似错误", "残留旧文字", "错字", "漏字")
-    if any(marker in normalized for marker in failure_markers):
+    if "结论：不通过" in normalized or "结论:不通过" in normalized:
         return False
-    return False
+    return "结论：通过" in normalized or "结论:通过" in normalized
 
 
 def _parse_team_chat_mentions(content: str) -> list[str]:
@@ -3910,9 +4616,7 @@ async def handle_text_fidelity(
             )
             return _transcript_lines(_extract_text_output(response) or "")
 
-        before_lines, after_lines = await asyncio.gather(
-            _transcribe(image_parts[0]), _transcribe(image_parts[1])
-        )
+        before_lines, after_lines = await asyncio.gather(_transcribe(image_parts[0]), _transcribe(image_parts[1]))
         if before_lines and after_lines:
             fidelity_text = _transcript_diff_report(before_lines, after_lines, parsed.prompt)
             return {
@@ -4060,6 +4764,9 @@ def _should_track_generation_job(path: str) -> bool:
         "/api/image-jobs",
         "/api/responses-image",
         "/api/itinerary-map/render",
+        "/api/itinerary-map/v2/generate",
+        "/api/promo/generate-background",
+        "/api/promo/save",
     }
 
 
@@ -4083,16 +4790,34 @@ def _resolve_itinerary_id(*, explicit_id: str | None, prompt: str) -> str:
     return _clean_itinerary_id(explicit_id or "") or _extract_itinerary_id_from_prompt(prompt)
 
 
-def _append_itinerary_id_badge_prompt(prompt: str, itinerary_id: str) -> str:
+def _append_itinerary_id_badge_prompt(
+    prompt: str,
+    itinerary_id: str,
+    *,
+    recipe_id: str = "",
+    logo_requested: bool = False,
+) -> str:
     clean_id = _clean_itinerary_id(itinerary_id)
-    if not clean_id:
+    if not clean_id or recipe_id == "vehicle-guide-poster":
         return prompt
+    if logo_requested:
+        return (
+            f"{prompt.rstrip()}\n\n"
+            "右上角产品编号留白规范：\n"
+            f"- 内部产品编号“ID:{clean_id}”将由系统在后期合成左上角官方 LOGO 时，"
+            "自动在画面右上角与 LOGO 同一水平中线精准叠印。\n"
+            f"- 生图阶段严禁 AI 在画面任何位置自行绘制“ID:{clean_id}”或任何产品编号文字；"
+            "画面顶部右上角（与左上角 LOGO 对称高度区域）必须保留干净简洁的自然背景留白。"
+        )
     return (
         f"{prompt.rstrip()}\n\n"
-        "行程 ID 角标要求：\n"
-        f"- 请把“行程 ID：{clean_id}”作为克制的品牌信息角标放在画面右上角。\n"
-        "- 右上角行程 ID 要和左上角 LOGO 安全区形成对称关系，字号、基线、留白和视觉重量保持协调。\n"
-        "- 角标应融入整体海报风格，可使用半透明底、细线、轻微阴影或同色系文字；不要做成突兀红字、硬贴纸或大标题。\n"
+        "产品编号（行程 ID）规范要求：\n"
+        f"- 请把“行程 ID：{clean_id}”（画面建议极简呈现为“ID:{clean_id}”）作为内部定位编号放在画面右上角。\n"
+        "- 右上角行程 ID 要和左上角 LOGO 保持同一水平高度对齐（距离画面顶边不少于画布高度的 5%、"
+        "距离右边缘不少于画布宽度的 4%，严禁紧贴画布最顶边以防画幅微裁切截断），字号、基线、留白和视觉重量保持协调。\n"
+        "- 仅用于旅行顾问内部快速定位，非营销卖点：必须使用常规细黑体（Regular）、辅助小字号；"
+        "浅色背景用 60% 不透明度纯黑，深色背景用 60% 不透明度纯白；"
+        "严禁添加底板色块、圆角胶囊、边框、阴影或亮色强调。\n"
         "- 不要在其它位置重复出现行程 ID。"
     )
 
@@ -4113,8 +4838,10 @@ def _generate_mode(value: Any) -> str:
 
 
 def _job_mode(path: str, payload: dict[str, Any]) -> str:
-    if path == "/api/itinerary-map/render":
+    if path in {"/api/itinerary-map/render", "/api/itinerary-map/v2/generate"}:
         return "itinerary"
+    if path in {"/api/promo/generate-background", "/api/promo/save"}:
+        return "promo"
     if path == "/api/generate":
         return _generate_mode(payload.get("mode"))
     if path == "/api/image-jobs":
@@ -4134,6 +4861,9 @@ def _job_transport(path: str) -> str:
         "/api/image-jobs": "auto",
         "/api/responses-image": "responses-image",
         "/api/itinerary-map/render": "responses-itinerary-artwork",
+        "/api/itinerary-map/v2/generate": "images-edit",
+        "/api/promo/generate-background": "images-generate",
+        "/api/promo/save": "promo-composer",
     }.get(path, "")
 
 
@@ -4162,11 +4892,7 @@ def _resolved_image_job_metadata(
 def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> dict[str, Any]:
     payload = body if isinstance(body, dict) else {}
     execution_payload = _server_managed_execution_payload(payload, user, settings)
-    execution = (
-        _resolved_image_job_metadata(payload, user, settings)
-        if path == "/api/image-jobs"
-        else {}
-    )
+    execution = _resolved_image_job_metadata(payload, user, settings) if path == "/api/image-jobs" else {}
     prompt_mode = str(payload.get("prompt_mode") or "free")
     raw_recipe_id = str(payload.get("recipe_id") or "").strip()
     recipe = recipe_public_dict(raw_recipe_id) if raw_recipe_id else None
@@ -4177,6 +4903,9 @@ def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> d
         "/api/edit": settings.default_model,
         "/api/responses-image": settings.default_responses_model,
         "/api/itinerary-map/render": settings.default_responses_model,
+        "/api/itinerary-map/v2/generate": settings.default_model,
+        "/api/promo/generate-background": settings.default_model,
+        "/api/promo/save": "promo-composer-1280x720",
     }.get(path, "")
     requested_model = str(execution_payload.get("model") or default_model)
     effective_model = (
@@ -4185,8 +4914,7 @@ def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> d
         else requested_model
     )
     requested_reasoning_effort = str(
-        execution_payload.get("reasoning_effort")
-        or settings.default_responses_reasoning_effort
+        execution_payload.get("reasoning_effort") or settings.default_responses_reasoning_effort
     )
     if requested_reasoning_effort not in RESPONSES_REASONING_EFFORTS:
         requested_reasoning_effort = settings.default_responses_reasoning_effort
@@ -4201,6 +4929,9 @@ def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> d
     )
     default_size = {
         "/api/itinerary-map/render": ITINERARY_DEFAULT_SIZE,
+        "/api/itinerary-map/v2/generate": "auto",
+        "/api/promo/generate-background": PROMO_CANVAS_SIZE,
+        "/api/promo/save": PROMO_CANVAS_SIZE,
     }.get(path, "")
     return {
         "request_id": get_request_id(),
@@ -4226,7 +4957,7 @@ def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> d
         "sample_count": _job_sample_count(payload),
         "logo_requested": (
             bool(payload.get("logo_requested", True))
-            if path == "/api/itinerary-map/render"
+            if path in {"/api/itinerary-map/render", "/api/itinerary-map/v2/generate"}
             else bool(payload.get("logo_requested"))
         ),
     }
@@ -4244,8 +4975,7 @@ def _attach_generation_record_ids(
     # misaligns ids whenever any candidate is unsaved — feedback/finalize/favorite
     # would then hit the wrong image. Match by candidate_index, which both sides carry.
     records_by_candidate = {
-        int(record.get("candidate_index", idx) or 0): record
-        for idx, record in enumerate(image_records)
+        int(record.get("candidate_index", idx) or 0): record for idx, record in enumerate(image_records)
     }
     images = result.get("images")
     if isinstance(images, list):
@@ -4368,6 +5098,12 @@ def _result_logo_overlay_applied(result: dict[str, Any]) -> bool:
     return any(bool(image.get("logo_overlay_applied")) for image in _result_images(result))
 
 
+def _saved_image_size(image: dict[str, Any]) -> str:
+    width = image.get("saved_image_width")
+    height = image.get("saved_image_height")
+    return f"{width}x{height}" if width and height else ""
+
+
 def _build_generation_success_alert(
     *,
     path: str,
@@ -4388,7 +5124,7 @@ def _build_generation_success_alert(
         path=path,
         mode=str(result.get("mode") or _job_mode(path, payload) or ""),
         model=str(result.get("model") or payload.get("model") or ""),
-        size=str(result.get("size") or payload.get("size") or ""),
+        size=", ".join(dict.fromkeys(size for image in _result_images(result) if (size := _saved_image_size(image)))),
         prompt=str(result.get("prompt") or payload.get("prompt") or ""),
         image_count=_result_image_count(result),
         candidate_count=int(result.get("candidate_count") or _result_image_count(result) or 0),
@@ -4398,6 +5134,9 @@ def _build_generation_success_alert(
         logo_overlay_applied=_result_logo_overlay_applied(result),
         saved_image_urls=_result_saved_image_urls(result),
         generated_image_ids=_result_generated_image_ids(result, image_records),
+        transport=str(result.get("transport") or _job_transport(path)),
+        image_model=str(result.get("image_model") or ""),
+        requested_size=str(payload.get("size") or result.get("size") or ""),
     )
 
 
@@ -4407,8 +5146,10 @@ def _build_final_image_success_alert(
     user: AuthUser,
     elapsed_ms: float,
 ) -> GenerationSuccessAlert:
+    lineage = image.get("lineage") or {}
+    metadata = image.get("metadata") or {}
     return GenerationSuccessAlert(
-        request_id=get_request_id(),
+        request_id=str(lineage.get("request_id") or ""),
         job_id=int(image.get("job_id") or 0),
         user_id=user.id,
         username=user.username,
@@ -4416,16 +5157,24 @@ def _build_final_image_success_alert(
         path="/api/final-images",
         mode=str(image.get("mode") or ""),
         model=str(image.get("model") or ""),
-        size="",
+        size=_saved_image_size(image),
         prompt=str(image.get("prompt") or ""),
         image_count=1 if image.get("saved_image_url") else 0,
         candidate_count=1 if image.get("saved_image_url") else 0,
         saved_bytes=max(0, int(image.get("saved_image_bytes") or 0)),
-        elapsed_ms=elapsed_ms,
+        elapsed_ms=lineage.get("elapsed_ms"),
         logo_requested=bool(image.get("logo_requested") or image.get("logo_overlay_applied")),
         logo_overlay_applied=bool(image.get("logo_overlay_applied")),
         saved_image_urls=[str(image.get("saved_image_url") or "")] if image.get("saved_image_url") else [],
         generated_image_ids=[int(image.get("id") or 0)] if image.get("id") else [],
+        transport=str(lineage.get("transport") or metadata.get("transport") or ""),
+        image_model=str(metadata.get("image_model") or ""),
+        requested_size=str(lineage.get("size") or metadata.get("requested_size") or ""),
+        generation_path=str(lineage.get("endpoint_path") or ""),
+        final_request_id=get_request_id(),
+        final_save_elapsed_ms=elapsed_ms,
+        task_image_count=lineage.get("image_count"),
+        requested_image_count=lineage.get("sample_count"),
     )
 
 
@@ -4614,15 +5363,27 @@ async def _with_timing(
                     image_records=image_records,
                     elapsed_ms=elapsed_ms,
                 )
-            await anyio.to_thread.run_sync(
-                lambda: auth_store.record_usage(
-                    user_id=user.id,
-                    endpoint_path=path,
-                    mode=str(result.get("mode") or ""),
-                    image_count=_result_image_count(result),
-                    saved_bytes=_result_saved_bytes(result),
+            try:
+                await anyio.to_thread.run_sync(
+                    lambda: auth_store.record_usage(
+                        user_id=user.id,
+                        endpoint_path=path,
+                        mode=str(result.get("mode") or ""),
+                        image_count=_result_image_count(result),
+                        saved_bytes=_result_saved_bytes(result),
+                    )
                 )
-            )
+            except Exception as usage_exc:
+                # The paid result and job are already saved. A secondary usage
+                # counter failure must not turn them into a failed generation.
+                log_event(
+                    logger,
+                    logging.ERROR,
+                    "generation_usage_record_failed",
+                    path=path,
+                    job_id=job_id,
+                    error=type(usage_exc).__name__,
+                )
         if generation_alert is not None and _should_send_generation_success_alert(generation_alert):
             _spawn_notification_task(_send_generation_success_alert(settings, generation_alert))
     except APIError as exc:
@@ -4660,7 +5421,7 @@ async def _with_timing(
         raise
     except Exception as exc:
         error_code = type(exc).__name__
-        error_message = str(exc)
+        error_message = "本地服务发生未预期错误，请联系管理员并提供 request_id。"
         if auth_store is not None and job_id is not None:
             try:
                 await anyio.to_thread.run_sync(
@@ -4772,9 +5533,6 @@ async def handle_generate(
     recipe_id = parsed.recipe_id or ""
     recipe_version = parsed.recipe_version or ""
     recipe = recipe_public_dict(recipe_id) if recipe_id else None
-    itinerary_id = _resolve_itinerary_id(explicit_id=parsed.itinerary_id, prompt=original_prompt)
-    effective_prompt = _append_itinerary_id_badge_prompt(parsed.prompt, itinerary_id)
-
     _ensure_no_restricted_destination_text(parsed.prompt, original_prompt)
     _ensure_not_legacy_program_layout_background_prompt(parsed.prompt, original_prompt)
     if not api_key:
@@ -4784,10 +5542,37 @@ async def handle_generate(
     if prompt_mode != "recipe":
         recipe_id = ""
         recipe_version = ""
+    itinerary_id = (
+        ""
+        if recipe_id == "vehicle-guide-poster"
+        else _resolve_itinerary_id(
+            explicit_id=parsed.itinerary_id,
+            prompt=original_prompt,
+        )
+    )
+    effective_prompt = _append_itinerary_id_badge_prompt(
+        parsed.prompt,
+        itinerary_id,
+        recipe_id=recipe_id,
+        logo_requested=parsed.logo_requested,
+    )
 
+    upstream_prompt = append_restricted_destination_guard(effective_prompt)
+    if mode != "itinerary":
+        upstream_prompt = build_upstream_brand_guard(
+            upstream_prompt,
+            mode=mode,
+            size=size,
+            recipe_id=recipe_id,
+            has_reference_image=False,
+            logo_requested=parsed.logo_requested,
+            user_prompt=original_prompt,
+        )
+    if strict_size:
+        upstream_prompt = _append_generation_canvas_prompt(upstream_prompt, size)
     upstream_payload: dict[str, Any] = {
         "model": model,
-        "prompt": append_restricted_destination_guard(effective_prompt),
+        "prompt": upstream_prompt,
         **image_options,
     }
     if size and size != "auto":
@@ -4877,7 +5662,11 @@ async def handle_edit(
     )
     _ensure_no_restricted_destination_text(parsed.prompt)
     itinerary_id = _resolve_itinerary_id(explicit_id=parsed.itinerary_id, prompt=parsed.prompt)
-    effective_prompt = _append_itinerary_id_badge_prompt(parsed.prompt, itinerary_id)
+    effective_prompt = _append_itinerary_id_badge_prompt(
+        parsed.prompt,
+        itinerary_id,
+        logo_requested=parsed.logo_requested,
+    )
     if not api_key:
         raise APIError(HTTPStatus.BAD_REQUEST, "缺少 API Key", code="bad_request")
 
@@ -4895,9 +5684,20 @@ async def handle_edit(
     _validate_exact_image_size(size)
     strict_size = _strict_requested_size(size)
     image_options = _highest_quality_image_options(openai_image_options(payload))
+    upstream_prompt = append_restricted_destination_guard(effective_prompt)
+    upstream_prompt = build_upstream_brand_guard(
+        upstream_prompt,
+        mode=parsed.mode or "edit",
+        size=size,
+        recipe_id="",
+        has_reference_image=True,
+        logo_requested=parsed.logo_requested,
+    )
+    if strict_size:
+        upstream_prompt = _append_generation_canvas_prompt(upstream_prompt, size)
     fields: dict[str, Any] = {
         "model": model,
-        "prompt": append_restricted_destination_guard(effective_prompt),
+        "prompt": upstream_prompt,
         **image_options,
     }
     if size and size != "auto":
@@ -5004,9 +5804,7 @@ async def handle_responses_image(
     _validate_exact_image_size(size)
     strict_size = _strict_requested_size(size)
     image_options = _highest_quality_image_options(openai_image_options(payload))
-    requested_reasoning_effort = (
-        parsed.reasoning_effort or settings.default_responses_reasoning_effort
-    )
+    requested_reasoning_effort = parsed.reasoning_effort or settings.default_responses_reasoning_effort
     reasoning_options = _responses_reasoning_options(
         model,
         requested_reasoning_effort,
@@ -5014,9 +5812,27 @@ async def handle_responses_image(
     )
     reasoning_effort = reasoning_options.get("reasoning", {}).get("effort", "")
 
-    _ensure_no_restricted_destination_text(parsed.prompt)
-    itinerary_id = _resolve_itinerary_id(explicit_id=parsed.itinerary_id, prompt=parsed.prompt)
-    effective_prompt = _append_itinerary_id_badge_prompt(parsed.prompt, itinerary_id)
+    original_prompt = (parsed.original_prompt or parsed.prompt).strip()
+    prompt_mode = parsed.prompt_mode
+    recipe_id = parsed.recipe_id or ""
+    recipe_version = parsed.recipe_version or ""
+    recipe = recipe_public_dict(recipe_id) if recipe_id else None
+    _ensure_no_restricted_destination_text(parsed.prompt, original_prompt)
+    _ensure_not_legacy_program_layout_background_prompt(parsed.prompt, original_prompt)
+    if prompt_mode == "recipe" and recipe is None:
+        raise APIError(HTTPStatus.BAD_REQUEST, "请选择有效的创作配方", code="validation_error")
+    if prompt_mode != "recipe":
+        recipe_id = ""
+        recipe_version = ""
+    itinerary_id = _resolve_itinerary_id(explicit_id=parsed.itinerary_id, prompt=original_prompt)
+    if recipe_id == "vehicle-guide-poster":
+        itinerary_id = ""
+    effective_prompt = _append_itinerary_id_badge_prompt(
+        parsed.prompt,
+        itinerary_id,
+        recipe_id=recipe_id,
+        logo_requested=parsed.logo_requested,
+    )
     if not api_key:
         raise APIError(HTTPStatus.BAD_REQUEST, "缺少 API Key", code="bad_request")
 
@@ -5074,6 +5890,15 @@ async def handle_responses_image(
         tool["input_image_mask"] = {"image_url": f"data:{mask_mime};base64,{mask_b64}"}
 
     guarded_prompt = append_restricted_destination_guard(effective_prompt)
+    guarded_prompt = build_upstream_brand_guard(
+        guarded_prompt,
+        mode=parsed.mode or ("reference" if image_parts else "generate"),
+        size=size,
+        recipe_id=recipe_id,
+        has_reference_image=bool(image_parts),
+        logo_requested=parsed.logo_requested,
+        user_prompt=original_prompt,
+    )
     guarded_prompt = (
         f"{guarded_prompt.rstrip()}\n\n"
         f"图像数量要求：只调用 image_generation 工具 {parsed.sample_count} 次，"
@@ -5113,14 +5938,21 @@ async def handle_responses_image(
     }
 
     async def _run_responses_upstream() -> dict[str, Any]:
-        return await client.run_responses(
-            endpoint_url, api_key, upstream_payload, settings.upstream_user_agent
-        )
+        return await client.run_responses(endpoint_url, api_key, upstream_payload, settings.upstream_user_agent)
 
     metadata = request_metadata({**payload, **image_options}, size=size)
+    metadata["image_model"] = str(tool["model"])
+    metadata["original_prompt"] = original_prompt
+    metadata["effective_prompt"] = effective_prompt
+    metadata["prompt_mode"] = prompt_mode
+    if recipe_id:
+        metadata["recipe_id"] = recipe_id
+    if recipe_version:
+        metadata["recipe_version"] = recipe_version
+    if recipe is not None:
+        metadata["recipe_title"] = recipe["title"]
     if itinerary_id:
         metadata["itinerary_id"] = itinerary_id
-        metadata["effective_prompt"] = effective_prompt
     mode = (parsed.mode or ("reference" if image_parts else "responses")).strip() or "responses"
     image_metadata = _image_reference_metadata(image_parts)
 
@@ -5172,6 +6004,30 @@ async def handle_responses_image(
     )
 
 
+def _no_image_error(upstream_response: dict[str, Any]) -> APIError:
+    # Even normalized diagnostics can arrive through an untrusted compatible
+    # provider. Only bounded structural facts may reach the UI or alerts.
+    diagnostics = sanitize_image_diagnostics(upstream_response.get("image_diagnostics"))
+    response_diagnostics = sanitize_image_diagnostics(response_image_diagnostics(upstream_response))
+    if diagnostics:
+        diagnostics = {
+            **diagnostics,
+            "response_id": diagnostics.get("response_id") or response_diagnostics.get("response_id", ""),
+            "response_status": diagnostics.get("response_status") or response_diagnostics.get("response_status", ""),
+        }
+    else:
+        diagnostics = response_diagnostics
+    message = NO_IMAGE_ERROR_MESSAGES.get(
+        str(diagnostics.get("reason") or ""), NO_IMAGE_ERROR_MESSAGES["no_image_output"]
+    )
+    return APIError(
+        HTTPStatus.BAD_GATEWAY,
+        message,
+        _details_text(diagnostics),
+        code="upstream_no_image",
+    )
+
+
 async def _finalize_image_response(
     *,
     upstream_response: dict[str, Any],
@@ -5195,14 +6051,9 @@ async def _finalize_image_response(
     )
     # An empty upstream response (no candidates) must be a clear error, not a blank
     # 200 that gets recorded as a "succeeded" job with 0 images. The itinerary path
-    # catches this code to surface its own message / fallback.
+    # also preserves these safe diagnostics and the same failure code.
     if int(saved.get("candidate_count") or 0) <= 0:
-        raise APIError(
-            HTTPStatus.BAD_GATEWAY,
-            "图片生成接口这次没有返回图片，请稍后重试。",
-            _details_text(compact_raw_response(upstream_response)),
-            code="upstream_no_image",
-        )
+        raise _no_image_error(upstream_response)
     _mark_image_size_mismatch(saved, save_context)
     return {**extra, **saved}
 
@@ -5321,11 +6172,7 @@ async def _finalize_with_size_retry(
     calls (0 disables).
     """
 
-    max_retries = (
-        settings.size_mismatch_max_retries
-        if save_context.get("strict_size") and sample_count == 1
-        else 0
-    )
+    max_retries = settings.size_mismatch_max_retries if save_context.get("strict_size") and sample_count == 1 else 0
     best: dict[str, Any] | None = None
     retries_used = 0
     retry_error: APIError | None = None
@@ -5400,9 +6247,7 @@ async def _finalize_with_size_retry(
         for image in images if isinstance(images, list) else []:
             if isinstance(image, dict) and image.get("size_mismatch"):
                 candidate_message = str(image.get("size_mismatch_message") or "").rstrip()
-                image["size_mismatch_message"] = (
-                    f"{candidate_message}{retry_note}" if candidate_message else retry_note
-                )
+                image["size_mismatch_message"] = f"{candidate_message}{retry_note}" if candidate_message else retry_note
         best = _with_size_retry_metadata(best, retries=retries_used, retry_error=retry_error)
     return best
 

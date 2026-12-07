@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import ipaddress
 import json
 import logging
 import re
@@ -14,12 +15,19 @@ from urllib import parse
 
 from ..errors import APIError
 from ..logging_config import get_logger, log_event
+from ..redaction import redact_sensitive_text
 from ..storage import (
     detect_image_dimensions,
     detect_image_mime,
     is_decodable_image,
     resize_image_to_exact_size,
     save_output_image,
+)
+from .errors import (
+    image_call_has_result,
+    raise_for_image_response_error,
+    raise_for_response_error,
+    response_image_diagnostics,
 )
 
 logger = get_logger("picgen.upstream.payload")
@@ -47,11 +55,61 @@ def decode_base64_blob(blob: str) -> bytes:
         ) from exc
 
 
+_BLOCKED_METADATA_HOSTS = frozenset(
+    {
+        "metadata.google.internal",
+        "metadata.goog",
+        "100.100.100.200",
+        "169.254.169.254",
+    }
+)
+
+
+def _is_forbidden_metadata_or_special_ip(host: str) -> bool:
+    lowered = host.strip().strip("[]").lower()
+    if not lowered:
+        return True
+    if lowered in _BLOCKED_METADATA_HOSTS:
+        return True
+    try:
+        addr = ipaddress.ip_address(lowered)
+    except ValueError:
+        return False
+    return bool(
+        addr.is_unspecified
+        or addr.is_link_local
+        or addr.is_multicast
+    )
+
+
+def is_private_or_local_host(host: str) -> bool:
+    lowered = host.strip().strip("[]").lower()
+    if not lowered:
+        return True
+    if lowered in {"localhost", "localhost.localdomain", *_BLOCKED_METADATA_HOSTS} or lowered.endswith(".localhost"):
+        return True
+    try:
+        addr = ipaddress.ip_address(lowered)
+    except ValueError:
+        return False
+    return bool(
+        addr.is_loopback
+        or addr.is_private
+        or addr.is_link_local
+        or addr.is_unspecified
+        or addr.is_multicast
+        or addr.is_reserved
+    )
+
+
 def validate_url(url: str, field_name: str) -> str:
     cleaned = (url or "").strip()
     parsed = parse.urlparse(cleaned)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    hostname = parsed.hostname or ""
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or not hostname:
         raise APIError(HTTPStatus.BAD_REQUEST, f"{field_name} 不是有效的 URL", code="invalid_url")
+    if _is_forbidden_metadata_or_special_ip(hostname):
+        raise APIError(HTTPStatus.BAD_REQUEST, f"{field_name} 目标地址受安全策略限制", code="invalid_url")
     return cleaned
 
 
@@ -148,10 +206,13 @@ def _parse_exact_size(size: Any) -> tuple[int, int] | None:
     return int(match.group(1)), int(match.group(2))
 
 
-# cover-fit 归一化只允许"接近等比"的偏差：超过这个比例说明上游换了画幅，
-# 裁剪会切掉海报边缘的文字/装饰（实测出现过 1088x2240 请求返回 1024x1536，
-# cover 裁剪要砍掉 27% 宽度），这种情况必须保留原图走尺寸不一致提示。
+# cover-fit 归一化分方向控制容差：
+# - 源图比目标更宽（需裁左右两侧）保持 3% 严控，避免侵占海报左右 ≥5% 文字安全边距；
+# - 竖版海报源图比目标更修长（如上游 1.57MP 像素池对 1088x2240 返回 848x1855，比例偏差
+#   5.88%，仅需在后期叠加 Logo 前的上下留白安全区各微裁约 2.8%）放宽至 7.5%，同时仍拒绝
+#   9:16（15.8%）、2:3（37.2%）等错误画幅。
 _NORMALIZE_MAX_ASPECT_DELTA = 0.03
+_NORMALIZE_MAX_TALLER_PORTRAIT_DELTA = 0.075
 
 
 def _normalize_strict_size_image(
@@ -168,7 +229,11 @@ def _normalize_strict_size_image(
     if source_size is not None and source_size[1] > 0:
         source_ratio = source_size[0] / source_size[1]
         target_ratio = target_size[0] / target_size[1]
-        if abs(source_ratio - target_ratio) / target_ratio > _NORMALIZE_MAX_ASPECT_DELTA:
+        is_taller_portrait = target_size[1] > target_size[0] and source_ratio < target_ratio
+        max_delta = (
+            _NORMALIZE_MAX_TALLER_PORTRAIT_DELTA if is_taller_portrait else _NORMALIZE_MAX_ASPECT_DELTA
+        )
+        if abs(source_ratio - target_ratio) / target_ratio > max_delta:
             log_event(
                 logger,
                 logging.WARNING,
@@ -191,7 +256,7 @@ def _normalize_strict_size_image(
         return image_bytes, image_mime, {}
 
 
-def compact_raw_response(payload: Any) -> Any:
+def compact_raw_response(payload: Any, *, _depth: int = 0) -> Any:
     """Return a preview-safe copy of an upstream payload.
 
     The browser still gets first-class image fields and persisted file URLs from
@@ -199,18 +264,28 @@ def compact_raw_response(payload: Any) -> Any:
     not duplicate megabytes of image base64.
     """
 
+    if isinstance(payload, (dict, list)) and _depth >= 20:
+        return "[omitted nested content]"
     if isinstance(payload, dict):
         compacted: dict[str, Any] = {}
         for key, value in payload.items():
-            if key in _RAW_IMAGE_KEYS and isinstance(value, str):
-                compacted[key] = f"[omitted {len(value)} chars]"
+            safe_key = redact_sensitive_text(key) if isinstance(key, str) else key
+            # Ask the shared redactor to recognize credential field names, so
+            # structured values follow the same rules as logs and error text.
+            field_probe = f'{key}="redaction-probe"'
+            if redact_sensitive_text(field_probe) != field_probe:
+                compacted[safe_key] = "***"
+            elif key in _RAW_IMAGE_KEYS and isinstance(value, str):
+                compacted[safe_key] = f"[omitted {len(value)} chars]"
             elif key in _RAW_IMAGE_URL_KEYS and isinstance(value, str) and value.startswith("data:image/"):
-                compacted[key] = f"[omitted data URL {len(value)} chars]"
+                compacted[safe_key] = f"[omitted data URL {len(value)} chars]"
             else:
-                compacted[key] = compact_raw_response(value)
+                compacted[safe_key] = compact_raw_response(value, _depth=_depth + 1)
         return compacted
     if isinstance(payload, list):
-        return [compact_raw_response(item) for item in payload]
+        return [compact_raw_response(item, _depth=_depth + 1) for item in payload]
+    if isinstance(payload, str):
+        return redact_sensitive_text(payload)
     return payload
 
 
@@ -241,7 +316,7 @@ def extract_response_image_items(payload: dict[str, Any]) -> list[dict[str, Any]
         if item.get("type") != "image_generation_call":
             continue
         result = item.get("result")
-        if isinstance(result, str) and result:
+        if image_call_has_result(item):
             images.append(
                 {
                     "b64_json": result,
@@ -261,8 +336,13 @@ def normalize_responses_image_payload(
     fallback_b64: str | None = None,
     events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    raise_for_response_error(payload)
+    raise_for_image_response_error(payload)
+    diagnostics = response_image_diagnostics(payload)
     items = extract_response_image_items(payload)
-    if not items and fallback_b64:
+    if not items and fallback_b64 and not diagnostics["refusal_count"] and not (
+        payload.get("status") == "completed" and diagnostics["reason"] == "image_tool_unfinished"
+    ):
         items = [{"b64_json": fallback_b64}]
 
     normalized: dict[str, Any] = {
@@ -271,7 +351,18 @@ def normalize_responses_image_payload(
         "response_id": payload.get("id"),
         "model": payload.get("model"),
         "status": payload.get("status"),
+        "image_diagnostics": diagnostics,
     }
+    if not items and events is None:
+        log_event(
+            logger, logging.WARNING, "upstream_responses_no_image",
+            response_id=diagnostics["response_id"], response_status=diagnostics["response_status"],
+            reason=diagnostics["reason"], image_call_count=diagnostics["image_call_count"],
+            refusal_count=diagnostics["refusal_count"], text_chars=diagnostics["text_chars"],
+            image_call_statuses=[item["status"] for item in diagnostics["image_calls"]],
+            image_error_codes=[item["error"].get("code", "") for item in diagnostics["image_calls"]],
+            image_moderation_stages=[item["error"].get("moderation_stage", "") for item in diagnostics["image_calls"]],
+        )
     if events is not None:
         normalized["stream_events"] = events
     return normalized

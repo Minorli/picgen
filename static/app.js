@@ -1,10 +1,20 @@
 import {
+  OFFICIAL_LOGO_VARIANTS,
+  analyzePlacementLuminance,
   calculateLogoPlacementScore,
   calculateOfficialLogoPixelMatch,
   chooseLogoPlacement,
   createLogoPreservationDiagnostic,
+  resolveProductIdOverlaySpec,
   scaleLogoDetectionPlacements,
-} from "./logo-placement.mjs?v=0.1.69"
+  selectOfficialLogoVariant,
+  validateLogoHalfHeightClearance,
+} from "./logo-placement.mjs?v=0.1.84"
+import {
+  compileBrandScenarioPrompt,
+  resolveEffectiveScenarioSize,
+  validateBrandScenarioValues,
+} from "./brand-designer.mjs?v=0.1.84"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -12,7 +22,48 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.69"
+} from "./responses-settings.mjs?v=0.1.84"
+import {
+  classifyReviewPanelTone,
+  formatHumanDurationMs,
+  sanitizeDownloadHref,
+} from "./url-safety.mjs?v=0.1.84"
+import {
+  extractSimpleVisibleTextItems,
+  resolveSimpleScenarioBadge,
+} from "./simple-preview.mjs?v=0.1.84"
+import {
+  countPendingPasswordResets,
+  filterAdminUsers,
+  formatAdminUserOptionLabel,
+} from "./admin-console.mjs?v=0.1.84"
+import {
+  GLOBAL_POSTER_TEMPLATES,
+  GLOBAL_TEMPLATE_CATEGORIES,
+  LIGHTING_MOODS,
+  LOWER_LAYOUT_MODES,
+  TITLE_FONT_STYLES,
+  analyzeWishfulPrompt,
+  compileGlobalTemplate,
+  getGlobalTemplateById,
+  pickRandomVisualCombination,
+  upgradeWishfulPromptText,
+} from "./global-templates.mjs?v=0.1.84"
+import {
+  PROMO_LOGO_VARIANTS,
+  PROMO_SPEC,
+  clampBoxToSafeArea,
+  clampCtaFontSize,
+  clampNumber,
+  clampSubtitleFontSize,
+  clampTitleFontSize,
+  computeSnapPosition,
+  createDefaultPromoState,
+  exportPromoCanvasToJpegUnder500KB,
+  hitTestPromoLayer,
+  measurePromoLayers,
+  renderPromoCanvas,
+} from "./promo-composer.mjs?v=0.1.84"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -25,6 +76,9 @@ const SIMPLE_CHECKLIST_KEY = "picgen-simple-checklist-v1"
 const UI_MODES = new Set(["simple", "professional"])
 const SIMPLE_SCENE_ICONS = Object.freeze({
   "travel-poster-premium": "image",
+  "itinerary-overview-poster": "location",
+  "vehicle-guide-poster": "file-image",
+  "product-compare-poster": "check",
   "route-map-comic": "location",
   "list-ranking": "list",
   "image-edit": "edit",
@@ -32,6 +86,10 @@ const SIMPLE_SCENE_ICONS = Object.freeze({
 })
 const PROFESSIONAL_PROMPT_RECIPE_IDS = new Set([
   "travel-poster-premium",
+  "itinerary-overview-poster",
+  "vehicle-guide-poster",
+  "product-compare-poster",
+  "list-ranking",
   "hotel-texture",
   "wild-retreat",
 ])
@@ -47,8 +105,8 @@ const COMPANY_LOGO_MAX_MARGIN = 42
 const COMPANY_LOGO_EXISTING_MATCH_THRESHOLD = 0.9
 const COMPANY_LOGO_EXISTING_MATCH_MIN_PIXELS = 128
 const COMPANY_LOGO_LAYOUT_PROMPT = [
-  "LOGO 布局要求：请在画面左上角为 6 人游 LOGO 预留自然干净的留白，避免人物、文字、建筑边缘、产品主体或高对比元素与 LOGO 位置发生重合。",
-  "最终 LOGO 将使用官方透明 PNG 原样贴入，图标、字体、颜色和比例均不得改动。",
+  "LOGO 与品牌留白要求：必须在画面顶部左上角与画面底部同时预留充足、自然干净的品牌留白区域（Logo 四周安全距离不少于 1/2 个 Logo 高度），避免人物头部、主标题、建筑尖顶、产品主体或高对比边缘与 LOGO 位置发生重合。",
+  "最终 LOGO 将根据深浅底色与画幅空间自动选用官方透明 PNG 原样贴入（深底反白字版保留彩色图形），图标、字体、颜色和比例均不得改动；严禁 AI 自行绘制 Logo 或书写“6人游”占位文字。",
   "LOGO 位置附近保留自然干净背景，背景尽量简单；不要绘制 LOGO 占位框、边框、描边、白色底板、贴纸底座或任何临时标识。",
 ].join("\n")
 const EDIT_PRESERVE_PROMPT = [
@@ -59,8 +117,8 @@ const EDIT_PRESERVE_PROMPT = [
 const TEXT_RENDERING_FIDELITY_PROMPT = [
   "文字渲染分层要求：画面中出现的标题、地名、日期、序号、说明正文、贴士和所有可读文字，必须逐字使用用户提供的文字。",
   "不得改写、翻译、替换、增删或自行纠错用户文字；不得把相近字、同音字、繁简字、英文或拼音替换进画面。",
-  "主标题/核心标题：在逐字准确和高识别度前提下，允许使用高识别度商业美术字、手写标题、立体描边、金属或笔刷字效、适度阴影和版式装饰；标题要有视觉记忆点，不能被压成普通正文印刷字。",
-  "正文/地名/日期/序号/说明/贴士：继续严格清晰逐字，优先保证可读性、层级和排版秩序；不要为了装饰牺牲正文准确性。",
+  "主标题/核心标题：在逐字准确前提下，鼓励采用高识别度商业美术字、东方书法笔意标题、杂志封面级定制衬线艺术字或富有张力的主副字阶编排，标题必须有视觉记忆点与审美气韵，不能被压成呆板平庸的普通正文印刷字；严禁廉价五彩促销爆炸贴、厚重塑料描边或刺眼霓虹发光。",
+  "正文/地名/日期/序号/说明/贴士：统一使用细至中等字重黑体（Regular/Medium）继续严格清晰逐字，优先保证可读性、字号下限（正文不小于画布宽度的 2.6%，底部辅助信息不小于 2.4%）和排版秩序；严禁生造“行程亮点/体验活动”等内部沟通栏目标题。",
 ].join("\n")
 const VISIBLE_TEXT_CONTRACT_HEADING = "可见文字合同（必须逐字验收）："
 const TEXT_CONTRACT_MAX_ITEMS = 48
@@ -79,19 +137,112 @@ const DEPRECATED_RESPONSES_MODELS = new Set(["gpt-5.4"])
 const DEPRECATED_RESPONSES_URLS = new Set(["https://api.openai.com/v1/responses"])
 const STYLE_TRANSFER_SAMPLE_COUNT = 3
 const CLIENT_IMAGE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024
-const UPSTREAM_RETRY_HINT = "等待上游响应中。后台如遇临时错误会自动重试；后台如遇临时 502/503/504 会自动重试。第几次重试以最终错误详情或服务端日志为准。"
+const UPSTREAM_RETRY_HINT = "等待上游响应中。仅连接建立失败时后台会自动重试；请求已提交后的超时、断流或接口错误不会自动重发，避免重复生成。第几次重试以最终错误详情或服务端日志为准。"
 const DEFAULT_ITINERARY_TITLE = "定制旅行路线图"
 const DEFAULT_ITINERARY_SUBTITLE = ""
-const SANITIZED_ITINERARY_EXAMPLE_TITLE = "全球旅行路线图"
-const SANITIZED_ITINERARY_EXAMPLE_SUBTITLE = "示例日期范围"
+const SANITIZED_ITINERARY_EXAMPLE_TITLE = "英伦经典名城古堡巡礼"
+const SANITIZED_ITINERARY_EXAMPLE_SUBTITLE = "6日高定私家路书"
 const AI_ITINERARY_EXAMPLE = [
-  "D1：抵达城市 A；交通：飞机；入住：酒店 A；当天重点：抵达、休整、城市初印象。",
-  "D2：城市 A → 景区 B；交通：包车/自驾；入住：酒店 B；当天重点：自然风光、观景点、轻徒步。",
-  "D3：景区 B → 小镇 C；交通：地面转场；入住：精品民宿 C；当天重点：小镇街区、当地餐食、人文体验。",
-  "D4：小镇 C → 城市 D；交通：火车/包车；入住：酒店 D；当天重点：博物馆、历史街区、夜景。",
-  "D5：城市 D 周边活动；交通：步行/短途车；入住：酒店 D；当天重点：自由活动、亲子或小团体验。",
-  "D6：城市 D → 机场/车站；交通：飞机/火车；当天重点：返程或下一段旅程。",
+  "D1：抵达伦敦；入住伦敦市区；当天重点：泰晤士河畔与大本钟初印象。",
+  "D2：伦敦 → 牛津 → 科茨沃尔德；交通：专属司导包车；当天重点：牛津学院巡礼与蜜色石屋乡村。",
+  "D3：科茨沃尔德 → 剑桥；交通：包车；当天重点：康河平底船与国王学院礼拜堂。",
+  "D4：剑桥 → 约克；交通：火车/包车；当天重点：约克大教堂与中世纪肉铺街。",
+  "D5：约克 → 爱丁堡；交通：东海岸景观列车；当天重点：皇家英里大道与爱丁堡古堡日落。",
+  "D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车；当天重点：格伦芬南石拱桥与海岬灯塔。",
 ].join("\n")
+
+const ITINERARY_QUICK_PRESETS = Object.freeze({
+  eu15: {
+    title: "深研法意瑞 15天大环线",
+    subtitle: "9月5日 - 9月19日",
+    layout: "map-journal",
+    style: "editorial",
+    size: "1088x2240",
+    description: [
+      "9月5日 北京-罗马",
+      "9月6日 罗马",
+      "9月7日 罗马-佛罗伦萨",
+      "9月8日 佛罗伦萨-比萨-佛罗伦萨",
+      "9月9日 佛罗伦萨-威尼斯-梅斯特雷",
+      "9月10日 威尼斯-科尔蒂纳丹佩佐",
+      "9月11日 科尔蒂纳丹佩佐-锡尔苗内-米兰",
+      "9月12日 米兰-卢塞恩-苏黎世",
+      "9月13日 苏黎世-格林德瓦",
+      "9月14日 格林德瓦-少女峰-因特拉肯",
+      "9月15日 因特拉肯-采尔马特",
+      "9月16日 采尔马特-日内瓦-蒙特勒-洛桑-日内瓦",
+      "9月17日 日内瓦-第戎-巴黎",
+      "9月18日 巴黎-圣山-巴黎",
+      "9月19日 巴黎-北京",
+    ].join("\n"),
+  },
+  uk8: {
+    title: "英伦名校古堡高地巡礼",
+    subtitle: "8日一单一团私家定制",
+    layout: "full-map",
+    style: "editorial",
+    size: "1152x1536",
+    description: AI_ITINERARY_EXAMPLE,
+  },
+  hokkaido7: {
+    title: "北海道冬日粉雪秘汤环线",
+    subtitle: "7日私汤美食慢旅行",
+    layout: "full-map",
+    style: "watercolor",
+    size: "1152x1536",
+    description: [
+      "D1：上海 → 新千岁 → 札幌；交通：飞机；当天重点：北海道旧道厅雪景与螃蟹会席。",
+      "D2：札幌 → 小樽 → 二世谷坐忘林；交通：专车；当天重点：小樽运河煤气灯与羊蹄山私汤。",
+      "D3：二世谷全天粉雪私教与森林露天风吕。",
+      "D4：二世谷 → 洞爷湖 → 登别；交通：专车；当天重点：火山口不冻湖与地狱谷温泉。",
+      "D5：登别 → 函馆；交通：北斗号列车；当天重点：五棱郭星形城郭与函馆山双海湾夜景。",
+      "D6：函馆 → 富良野 → 旭川；交通：专车；当天重点：精灵露台森林木屋与白须冰瀑。",
+      "D7：旭川 → 札幌 → 上海；交通：飞机；当天重点：温暖返程。",
+    ].join("\n"),
+  },
+  iceland8: {
+    title: "冰岛环岛蓝冰极光奇旅",
+    subtitle: "8日极地越野追光路书",
+    layout: "full-map",
+    style: "midnight",
+    size: "1536x1024",
+    description: [
+      "D1：雷克雅未克；当天重点：哈尔格林姆大教堂与蓝湖地热温泉。",
+      "D2：雷克雅未克 → 斯奈山半岛；当天重点：教会山草帽峰瀑布与黑教堂极光。",
+      "D3：斯奈山半岛 → 维克；当天重点：塞里雅兰瀑布与黑沙滩玄武岩海蚀柱。",
+      "D4：维克 → 杰古沙龙冰河湖；当天重点：瓦特纳蓝冰洞探险与钻石沙滩浮冰。",
+      "D5：杰古沙龙冰河湖 → 阿克雷里；当天重点：东部峡湾与米湖地热区。",
+      "D6：阿克雷里 → 雷克雅未克；当天重点：众神瀑布与观鲸巡航。",
+    ].join("\n"),
+  },
+})
+
+function normalizeItineraryStyleValue(value) {
+  const map = {
+    editorial: "editorial",
+    premium: "editorial",
+    watercolor: "watercolor",
+    comic: "watercolor",
+    vintage: "vintage",
+    classic: "vintage",
+    midnight: "midnight",
+    dark: "midnight",
+  }
+  return map[String(value || "").trim().toLowerCase()] || "editorial"
+}
+
+function normalizeItinerarySizeValue(value) {
+  const map = {
+    auto: "auto",
+    "1088x2240": "1088x2240",
+    "1152x1536": "1152x1536",
+    "1024x1024": "1024x1024",
+    "1536x1024": "1536x1024",
+    "1792x1792": "1024x1024",
+    "1920x1088": "1536x1024",
+  }
+  return map[String(value || "").trim()] || "auto"
+}
 const DETAILED_ITINERARY_TEMPLATE = [
   "行程基础信息：",
   "- 目的地/主题：请替换为本次路线目的地（例如：伊比利亚半岛亲子游 / 北欧峡湾自驾 / 日本关西赏枫）",
@@ -126,17 +277,12 @@ const DETAILED_ITINERARY_TEMPLATE = [
 
 const SIZE_PRESETS = [
   "auto",
-  "128x128",
-  "256x256",
-  "512x512",
-  "768x768",
   "1024x1024",
+  "1536x864",
   "1536x1024",
   "1024x1536",
+  "1152x1536",
   "1088x2240",
-  "2048x2048",
-  "3840x2160",
-  "2160x3840",
 ]
 
 const FILE_READ_CHANNELS = Object.freeze({
@@ -146,6 +292,320 @@ const FILE_READ_CHANNELS = Object.freeze({
   materialReference: "material-reference",
   generateReference: "generate-reference",
 })
+
+function syncAccountDropdownAlignment() {
+  if (!refs.accountDropdownMenu || !refs.accountMenuTrigger) {
+    return
+  }
+  const triggerRect = refs.accountMenuTrigger.getBoundingClientRect()
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1440
+  const menuWidth = Math.min(244, Math.max(180, viewportWidth - 16))
+  const shouldAlignLeft = triggerRect.right - menuWidth < 8 && triggerRect.left + menuWidth <= viewportWidth - 8
+  refs.accountDropdownMenu.classList.toggle("align-left", shouldAlignLeft)
+}
+
+function getAllModalElements() {
+  return [
+    refs.previewModal,
+    refs.adminConsoleModal,
+    refs.teamChatModal,
+    refs.profileModal,
+    refs.changePasswordModal,
+    refs.bugReportModal,
+    refs.promptConfirmModal,
+  ].filter(Boolean)
+}
+
+function syncModalOpenState() {
+  const anyOpen = getAllModalElements().some((modal) => !modal.classList.contains("hidden"))
+  document.body?.classList?.toggle("modal-open", anyOpen)
+  document.documentElement?.classList?.toggle("modal-open", anyOpen)
+  const shell = document.querySelector(".desktop-shell")
+  if (shell) {
+    shell.inert = anyOpen
+  }
+  return anyOpen
+}
+
+function prepareModalOpen() {
+  closeAccountDropdownMenu()
+  closeSimpleMoreActions()
+}
+
+function closeAccountDropdownMenu() {
+  refs.accountDropdownMenu?.classList.add("hidden")
+  refs.accountMenuTrigger?.setAttribute("aria-expanded", "false")
+}
+
+function toggleAccountDropdownMenu(forceOpen = null) {
+  if (!refs.accountDropdownMenu || !refs.accountMenuTrigger) {
+    return
+  }
+  const currentlyOpen = !refs.accountDropdownMenu.classList.contains("hidden")
+  const shouldOpen = forceOpen === null ? !currentlyOpen : Boolean(forceOpen)
+  if (shouldOpen) {
+    syncAccountDropdownAlignment()
+  }
+  refs.accountDropdownMenu.classList.toggle("hidden", !shouldOpen)
+  refs.accountMenuTrigger.setAttribute("aria-expanded", String(shouldOpen))
+  if (shouldOpen) {
+    refs.accountDropdownMenu.querySelector("button:not(.hidden):not(:disabled)")?.focus()
+  }
+}
+
+function setActiveRailTab(tabName = "gallery") {
+  const normalized = ["gallery", "history", "shared"].includes(tabName) ? tabName : "gallery"
+  state.activeRailTab = normalized
+  refs.railTabButtons?.forEach((button) => {
+    const active = button.dataset.railTab === normalized
+    button.classList.toggle("active", active)
+    button.setAttribute("aria-selected", String(active))
+  })
+  ;["gallery", "history", "shared"].forEach((sectionName) => {
+    const section = document.querySelector(`[data-rail-section="${sectionName}"]`)
+    if (!section) {
+      return
+    }
+    section.classList.toggle("rail-tab-hidden", sectionName !== normalized)
+    if (sectionName === normalized && !window.matchMedia("(max-width: 820px)").matches) {
+      section.classList.remove("collapsed")
+    }
+  })
+}
+
+function mountConnectionSettingsIntoAdminConsole(mountInsideModal) {
+  const settingsEl = refs.connectionSettings
+  if (!settingsEl) {
+    return
+  }
+  if (mountInsideModal && refs.adminModelsMount) {
+    refs.adminModelsMount.append(settingsEl)
+    settingsEl.classList.toggle("hidden", !canManageExecutionSettings())
+    return
+  }
+  if (refs.connectionSettingsAnchor?.parentElement) {
+    refs.connectionSettingsAnchor.insertAdjacentElement("afterend", settingsEl)
+  }
+  settingsEl.classList.toggle("hidden", !canManageExecutionSettings())
+}
+
+function switchAdminConsoleTab(tabName = "users") {
+  const isAdmin = Boolean(state.currentUser?.is_admin || state.currentUser?.role === "admin")
+  const allowedTabs = isAdmin ? ["users", "support", "quality", "models"] : ["models"]
+  const normalized = allowedTabs.includes(tabName) ? tabName : allowedTabs[0]
+  state.adminActiveTab = normalized
+  refs.adminConsoleTabButtons?.forEach((button) => {
+    const tab = button.dataset.adminTab || ""
+    button.classList.toggle("hidden", !allowedTabs.includes(tab))
+    const active = tab === normalized
+    button.classList.toggle("active", active)
+    button.setAttribute("aria-selected", String(active))
+  })
+  refs.adminTabPanes?.forEach((pane) => {
+    pane.classList.toggle("hidden", pane.dataset.adminPane !== normalized)
+  })
+  if (normalized === "models") {
+    mountConnectionSettingsIntoAdminConsole(true)
+  }
+}
+
+async function openAdminConsoleModal(initialTab = "users") {
+  const isAdmin = Boolean(state.currentUser?.is_admin || state.currentUser?.role === "admin")
+  if (!isAdmin && !canManageExecutionSettings()) {
+    return
+  }
+  prepareModalOpen()
+  refs.adminPanel?.classList.remove("hidden")
+  refs.adminConsoleModal?.classList.remove("hidden")
+  refs.adminConsoleModal?.setAttribute("aria-hidden", "false")
+  syncModalOpenState()
+  mountConnectionSettingsIntoAdminConsole(true)
+  switchAdminConsoleTab(isAdmin ? initialTab : "models")
+  window.setTimeout(() => {
+    refs.adminConsoleModal?.querySelector("button:not(.hidden):not(:disabled), input:not(:disabled)")?.focus()
+  }, 0)
+  if (isAdmin) {
+    await Promise.allSettled([
+      refreshAdminUsers(),
+      refreshAdminOrgContext(),
+      refreshPasswordResetRequests(),
+      refreshBugReports(),
+      refreshFeedbackSummary(),
+    ])
+  }
+}
+
+function closeAdminConsoleModal() {
+  mountConnectionSettingsIntoAdminConsole(false)
+  refs.adminConsoleModal?.classList.add("hidden")
+  refs.adminConsoleModal?.setAttribute("aria-hidden", "true")
+  syncModalOpenState()
+}
+
+function populateAdminOrgUserSelect(users = state.adminUsersCache) {
+  const select = refs.adminOrgUserSelect
+  if (!select) {
+    return
+  }
+  const previousValue = select.value || refs.adminOrgUserIdInput?.value || ""
+  select.replaceChildren()
+  const placeholder = document.createElement("option")
+  placeholder.value = ""
+  placeholder.textContent = "请选择成员"
+  select.append(placeholder)
+  ;(Array.isArray(users) ? users : []).forEach((user) => {
+    if (!user?.id) {
+      return
+    }
+    const option = document.createElement("option")
+    option.value = String(user.id)
+    option.textContent = formatAdminUserOptionLabel(user)
+    select.append(option)
+  })
+  if (previousValue && Array.from(select.options).some((opt) => opt.value === String(previousValue))) {
+    select.value = String(previousValue)
+    if (refs.adminOrgUserIdInput) {
+      refs.adminOrgUserIdInput.value = String(previousValue)
+    }
+  }
+}
+
+function setAdminOrgStatus(message = "", ok = false) {
+  if (!refs.adminOrgStatus) {
+    return
+  }
+  refs.adminOrgStatus.textContent = message
+  refs.adminOrgStatus.classList.toggle("is-ok", Boolean(message && ok))
+}
+
+function selectAdminUserForOrg(userId) {
+  const normalizedId = String(Number(userId || 0) || "")
+  if (!normalizedId) {
+    return
+  }
+  if (refs.adminOrgUserSelect) {
+    refs.adminOrgUserSelect.value = normalizedId
+  }
+  if (refs.adminOrgUserIdInput) {
+    refs.adminOrgUserIdInput.value = normalizedId
+  }
+  const targetUser = (state.adminUsersCache || []).find((user) => String(user.id) === normalizedId)
+  if (targetUser && refs.adminOrgUnitSelect) {
+    const candidateUnit = `${targetUser.company || ""}\n${targetUser.department || ""}`
+    if (Array.from(refs.adminOrgUnitSelect.options).some((opt) => opt.value === candidateUnit)) {
+      refs.adminOrgUnitSelect.value = candidateUnit
+    }
+    refs.adminOrgUnitSelect.focus()
+  }
+  if (targetUser) {
+    setAdminOrgStatus(`已选中成员 ${targetUser.username}，请选择目标组织后点“调整组织”。`, true)
+  }
+}
+
+function updateAdminPendingBadges(resetCount = 0) {
+  const count = Math.max(0, Number(resetCount) || 0)
+  ;[refs.adminPendingBadge, refs.adminMenuBadge, refs.adminTabResetBadge].forEach((badge) => {
+    if (!badge) {
+      return
+    }
+    badge.textContent = String(count)
+    badge.classList.toggle("hidden", count === 0)
+  })
+  if (refs.adminQuickSummary) {
+    refs.adminQuickSummary.textContent = count > 0
+      ? `有 ${count} 条密码找回申请待审批，点击打开独立控制台处理。`
+      : "用户组织、密码审批、满意度看板与模型路由已整合至独立控制台。"
+  }
+}
+
+function renderSimpleInlineTextPreview() {
+  if (!refs.simpleTextPreviewCard || !refs.simpleTextPreviewList) {
+    return
+  }
+  const recipe = simpleSceneRecipe()
+  if (!recipe || state.simpleDraft.view !== "form") {
+    refs.simpleTextPreviewCard.classList.add("hidden")
+    refs.simpleTextPreviewList.replaceChildren()
+    return
+  }
+  const items = extractSimpleVisibleTextItems(recipe, state.simpleDraft.values)
+  refs.simpleTextPreviewList.replaceChildren()
+  if (!items.length) {
+    refs.simpleTextPreviewCard.classList.add("hidden")
+    return
+  }
+  items.forEach((item) => {
+    const chip = document.createElement("span")
+    chip.className = "simple-text-chip"
+    const label = document.createElement("small")
+    label.textContent = `${item.label}：`
+    const text = document.createElement("strong")
+    text.textContent = item.text
+    chip.append(label, text)
+    refs.simpleTextPreviewList.append(chip)
+  })
+  refs.simpleTextPreviewCard.classList.remove("hidden")
+}
+
+function getEditSizeStrategy() {
+  const checked = refs.editSizeStrategyInputs?.find((input) => input.checked)?.value
+  return checked === "preset" ? "preset" : "source"
+}
+
+function updateEditSizeStrategyBadge() {
+  if (!refs.editTargetSizeBadge) {
+    return
+  }
+  const strategy = getEditSizeStrategy()
+  if (strategy === "source") {
+    const resolved = state.editImage ? simpleEditSourceSize(state.editImage) : "auto"
+    refs.editTargetSizeBadge.textContent = resolved === "auto"
+      ? "自适应原图比例"
+      : `原图比例 ${resolved}`
+    return
+  }
+  const presetValue = getSizeSnapshotValue()
+  refs.editTargetSizeBadge.textContent = presetValue === "auto"
+    ? "海报面板 Auto"
+    : `面板预设 ${presetValue}`
+}
+
+function syncEditSizeFromStrategy({ leavingEditMode = false } = {}) {
+  state.editSizeStrategy = getEditSizeStrategy()
+  if (leavingEditMode) {
+    if (state.savedPosterSizeBeforeEdit) {
+      const restored = state.savedPosterSizeBeforeEdit
+      state.savedPosterSizeBeforeEdit = ""
+      setGenerateSize(restored)
+    }
+    updateEditSizeStrategyBadge()
+    return
+  }
+  if (state.activeMode === "edit" && state.editSizeStrategy === "source" && state.editImage) {
+    if (!state.savedPosterSizeBeforeEdit) {
+      const currentSnap = getSizeSnapshotValue()
+      if (currentSnap === "auto" || /^\d+x\d+$/.test(currentSnap)) {
+        state.savedPosterSizeBeforeEdit = currentSnap
+      }
+    }
+    setGenerateSize(simpleEditSourceSize(state.editImage))
+  } else if (state.editSizeStrategy === "preset" && state.savedPosterSizeBeforeEdit) {
+    const restored = state.savedPosterSizeBeforeEdit
+    state.savedPosterSizeBeforeEdit = ""
+    setGenerateSize(restored)
+  }
+  updateEditSizeStrategyBadge()
+}
+
+function applyReviewPanelTone(panel, status, text) {
+  if (!panel) {
+    return
+  }
+  const tone = classifyReviewPanelTone(status, text)
+  panel.classList.toggle("is-pending", tone === "pending")
+  panel.classList.toggle("is-pass", tone === "pass")
+  panel.classList.toggle("is-warn", tone === "warn")
+}
 
 const state = {
   activeMode: "generate",
@@ -220,6 +680,7 @@ const state = {
   persistenceReady: false,
   isBusy: false,
   companyLogoCanvas: null,
+  officialLogoCanvases: null,
   lastFeedbackPayload: null,
   lastFeedbackRating: null,
   lastRegenerationRequest: null,
@@ -232,6 +693,9 @@ const state = {
   gallerySearchTimer: null,
   generatedImageDetailRequestSeq: 0,
   generationJobs: [],
+  generationJobsRequestSeq: 0,
+  generationJobsNextBeforeId: null,
+  generationJobsLoading: false,
   currentGalleryMeta: {
     generatedImageId: null,
     isFavorite: false,
@@ -274,6 +738,11 @@ const state = {
   rerunExecutionSnapshot: null,
   checkedCandidateIndex: null,
   promptConfirmCancel: null,
+  adminUsersCache: [],
+  adminActiveTab: "users",
+  activeRailTab: "gallery",
+  editSizeStrategy: "source",
+  savedPosterSizeBeforeEdit: "",
   adminOrgUnits: [],
   orgUnits: [],
   promptMode: "free",
@@ -286,6 +755,29 @@ const state = {
     view: "picker",
     values: {},
   },
+  simpleGlobalTpl: {
+    category: "all",
+    search: "",
+    activeId: "",
+    slotsCleared: false,
+    values: {},
+    lowerLayout: "",
+    lightingMood: "template-default",
+    fontStyle: "",
+  },
+  simpleTplReferenceImage: null,
+  proGlobalTpl: {
+    drawerOpen: false,
+    category: "all",
+    search: "",
+    activeId: "",
+    dirtyManualPrompt: false,
+    lastCompiledPrompt: "",
+    values: {},
+    lowerLayout: "",
+    lightingMood: "template-default",
+    fontStyle: "",
+  },
   latestFileReadEpoch: 0,
   latestFileReadSequences: {},
   latestFileReadBusyChannels: new Set(),
@@ -297,6 +789,16 @@ const state = {
   simpleChecklistCompletionTimer: null,
   userGeneratedImageCount: null,
   simpleFirstRunEligible: null,
+  itineraryCustomHubs: null,
+  itineraryPreviewHubs: [],
+  promo: createDefaultPromoState(),
+  promoSourceTab: "ai",
+  promoBackgroundAsset: null,
+  promoLogoImages: {},
+  promoBoxes: {},
+  promoDrag: null,
+  promoSnapGuides: [],
+  promoEstimateTimer: null,
 }
 
 const refs = {
@@ -329,11 +831,30 @@ const refs = {
   teamChatButton: document.querySelector("#teamChatButton"),
   teamChatUnreadBadge: document.querySelector("#teamChatUnreadBadge"),
   logoutButton: document.querySelector("#logoutButton"),
+  accountMenuWrap: document.querySelector("#accountMenuWrap"),
+  accountMenuTrigger: document.querySelector("#accountMenuTrigger"),
+  accountDropdownMenu: document.querySelector("#accountDropdownMenu"),
+  openAdminConsoleButton: document.querySelector("#openAdminConsoleButton"),
+  adminPendingBadge: document.querySelector("#adminPendingBadge"),
+  adminMenuBadge: document.querySelector("#adminMenuBadge"),
   openProfileButton: document.querySelector("#openProfileButton"),
   currentUsername: document.querySelector("#currentUsername"),
   userAvatar: document.querySelector("#userAvatar"),
   userImageStats: document.querySelector("#userImageStats"),
   userUsageSummary: document.querySelector("#userUsageSummary"),
+  adminQuickEntryCard: document.querySelector("#adminQuickEntryCard"),
+  openAdminQuickButton: document.querySelector("#openAdminQuickButton"),
+  adminQuickSummary: document.querySelector("#adminQuickSummary"),
+  adminConsoleModal: document.querySelector("#adminConsoleModal"),
+  adminConsoleBackdrop: document.querySelector("#adminConsoleBackdrop"),
+  closeAdminConsoleButton: document.querySelector("#closeAdminConsoleButton"),
+  adminConsoleTabButtons: Array.from(document.querySelectorAll("[data-admin-tab]")),
+  adminTabPanes: Array.from(document.querySelectorAll("[data-admin-pane]")),
+  adminTabResetBadge: document.querySelector("#adminTabResetBadge"),
+  adminModelsMount: document.querySelector("#adminModelsMount"),
+  adminUserSearchInput: document.querySelector("#adminUserSearchInput"),
+  adminOrgUserSelect: document.querySelector("#adminOrgUserSelect"),
+  connectionSettingsAnchor: document.querySelector("#connectionSettingsAnchor"),
   adminPanel: document.querySelector("#adminPanel"),
   adminPasswordResetPanel: document.querySelector("#adminPasswordResetPanel"),
   passwordResetRequestsList: document.querySelector("#passwordResetRequestsList"),
@@ -387,6 +908,9 @@ const refs = {
   clearHistoryButton: document.querySelector("#clearHistoryButton"),
   newTaskButton: document.querySelector("#newTaskButton"),
   navModeButtons: Array.from(document.querySelectorAll(".nav-link[data-mode]")),
+  railAssetTabs: document.querySelector("#railAssetTabs"),
+  railTabButtons: Array.from(document.querySelectorAll("[data-rail-tab]")),
+  railSharedBadge: document.querySelector("#railSharedBadge"),
   historyList: document.querySelector("#historyList"),
   historyEmpty: document.querySelector("#historyEmpty"),
   sharedResultsList: document.querySelector("#sharedResultsList"),
@@ -399,6 +923,7 @@ const refs = {
   galleryEmpty: document.querySelector("#galleryEmpty"),
   refreshGalleryButton: document.querySelector("#refreshGalleryButton"),
   refreshJobsButton: document.querySelector("#refreshJobsButton"),
+  loadMoreJobsButton: document.querySelector("#loadMoreJobsButton"),
   jobCenterList: document.querySelector("#jobCenterList"),
   jobCenterEmpty: document.querySelector("#jobCenterEmpty"),
   gallerySearchInput: document.querySelector("#gallerySearchInput"),
@@ -415,6 +940,8 @@ const refs = {
   simpleScenarioTitle: document.querySelector("#simpleScenarioTitle"),
   simpleScenarioSubtitle: document.querySelector("#simpleScenarioSubtitle"),
   simpleScenarioFields: document.querySelector("#simpleScenarioFields"),
+  simpleTextPreviewCard: document.querySelector("#simpleTextPreviewCard"),
+  simpleTextPreviewList: document.querySelector("#simpleTextPreviewList"),
   simpleEditImageInput: document.querySelector("#simpleEditImageInput"),
   simpleBackButton: document.querySelector("#simpleBackButton"),
   simpleGenerateButton: document.querySelector("#simpleGenerateButton"),
@@ -434,17 +961,79 @@ const refs = {
   simpleGalleryList: document.querySelector("#simpleGalleryList"),
   simpleGalleryEmpty: document.querySelector("#simpleGalleryEmpty"),
   generateTab: document.querySelector("#generateTab"),
+  promoTab: document.querySelector("#promoTab"),
   editTab: document.querySelector("#editTab"),
   itineraryTab: document.querySelector("#itineraryTab"),
   generatePanel: document.querySelector("#generatePanel"),
+  promoPanel: document.querySelector("#promoPanel"),
+  promoStagePanel: document.querySelector("#promoStagePanel"),
+  promoEditorCanvas: document.querySelector("#promoEditorCanvas"),
+  promoSourceAiTab: document.querySelector("#promoSourceAiTab"),
+  promoSourceUploadTab: document.querySelector("#promoSourceUploadTab"),
+  promoSourceAiPane: document.querySelector("#promoSourceAiPane"),
+  promoSourceUploadPane: document.querySelector("#promoSourceUploadPane"),
+  promoBgPromptInput: document.querySelector("#promoBgPromptInput"),
+  promoChipButtons: Array.from(document.querySelectorAll("[data-promo-chip]")),
+  promoCompositionSelect: document.querySelector("#promoCompositionSelect"),
+  promoGenerateBgButton: document.querySelector("#promoGenerateBgButton"),
+  promoCancelBgButton: document.querySelector("#promoCancelBgButton"),
+  promoUploadDropzone: document.querySelector("#promoUploadDropzone"),
+  promoUploadInput: document.querySelector("#promoUploadInput"),
+  promoUploadTitle: document.querySelector("#promoUploadTitle"),
+  promoUploadMeta: document.querySelector("#promoUploadMeta"),
+  promoBgZoomInput: document.querySelector("#promoBgZoomInput"),
+  promoBgZoomValue: document.querySelector("#promoBgZoomValue"),
+  promoScrimSelect: document.querySelector("#promoScrimSelect"),
+  promoTitleInput: document.querySelector("#promoTitleInput"),
+  promoTitleSizeRange: document.querySelector("#promoTitleSizeRange"),
+  promoTitleSizeNumber: document.querySelector("#promoTitleSizeNumber"),
+  promoTitleFontSelect: document.querySelector("#promoTitleFontSelect"),
+  promoTitleColorSelect: document.querySelector("#promoTitleColorSelect"),
+  promoTitleAlignSelect: document.querySelector("#promoTitleAlignSelect"),
+  promoSubtitleInput: document.querySelector("#promoSubtitleInput"),
+  promoSubtitleSizeRange: document.querySelector("#promoSubtitleSizeRange"),
+  promoSubtitleSizeNumber: document.querySelector("#promoSubtitleSizeNumber"),
+  promoSubtitleFontSelect: document.querySelector("#promoSubtitleFontSelect"),
+  promoCtaEnabled: document.querySelector("#promoCtaEnabled"),
+  promoCtaTextInput: document.querySelector("#promoCtaTextInput"),
+  promoCtaStyleSelect: document.querySelector("#promoCtaStyleSelect"),
+  promoCtaSizeNumber: document.querySelector("#promoCtaSizeNumber"),
+  promoCtaFontSelect: document.querySelector("#promoCtaFontSelect"),
+  promoLogoPosSelect: document.querySelector("#promoLogoPosSelect"),
+  promoLogoVariantSelect: document.querySelector("#promoLogoVariantSelect"),
+  promoLicensePosSelect: document.querySelector("#promoLicensePosSelect"),
+  promoLicenseToneSelect: document.querySelector("#promoLicenseToneSelect"),
+  promoShowGuidesCheckbox: document.querySelector("#promoShowGuidesCheckbox"),
+  promoLinkGroupCheckbox: document.querySelector("#promoLinkGroupCheckbox"),
+  promoPanBgCheckbox: document.querySelector("#promoPanBgCheckbox"),
+  promoPresetLeftButton: document.querySelector("#promoPresetLeftButton"),
+  promoPresetCenterButton: document.querySelector("#promoPresetCenterButton"),
+  promoPresetRightButton: document.querySelector("#promoPresetRightButton"),
+  promoJpgSizeBadge: document.querySelector("#promoJpgSizeBadge"),
+  promoDownloadJpgButton: document.querySelector("#promoDownloadJpgButton"),
+  promoSaveGalleryButton: document.querySelector("#promoSaveGalleryButton"),
+  promoResetDefaultButton: document.querySelector("#promoResetDefaultButton"),
+  promoErrorMessage: document.querySelector("#promoErrorMessage"),
   editPanel: document.querySelector("#editPanel"),
   itineraryPanel: document.querySelector("#itineraryPanel"),
   itineraryTitleInput: document.querySelector("#itineraryTitleInput"),
   itinerarySubtitleInput: document.querySelector("#itinerarySubtitleInput"),
+  itineraryLayoutSelect: document.querySelector("#itineraryLayoutSelect"),
   itinerarySizeSelect: document.querySelector("#itinerarySizeSelect"),
   itineraryThemeSelect: document.querySelector("#itineraryThemeSelect"),
+  itineraryRouteProductIdInput: document.querySelector("#itineraryRouteProductIdInput"),
   itineraryDescriptionInput: document.querySelector("#itineraryDescriptionInput"),
   itineraryLogoEnabled: document.querySelector("#itineraryLogoEnabled"),
+  itineraryExcludeGatewayEnabled: document.querySelector("#itineraryExcludeGatewayEnabled"),
+  previewItineraryGisButton: document.querySelector("#previewItineraryGisButton"),
+  itineraryHubsCard: document.querySelector("#itineraryHubsCard"),
+  itineraryHubsSummary: document.querySelector("#itineraryHubsSummary"),
+  itineraryHubChips: document.querySelector("#itineraryHubChips"),
+  itinerarySmartNotes: document.querySelector("#itinerarySmartNotes"),
+  resetItineraryHubsButton: document.querySelector("#resetItineraryHubsButton"),
+  itineraryAddHubInput: document.querySelector("#itineraryAddHubInput"),
+  itineraryAddHubButton: document.querySelector("#itineraryAddHubButton"),
+  itineraryPresetButtons: Array.from(document.querySelectorAll("[data-itinerary-preset]")),
   renderItineraryMapButton: document.querySelector("#renderItineraryMapButton"),
   clearItineraryMapButton: document.querySelector("#clearItineraryMapButton"),
   copyItineraryTemplateButton: document.querySelector("#copyItineraryTemplateButton"),
@@ -495,9 +1084,70 @@ const refs = {
   applyCreativeBriefButton: document.querySelector("#applyCreativeBriefButton"),
   askBotCreativeBriefButton: document.querySelector("#askBotCreativeBriefButton"),
   visualSizeInputs: Array.from(document.querySelectorAll('input[name="visualSize"]')),
+  customSizeManualField: document.querySelector("#customSizeManualField"),
+  sampleSegButtons: Array.from(document.querySelectorAll(".sample-seg-btn")),
+  referenceAssetsDetails: document.querySelector("#referenceAssetsDetails"),
+  referenceSummaryBadge: document.querySelector("#referenceSummaryBadge"),
+  variantIntentContainer: document.querySelector("#variantIntentContainer"),
+  toggleProTemplateDrawerButton: document.querySelector("#toggleProTemplateDrawerButton"),
+  closeProTemplateDrawerButton: document.querySelector("#closeProTemplateDrawerButton"),
+  proTemplateDrawer: document.querySelector("#proTemplateDrawer"),
+  proTemplateSearchInput: document.querySelector("#proTemplateSearchInput"),
+  proTemplateCategoryBar: document.querySelector("#proTemplateCategoryBar"),
+  proTemplateCardsGrid: document.querySelector("#proTemplateCardsGrid"),
+  proActiveTemplatePanel: document.querySelector("#proActiveTemplatePanel"),
+  proActiveTemplateName: document.querySelector("#proActiveTemplateName"),
+  proTemplateSyncBadge: document.querySelector("#proTemplateSyncBadge"),
+  proTplRandomizeButton: document.querySelector("#proTplRandomizeButton"),
+  proTplClearSlotsButton: document.querySelector("#proTplClearSlotsButton"),
+  proTplDetachButton: document.querySelector("#proTplDetachButton"),
+  proTplKnobsRow: document.querySelector("#proTplKnobsRow"),
+  proTplLayoutSelect: document.querySelector("#proTplLayoutSelect"),
+  proTplLightingSelect: document.querySelector("#proTplLightingSelect"),
+  proTplFontSelect: document.querySelector("#proTplFontSelect"),
+  proTplSlotsGrid: document.querySelector("#proTplSlotsGrid"),
+  wishfulPromptGuardBar: document.querySelector("#wishfulPromptGuardBar"),
+  wishfulGuardText: document.querySelector("#wishfulGuardText"),
+  wishfulLoadMatchedTplButton: document.querySelector("#wishfulLoadMatchedTplButton"),
+  wishfulUpgradePromptButton: document.querySelector("#wishfulUpgradePromptButton"),
+  simpleTemplateSearchInput: document.querySelector("#simpleTemplateSearchInput"),
+  simpleTemplateCategoryBar: document.querySelector("#simpleTemplateCategoryBar"),
+  simpleGlobalTemplateGrid: document.querySelector("#simpleGlobalTemplateGrid"),
+  simpleGlobalTemplateForm: document.querySelector("#simpleGlobalTemplateForm"),
+  simpleTplBackButton: document.querySelector("#simpleTplBackButton"),
+  simpleTplTitle: document.querySelector("#simpleTplTitle"),
+  simpleTplRegions: document.querySelector("#simpleTplRegions"),
+  simpleTplRandomizeButton: document.querySelector("#simpleTplRandomizeButton"),
+  simpleTplClearSlotsButton: document.querySelector("#simpleTplClearSlotsButton"),
+  simpleTplResetButton: document.querySelector("#simpleTplResetButton"),
+  simpleTplVisualKnobs: document.querySelector("#simpleTplVisualKnobs"),
+  simpleTplLayoutSelect: document.querySelector("#simpleTplLayoutSelect"),
+  simpleTplLightingSelect: document.querySelector("#simpleTplLightingSelect"),
+  simpleTplFontSelect: document.querySelector("#simpleTplFontSelect"),
+  simpleTplSlotsGrid: document.querySelector("#simpleTplSlotsGrid"),
+  simpleTplSizeSelect: document.querySelector("#simpleTplSizeSelect"),
+  simpleTplProductIdInput: document.querySelector("#simpleTplProductIdInput"),
+  simpleTplRefInput: document.querySelector("#simpleTplRefInput"),
+  simpleTplRefButton: document.querySelector("#simpleTplRefButton"),
+  simpleTplRefMeta: document.querySelector("#simpleTplRefMeta"),
+  simpleTplRefClearButton: document.querySelector("#simpleTplRefClearButton"),
+  simpleTplTextPreviewList: document.querySelector("#simpleTplTextPreviewList"),
+  simpleTplAlert: document.querySelector("#simpleTplAlert"),
+  simpleTplAlertText: document.querySelector("#simpleTplAlertText"),
+  simpleTplSubmitButton: document.querySelector("#simpleTplSubmitButton"),
+  simpleTplCancelButton: document.querySelector("#simpleTplCancelButton"),
+  proShareResultButton: document.querySelector("#proShareResultButton"),
+  proMoreActionsButton: document.querySelector("#proMoreActionsButton"),
+  proMoreActionsMenu: document.querySelector("#proMoreActionsMenu"),
   clearGenerateButton: document.querySelector("#clearGenerateButton"),
   generateButton: document.querySelector("#generateButton"),
   cancelRequestButton: document.querySelector("#cancelRequestButton"),
+  simpleCancelButton: document.querySelector("#simpleCancelButton"),
+  editCancelButton: document.querySelector("#editCancelButton"),
+  itineraryCancelButton: document.querySelector("#itineraryCancelButton"),
+  closeVersionHistoryButton: document.querySelector("#closeVersionHistoryButton"),
+  closeGalleryEditorButton: document.querySelector("#closeGalleryEditorButton"),
+  closeShareResultButton: document.querySelector("#closeShareResultButton"),
   imageDropzone: document.querySelector("#imageDropzone"),
   imageDropzoneTitle: document.querySelector("#imageDropzoneTitle"),
   imageDropzoneSubtitle: document.querySelector("#imageDropzoneSubtitle"),
@@ -511,9 +1161,12 @@ const refs = {
   clearEditMaskButton: document.querySelector("#clearEditMaskButton"),
   editPromptInput: document.querySelector("#editPromptInput"),
   editPromptCount: document.querySelector("#editPromptCount"),
+  editSizeStrategyInputs: Array.from(document.querySelectorAll('input[name="editSizeStrategy"]')),
+  editTargetSizeBadge: document.querySelector("#editTargetSizeBadge"),
   editModelInput: document.querySelector("#editModelInput"),
   clearEditButton: document.querySelector("#clearEditButton"),
   editButton: document.querySelector("#editButton"),
+  resultPanel: document.querySelector("#resultPanel"),
   comparisonGrid: document.querySelector("#comparisonGrid"),
   resultPanelTitle: document.querySelector("#resultPanelTitle"),
   resultPanelSubtitle: document.querySelector("#resultPanelSubtitle"),
@@ -539,8 +1192,13 @@ const refs = {
   generationOverlayTitle: document.querySelector("#generationOverlayTitle"),
   generationOverlaySubtitle: document.querySelector("#generationOverlaySubtitle"),
   generationOverlaySteps: document.querySelector("#generationOverlaySteps"),
+  overlayCancelButton: document.querySelector("#overlayCancelButton"),
   simpleResultSkeleton: document.querySelector("#simpleResultSkeleton"),
   simpleResultEmpty: document.querySelector("#simpleResultEmpty"),
+  simpleResultAlert: document.querySelector("#simpleResultAlert"),
+  simpleResultAlertText: document.querySelector("#simpleResultAlertText"),
+  simpleReviewSummary: document.querySelector("#simpleReviewSummary"),
+  simpleReviewSummaryText: document.querySelector("#simpleReviewSummaryText"),
   resultPrompt: document.querySelector("#resultPrompt"),
   resultMeta: document.querySelector("#resultMeta"),
   resultTiming: document.querySelector("#resultTiming"),
@@ -807,6 +1465,11 @@ function handleSessionExpired() {
   state.persistenceReady = false
   state.lastReadyUserId = null
   stopTeamChatPolling()
+  resetWorkspaceForUserScope()
+  state.savedApiKey = ""
+  if (refs.apiKeyInput) {
+    refs.apiKeyInput.value = ""
+  }
   setCurrentUser(null)
   enterAuthGate("login", "登录已过期，请重新登录。")
 }
@@ -815,6 +1478,8 @@ function enterAuthGate(mode = state.authMode || "login", message = "") {
   const registrationEnabled = state.serverConfig?.self_registration_enabled === true
   state.authMode = mode === "register" && registrationEnabled ? "register" : "login"
   cancelPendingPromptConfirmation()
+  closeAccountDropdownMenu()
+  mountConnectionSettingsIntoAdminConsole(false)
   // 会话过期常发生在聊天/资料弹窗打开时；这些弹窗是 .desktop-shell 的
   // 兄弟节点，不随 auth-gate 隐藏，不关掉会盖在登录表单上面。
   ;[
@@ -822,6 +1487,7 @@ function enterAuthGate(mode = state.authMode || "login", message = "") {
     refs.profileModal,
     refs.bugReportModal,
     refs.changePasswordModal,
+    refs.adminConsoleModal,
     refs.promptConfirmModal,
     refs.previewModal,
   ].forEach((modal) => {
@@ -948,6 +1614,11 @@ function enterPasswordResetConfirm(token) {
 
 function invalidateUserContext() {
   state.userContextEpoch += 1
+  window.clearTimeout(state.persistTimer)
+  state.persistTimer = null
+  state.generationJobsNextBeforeId = null
+  state.generationJobsLoading = false
+  renderGenerationJobsPagination()
   invalidateLatestFileReads()
   state.activeRequestCancelled = true
   state.activeRequestController?.abort()
@@ -1127,11 +1798,21 @@ async function refreshImageStats() {
 function updateAdminPanelVisibility() {
   const isAdmin = state.currentUser?.is_admin || state.currentUser?.role === "admin"
   const canManageExecution = canManageExecutionSettings()
-  refs.adminPanel?.classList.toggle("hidden", !isAdmin)
+  const hasAdminEntry = Boolean(isAdmin || canManageExecution)
+  refs.adminPanel?.classList.toggle("hidden", !hasAdminEntry)
+  refs.openAdminConsoleButton?.classList.toggle("hidden", !hasAdminEntry)
+  refs.adminQuickEntryCard?.classList.toggle("hidden", !hasAdminEntry)
   refs.connectionSettings?.classList.toggle("hidden", !canManageExecution)
   refs.connectionSettingsLink?.classList.toggle("hidden", !canManageExecution)
   refs.debugOutput?.closest("details")?.classList.toggle("hidden", !canManageExecution)
   refs.rawResponseOutput?.closest("details")?.classList.toggle("hidden", !canManageExecution)
+  if (!isAdmin) {
+    state.adminUsersCache = []
+    updateAdminPendingBadges(0)
+    if (!hasAdminEntry && refs.adminConsoleModal && !refs.adminConsoleModal.classList.contains("hidden")) {
+      closeAdminConsoleModal()
+    }
+  }
   if (!isAdmin && refs.adminUsersList) {
     refs.adminUsersList.innerHTML = ""
   }
@@ -1169,14 +1850,24 @@ function formatAdminBytes(bytes) {
 }
 
 function renderAdminUsers(users) {
+  if (Array.isArray(users)) {
+    state.adminUsersCache = users
+    populateAdminOrgUserSelect(state.adminUsersCache)
+  }
   if (!refs.adminUsersList) {
     return
   }
-  if (!Array.isArray(users) || users.length === 0) {
+  const sourceUsers = Array.isArray(users) ? users : state.adminUsersCache
+  if (!Array.isArray(sourceUsers) || sourceUsers.length === 0) {
     refs.adminUsersList.innerHTML = '<p class="admin-empty">暂无用户。</p>'
     return
   }
-  refs.adminUsersList.innerHTML = users.map((user) => {
+  const filtered = filterAdminUsers(sourceUsers, refs.adminUserSearchInput?.value || "")
+  if (!filtered.length) {
+    refs.adminUsersList.innerHTML = '<p class="admin-empty">没有匹配搜索条件的用户。</p>'
+    return
+  }
+  refs.adminUsersList.innerHTML = filtered.map((user) => {
     const roleLabel = user.role === "admin" ? "管理员" : "普通用户"
     const disabled = user.id === state.currentUser?.id ? "disabled" : ""
     const activeLabel = user.is_active ? "启用" : "停用"
@@ -1192,7 +1883,10 @@ function renderAdminUsers(users) {
           <span>${Number(user.image_count || 0)} 张</span>
           <span>${formatAdminBytes(Number(user.saved_bytes || 0))}</span>
         </div>
-        <button class="ghost-button admin-delete-user-button" type="button" data-user-id="${user.id}" data-username="${escapeHTML(user.username || "")}" ${disabled}>删除</button>
+        <div class="admin-user-actions">
+          <button class="ghost-button admin-select-user-button" type="button" data-select-user-id="${user.id}">调岗</button>
+          <button class="ghost-button admin-delete-user-button" type="button" data-user-id="${user.id}" data-username="${escapeHTML(user.username || "")}" ${disabled}>删除</button>
+        </div>
       </article>
     `
   }).join("")
@@ -1328,13 +2022,13 @@ function renderAdminOrgStats(items) {
   `).join("")
 }
 
-async function refreshAdminOrgContext() {
+async function refreshAdminOrgContext({ preserveStatus = false } = {}) {
   const isAdmin = state.currentUser?.is_admin || state.currentUser?.role === "admin"
   if (!isAdmin || !refs.adminOrgPanel) {
     return
   }
-  if (refs.adminOrgStatus) {
-    refs.adminOrgStatus.textContent = ""
+  if (!preserveStatus) {
+    setAdminOrgStatus("")
   }
   try {
     const [orgResponse, auditResponse, statsResponse] = await Promise.all([
@@ -1354,9 +2048,7 @@ async function refreshAdminOrgContext() {
       renderAdminOrgStats(statsResponse.data.org_stats)
     }
   } catch {
-    if (refs.adminOrgStatus) {
-      refs.adminOrgStatus.textContent = "组织信息暂时不可用。"
-    }
+    setAdminOrgStatus("组织信息暂时不可用。")
   }
 }
 
@@ -1368,7 +2060,7 @@ async function submitAdminOrgUnit(event) {
   const company = refs.adminOrgCompanyInput.value.trim()
   const department = refs.adminOrgDepartmentInput.value.trim()
   if (!company || !department) {
-    refs.adminOrgStatus.textContent = "请填写公司和部门。"
+    setAdminOrgStatus("请填写公司和部门。")
     return
   }
   try {
@@ -1377,24 +2069,28 @@ async function submitAdminOrgUnit(event) {
       body: JSON.stringify({ company, department }),
     })
     if (!response.ok) {
-      refs.adminOrgStatus.textContent = data.error || "组织创建失败"
+      setAdminOrgStatus(data.error || "组织创建失败")
       return
     }
-    refs.adminOrgStatus.textContent = "组织已更新。"
+    setAdminOrgStatus("组织已更新。", true)
     refs.adminOrgDepartmentInput.value = ""
-    await refreshAdminOrgContext()
+    await refreshAdminOrgContext({ preserveStatus: true })
   } catch {
-    refs.adminOrgStatus.textContent = "组织创建失败。"
+    setAdminOrgStatus("组织创建失败。")
   }
 }
 
 async function submitAdminUserOrg(event) {
   event.preventDefault()
-  const userId = Number(refs.adminOrgUserIdInput?.value || 0)
+  const rawUserId = refs.adminOrgUserSelect?.value || refs.adminOrgUserIdInput?.value || 0
+  const userId = Number(rawUserId)
+  if (refs.adminOrgUserIdInput && userId) {
+    refs.adminOrgUserIdInput.value = String(userId)
+  }
   const selected = refs.adminOrgUnitSelect?.value || ""
   const [company = "", department = ""] = selected.split("\n")
   if (!userId || !company || !department) {
-    refs.adminOrgStatus.textContent = "请选择用户和组织。"
+    setAdminOrgStatus("请选择用户和组织。")
     return
   }
   try {
@@ -1407,16 +2103,16 @@ async function submitAdminUserOrg(event) {
       }),
     })
     if (!response.ok) {
-      refs.adminOrgStatus.textContent = data.error || "组织调整失败"
+      setAdminOrgStatus(data.error || "组织调整失败")
       return
     }
-    refs.adminOrgStatus.textContent = "用户组织已调整。"
+    setAdminOrgStatus("用户组织已调整。", true)
     if (refs.adminOrgReasonInput) {
       refs.adminOrgReasonInput.value = ""
     }
-    await Promise.all([refreshAdminOrgContext(), refreshAdminUsers()])
+    await Promise.all([refreshAdminOrgContext({ preserveStatus: true }), refreshAdminUsers()])
   } catch {
-    refs.adminOrgStatus.textContent = "组织调整失败。"
+    setAdminOrgStatus("组织调整失败。")
   }
 }
 
@@ -1426,7 +2122,7 @@ async function submitAdminGroupAnnouncement(event) {
   const [company = "", department = ""] = selected.split("\n")
   const content = refs.adminAnnouncementContentInput?.value.trim() || ""
   if (!company || !department) {
-    refs.adminOrgStatus.textContent = "请选择公告组织。"
+    setAdminOrgStatus("请选择公告组织。")
     return
   }
   try {
@@ -1435,15 +2131,15 @@ async function submitAdminGroupAnnouncement(event) {
       body: JSON.stringify({ company, department, content }),
     })
     if (!response.ok) {
-      refs.adminOrgStatus.textContent = data.error || "群公告保存失败"
+      setAdminOrgStatus(data.error || "群公告保存失败")
       return
     }
-    refs.adminOrgStatus.textContent = content ? "群公告已保存。" : "群公告已清空。"
+    setAdminOrgStatus(content ? "群公告已保存。" : "群公告已清空。", true)
     if (state.teamChatRoom.type === "team") {
       await refreshTeamChatGroupContext()
     }
   } catch {
-    refs.adminOrgStatus.textContent = "群公告保存失败。"
+    setAdminOrgStatus("群公告保存失败。")
   }
 }
 
@@ -1618,6 +2314,7 @@ function createPasswordResetRequestRow(item) {
 }
 
 function renderPasswordResetRequests(requests) {
+  updateAdminPendingBadges(countPendingPasswordResets(requests))
   if (!refs.passwordResetRequestsList) {
     return
   }
@@ -1946,7 +2643,7 @@ function formatVisibleTextContractPrompt(contract) {
   }
   const lines = [
     VISIBLE_TEXT_CONTRACT_HEADING,
-    "必须出现以下文字，逐字一致；主标题/核心标题可以使用高识别度商业美术字、手写标题、立体描边、金属或笔刷字效，但不能换字、漏字、增字或改顺序；正文、地名、日期、序号、说明和贴士必须清晰可读。",
+    "必须出现以下文字，逐字一致；主标题/核心标题支持高识别度商业美术字、东方书法笔意标题或杂志封面级定制艺术字造型（严禁廉价促销爆炸贴与刺眼霓虹描边），但不能换字、漏字、增字或改顺序；正文、地名、日期、序号、说明和贴士统一用细黑体清晰可读。",
     ...required.map((item) => `- ${item}`),
   ]
   if (forbidden.length) {
@@ -1958,7 +2655,11 @@ function formatVisibleTextContractPrompt(contract) {
 }
 
 function updatePromptModeUI() {
-  state.promptMode = refs.promptModeInputs.find((input) => input.checked)?.value || "free"
+  if (refs.promptModeInputs?.length) {
+    state.promptMode = refs.promptModeInputs.find((input) => input.checked)?.value || "free"
+  } else if (!state.promptMode) {
+    state.promptMode = "free"
+  }
   refs.recipeAssistPanel?.classList.toggle("hidden", state.promptMode !== "recipe")
   updatePromptRecipeSummary()
   updateEffectivePromptPreview()
@@ -1989,6 +2690,9 @@ function updateEffectivePromptPreview() {
 }
 
 function renderPromptRecipes() {
+  renderSimpleScenarioCards()
+  renderSimpleGlobalTemplateLibrary()
+  renderProGlobalTemplateDrawer()
   if (!refs.promptRecipeSelect) {
     return
   }
@@ -2009,7 +2713,6 @@ function renderPromptRecipes() {
   updatePromptRecipeSummary()
   updateEffectivePromptPreview()
   renderPromptRecipeCards()
-  renderSimpleScenarioCards()
 }
 
 async function loadPromptRecipes() {
@@ -2102,10 +2805,13 @@ function initialSimpleFieldValue(field, sceneCard) {
   if (field.kind === "chips") {
     return []
   }
-  if (field.kind === "size") {
-    return field.options?.[0]?.value || sceneCard.default_size || "1024x1024"
+  if (field.kind === "select") {
+    return field.default_value || field.options?.[0]?.value || ""
   }
-  return ""
+  if (field.kind === "size") {
+    return field.default_value || field.options?.[0]?.value || sceneCard.default_size || "1024x1024"
+  }
+  return typeof field.default_value === "string" ? field.default_value : ""
 }
 
 function initialSimpleValues(recipe) {
@@ -2123,6 +2829,7 @@ function updateSimpleFieldValue(fieldName, nextValue) {
       [fieldName]: Array.isArray(nextValue) ? [...nextValue] : nextValue,
     },
   }
+  renderSimpleInlineTextPreview()
   clearSimpleFormAlert()
   scheduleWorkspacePersist()
 }
@@ -2137,7 +2844,7 @@ function renderSimpleScenarioLoading() {
   }
   refs.simpleScenarioGrid.setAttribute("aria-busy", "true")
   refs.simpleScenarioGrid.replaceChildren()
-  for (let index = 0; index < 5; index += 1) {
+  for (let index = 0; index < 7; index += 1) {
     const skeleton = document.createElement("div")
     skeleton.className = "simple-scenario-loading"
     skeleton.setAttribute("aria-hidden", "true")
@@ -2178,6 +2885,14 @@ function renderSimpleScenarioCards() {
     const icon = document.createElement("span")
     icon.className = "simple-scenario-icon"
     icon.append(createSpriteIcon(simpleSceneIconName(recipe)))
+
+    const badgeText = resolveSimpleScenarioBadge(recipe)
+    let badge = null
+    if (badgeText) {
+      badge = document.createElement("span")
+      badge.className = "simple-scenario-badge"
+      badge.textContent = badgeText
+    }
 
     const copy = document.createElement("span")
     copy.className = "simple-scenario-copy"
@@ -2222,6 +2937,9 @@ function renderSimpleScenarioCards() {
     }
 
     card.append(cover, icon, copy)
+    if (badge) {
+      card.append(badge)
+    }
     if (cardLoadingIcon) {
       card.append(cardLoadingIcon)
     }
@@ -2264,8 +2982,10 @@ function showSimpleScenarioPicker() {
   }
   refs.simpleScenarioPicker?.classList.remove("hidden")
   refs.simpleScenarioForm?.classList.add("hidden")
+  refs.simpleGlobalTemplateForm?.classList.add("hidden")
   setSimpleWorkflowStep(1)
   clearSimpleFormAlert()
+  clearSimpleTplAlert()
   scheduleWorkspacePersist()
 }
 
@@ -2289,6 +3009,7 @@ function openSimpleScenario(recipeId) {
     ),
   }
   refs.simpleScenarioPicker?.classList.add("hidden")
+  refs.simpleGlobalTemplateForm?.classList.add("hidden")
   refs.simpleScenarioForm?.classList.remove("hidden")
   setSimpleWorkflowStep(2)
   markSimpleChecklistStep(1)
@@ -2299,7 +3020,11 @@ function openSimpleScenario(recipeId) {
 function simpleFieldLabel(field) {
   const row = document.createElement("div")
   row.className = "simple-field-label"
-  const label = document.createElement("span")
+  const isTextControl = !field.kind || field.kind === "text" || field.kind === "textarea" || field.kind === "select"
+  const label = document.createElement(isTextControl ? "label" : "span")
+  if (isTextControl) {
+    label.htmlFor = `simple-field-${field.name}`
+  }
   label.textContent = field.label
   if (field.required) {
     const required = document.createElement("span")
@@ -2321,6 +3046,7 @@ function renderSimpleTextField(field, value) {
   shell.className = "simple-input-shell"
   const input = document.createElement(field.kind === "textarea" ? "textarea" : "input")
   input.className = field.kind === "textarea" ? "simple-textarea" : "simple-input"
+  input.id = `simple-field-${field.name}`
   input.dataset.simpleField = field.name
   input.name = field.name
   input.required = Boolean(field.required)
@@ -2328,6 +3054,11 @@ function renderSimpleTextField(field, value) {
   input.value = typeof value === "string" ? value : ""
   if (field.kind !== "textarea") {
     input.type = "text"
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing && !(event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+      }
+    })
   }
   input.addEventListener("input", () => updateSimpleFieldValue(field.name, input.value))
   const spinner = document.createElement("span")
@@ -2362,6 +3093,19 @@ function renderSimpleListField(field, value) {
       const nextValues = currentSimpleListValues()
         .map((current, currentIndex) => currentIndex === index ? input.value : current)
       updateSimpleFieldValue(field.name, nextValues)
+    })
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) {
+        return
+      }
+      event.preventDefault()
+      const currentRows = currentSimpleListValues()
+      if (currentRows.length < maxItems) {
+        const nextValues = [...currentRows, ""]
+        updateSimpleFieldValue(field.name, nextValues)
+        renderSimpleScenarioForm()
+        refs.simpleScenarioFields?.querySelectorAll(`[data-simple-field="${field.name}"]`)?.item(nextValues.length - 1)?.focus()
+      }
     })
 
     const remove = document.createElement("button")
@@ -2426,6 +3170,27 @@ function renderSimpleChipsField(field, value) {
     wrapper.append(chip)
   })
   return wrapper
+}
+
+function renderSimpleSelectField(field, value) {
+  const select = document.createElement("select")
+  select.className = "simple-select"
+  select.id = `simple-field-${field.name}`
+  select.dataset.simpleField = field.name
+  select.name = field.name
+  select.required = Boolean(field.required)
+  const currentValue = typeof value === "string" && value
+    ? value
+    : field.default_value || field.options?.[0]?.value || ""
+  ;(field.options || []).forEach((option) => {
+    const opt = document.createElement("option")
+    opt.value = option.value
+    opt.textContent = option.description ? `${option.label} — ${option.description}` : option.label
+    opt.selected = option.value === currentValue
+    select.append(opt)
+  })
+  select.addEventListener("change", () => updateSimpleFieldValue(field.name, select.value))
+  return select
 }
 
 function renderSimpleSizeField(field, value, recipe) {
@@ -2637,6 +3402,7 @@ async function useSimpleImageFieldFile(recipe, field, file) {
 
 function renderSimpleImageField(field, recipe) {
   const wrapper = document.createElement("div")
+  wrapper.className = "simple-upload-field"
   const input = document.createElement("input")
   input.type = "file"
   input.accept = "image/*"
@@ -2689,6 +3455,20 @@ function renderSimpleImageField(field, recipe) {
     }
   })
   wrapper.append(dropzone, input)
+  if (!field.required && asset) {
+    const clearButton = document.createElement("button")
+    clearButton.type = "button"
+    clearButton.className = "ux-button ux-button-secondary simple-upload-clear"
+    clearButton.disabled = state.isBusy
+    clearButton.append(createSpriteIcon("delete"), document.createTextNode("移除参考图"))
+    clearButton.addEventListener("click", () => {
+      clearGenerateReferenceImage()
+      updateSimpleFieldValue(field.name, "")
+      renderSimpleScenarioForm()
+      setError("")
+    })
+    wrapper.append(clearButton)
+  }
   return wrapper
 }
 
@@ -2720,6 +3500,8 @@ function renderSimpleScenarioForm() {
       control = renderSimpleListField(field, value)
     } else if (field.kind === "chips") {
       control = renderSimpleChipsField(field, value)
+    } else if (field.kind === "select") {
+      control = renderSimpleSelectField(field, value)
     } else if (field.kind === "size") {
       control = renderSimpleSizeField(field, value, recipe)
     } else if (field.kind === "image") {
@@ -2731,6 +3513,7 @@ function renderSimpleScenarioForm() {
     refs.simpleScenarioFields.append(fieldWrap)
   })
   renderSimpleGenerateButton()
+  renderSimpleInlineTextPreview()
   syncSimpleBusyControls(state.isBusy)
   clearSimpleFormAlert()
 }
@@ -2768,6 +3551,10 @@ function simpleTemplateValue(field, value) {
 function assembleSimpleScenarioPrompt(recipe = simpleSceneRecipe()) {
   if (!recipe?.scene_card) {
     return ""
+  }
+  const brandPrompt = compileBrandScenarioPrompt(recipe, state.simpleDraft.values)
+  if (brandPrompt) {
+    return brandPrompt
   }
   const fields = new Map((recipe.scene_card.fields || []).map((field) => [field.name, field]))
   const renderedValues = new Map(
@@ -2808,21 +3595,55 @@ function simpleRequiredFieldMissing(field, recipe) {
 
 function validateSimpleScenario(recipe) {
   const missing = (recipe.scene_card?.fields || []).find((field) => simpleRequiredFieldMissing(field, recipe))
-  if (!missing) {
-    return true
+  if (missing) {
+    const fieldWrap = refs.simpleScenarioFields?.querySelector(`[data-simple-field-wrap="${missing.name}"]`)
+    const input = fieldWrap?.querySelector("input, textarea, select, button")
+    input?.classList.add("invalid")
+    input?.focus()
+    setSimpleFormAlert(`请填写${missing.label}。`)
+    return false
   }
-  const fieldWrap = refs.simpleScenarioFields?.querySelector(`[data-simple-field-wrap="${missing.name}"]`)
-  const input = fieldWrap?.querySelector("input, textarea, button")
-  input?.classList.add("invalid")
-  input?.focus()
-  setSimpleFormAlert(`请填写${missing.label}。`)
-  return false
+  const brandValidation = validateBrandScenarioValues(recipe, state.simpleDraft.values)
+  if (!brandValidation.ok) {
+    const fieldWrap = brandValidation.fieldName
+      ? refs.simpleScenarioFields?.querySelector(`[data-simple-field-wrap="${brandValidation.fieldName}"]`)
+      : null
+    const input = fieldWrap?.querySelector("input, textarea, select, button")
+    input?.classList.add("invalid")
+    input?.focus()
+    setSimpleFormAlert(brandValidation.message)
+    return false
+  }
+  return true
 }
 
 function simpleEditSourceSize(asset = state.editImage) {
-  const width = Math.round(Number(asset?.width || asset?.saved_image_width || 0))
-  const height = Math.round(Number(asset?.height || asset?.saved_image_height || 0))
-  return width > 0 && height > 0 ? `${width}x${height}` : "auto"
+  const rawWidth = Math.round(Number(asset?.width || asset?.saved_image_width || 0))
+  const rawHeight = Math.round(Number(asset?.height || asset?.saved_image_height || 0))
+  if (rawWidth <= 0 || rawHeight <= 0) {
+    return "auto"
+  }
+  const aspectRatio = Math.max(rawWidth / rawHeight, rawHeight / rawWidth)
+  if (aspectRatio > 3) {
+    return "auto"
+  }
+  const maxSide = 3840
+  const maxPixels = 8_294_400
+  const scale = Math.min(
+    1,
+    maxSide / rawWidth,
+    maxSide / rawHeight,
+    Math.sqrt(maxPixels / (rawWidth * rawHeight)),
+  )
+  const clampedWidth = Math.max(256, Math.min(maxSide, Math.floor((rawWidth * scale) / 2) * 2))
+  const clampedHeight = Math.max(256, Math.min(maxSide, Math.floor((rawHeight * scale) / 2) * 2))
+  if (
+    Math.max(clampedWidth / clampedHeight, clampedHeight / clampedWidth) > 3
+    || clampedWidth * clampedHeight > maxPixels
+  ) {
+    return "auto"
+  }
+  return `${clampedWidth}x${clampedHeight}`
 }
 
 function syncSimpleScenarioToProfessional(recipe, prompt, { preserveSceneRecipe = true } = {}) {
@@ -2839,12 +3660,30 @@ function syncSimpleScenarioToProfessional(recipe, prompt, { preserveSceneRecipe 
     input.checked = input.value === state.promptMode
   })
 
-  if (scene.submit?.kind === "itinerary") {
+  const useGisItineraryV2 = scene.submit?.kind === "itinerary"
+    || (recipe.id === "itinerary-overview-poster" && String(state.simpleDraft.values.variant || "map-overview") !== "pure-overview")
+
+  if (useGisItineraryV2) {
     setMode("itinerary", { autoLoadLatest: false })
-    refs.itineraryTitleInput.value = String(state.simpleDraft.values.title || "").trim()
+    state.itineraryCustomHubs = null
+    refs.itineraryTitleInput.value = String(state.simpleDraft.values.title || "").trim() || DEFAULT_ITINERARY_TITLE
     refs.itinerarySubtitleInput.value = String(state.simpleDraft.values.subtitle || "").trim()
-    refs.itineraryDescriptionInput.value = prompt
-    refs.itinerarySizeSelect.value = scene.default_size || "auto"
+    const rawCities = String(state.simpleDraft.values.cities || "").trim()
+    const rawDaily = String(state.simpleDraft.values.itinerary || "").trim()
+    const combinedDesc = [
+      rawCities ? `途经城市：${rawCities}` : "",
+      rawDaily,
+    ].filter(Boolean).join("\n") || prompt
+    refs.itineraryDescriptionInput.value = combinedDesc
+    const variantVal = String(state.simpleDraft.values.variant || "map-overview")
+    if (refs.itineraryLayoutSelect) {
+      refs.itineraryLayoutSelect.value = variantVal === "standalone-map" ? "full-map" : (variantVal === "map-overview" ? "map-journal" : "auto")
+    }
+    if (refs.itineraryRouteProductIdInput) {
+      refs.itineraryRouteProductIdInput.value = String(state.simpleDraft.values.itinerary_id || "").trim()
+    }
+    const reqSize = normalizeItinerarySizeValue(state.simpleDraft.values.size || scene.default_size || "auto")
+    refs.itinerarySizeSelect.value = reqSize
   } else if (scene.submit?.kind === "edit") {
     setMode("edit", { autoLoadLatest: false })
     refs.editPromptInput.value = prompt
@@ -2853,9 +3692,8 @@ function syncSimpleScenarioToProfessional(recipe, prompt, { preserveSceneRecipe 
     setMode("generate", { autoLoadLatest: false })
     setGenerateIntent("fresh")
     refs.generatePromptInput.value = prompt
-    const sizeField = (scene.fields || []).find((field) => field.kind === "size")
-    const size = sizeField ? state.simpleDraft.values[sizeField.name] : scene.default_size
-    setGenerateSize(String(size || scene.default_size || "auto"))
+    const effectiveSize = resolveEffectiveScenarioSize(recipe, state.simpleDraft.values)
+    setGenerateSize(String(effectiveSize || scene.default_size || "auto"))
   }
   updatePromptCounters()
   updatePromptModeUI()
@@ -2880,7 +3718,9 @@ async function submitSimpleScenario(event) {
 
   syncSimpleScenarioToProfessional(recipe, prompt)
   setSimpleWorkflowStep(2)
-  if (recipe.scene_card.submit?.kind === "itinerary") {
+  const useGisItineraryV2 = recipe.scene_card.submit?.kind === "itinerary"
+    || (recipe.id === "itinerary-overview-poster" && String(state.simpleDraft.values.variant || "map-overview") !== "pure-overview")
+  if (useGisItineraryV2) {
     await submitAIItineraryMap()
   } else if (recipe.scene_card.submit?.kind === "edit") {
     await submitEdit()
@@ -3047,7 +3887,7 @@ function renderSimpleGenerateButton() {
 }
 
 function syncSimpleBusyControls(isBusy) {
-  const controls = refs.simpleScenarioFields?.querySelectorAll("input, textarea, button") || []
+  const controls = refs.simpleScenarioFields?.querySelectorAll("input, textarea, select, button") || []
   controls.forEach((control) => {
     if (control.matches(".simple-upload-zone, input[data-simple-image-field]")) {
       const channel = control.dataset.latestFileReadChannel || ""
@@ -3103,6 +3943,7 @@ function updateSimpleMoreActionStates() {
     Array.from(refs.simpleMoreActionsMenu?.querySelectorAll("[data-simple-result-action]") || [])
       .map((button) => [button.dataset.simpleResultAction, button]),
   )
+  if (actions.zoom) actions.zoom.disabled = !state.resultPreview?.src
   if (actions.original) actions.original.disabled = refs.downloadOriginalButton?.disabled !== false
   if (actions.versions) actions.versions.disabled = sharedResult || refs.showVersionsButton?.disabled !== false
   if (actions.group) actions.group.disabled = sharedResult || refs.saveGroupAssetButton?.disabled !== false
@@ -3147,7 +3988,8 @@ function updateSimpleResultSurface() {
   updateSimpleMoreActionStates()
   updateResultActionLabelsForMode()
   if (state.uiMode === "simple") {
-    setSimpleWorkflowStep(hasResult ? 3 : state.simpleDraft.view === "form" ? 2 : 1)
+    const inStep2 = state.simpleDraft.view === "form" || state.simpleDraft.view === "global-template"
+    setSimpleWorkflowStep(hasResult ? 3 : inStep2 ? 2 : 1)
   }
 }
 
@@ -3200,9 +4042,7 @@ function resolveInitialUiMode() {
   if (workspaceMode) {
     return workspaceMode
   }
-  return state.history.length > 0 || Number(state.userGeneratedImageCount || 0) > 0
-    ? "professional"
-    : "simple"
+  return "professional"
 }
 
 function applyUiMode(mode, { persist = false, sync = false } = {}) {
@@ -3211,10 +4051,25 @@ function applyUiMode(mode, { persist = false, sync = false } = {}) {
     invalidateLatestFileReads()
   }
   const leavingSimpleMode = state.uiMode === "simple" && normalized === "professional"
-  const simpleRecipe = simpleSceneRecipe()
-  const simplePrompt = leavingSimpleMode ? assembleSimpleScenarioPrompt(simpleRecipe) : ""
-  if (simpleRecipe && simplePrompt) {
-    syncSimpleScenarioToProfessional(simpleRecipe, simplePrompt, { preserveSceneRecipe: false })
+  if (leavingSimpleMode && state.simpleDraft.view === "global-template" && state.simpleGlobalTpl.activeId) {
+    const activeTpl = getGlobalTemplateById(state.simpleGlobalTpl.activeId)
+    if (activeTpl) {
+      state.proGlobalTpl.activeId = activeTpl.id
+      state.proGlobalTpl.values = { ...state.simpleGlobalTpl.values }
+      state.proGlobalTpl.lowerLayout = state.simpleGlobalTpl.lowerLayout || activeTpl.defaultLayout
+      state.proGlobalTpl.lightingMood = state.simpleGlobalTpl.lightingMood || "template-default"
+      state.proGlobalTpl.fontStyle = state.simpleGlobalTpl.fontStyle || activeTpl.defaultFont
+      state.proGlobalTpl.dirtyManualPrompt = false
+      setGenerateSize(refs.simpleTplSizeSelect?.value || activeTpl.defaultSize || "1088x2240")
+      renderProActiveTemplatePanel()
+      syncProPromptFromTemplate()
+    }
+  } else {
+    const simpleRecipe = simpleSceneRecipe()
+    const simplePrompt = leavingSimpleMode ? assembleSimpleScenarioPrompt(simpleRecipe) : ""
+    if (simpleRecipe && simplePrompt) {
+      syncSimpleScenarioToProfessional(simpleRecipe, simplePrompt, { preserveSceneRecipe: false })
+    }
   }
   state.uiMode = normalized
   const simple = normalized === "simple"
@@ -3232,19 +4087,34 @@ function applyUiMode(mode, { persist = false, sync = false } = {}) {
   refs.resultPanelSubtitle.textContent = simple ? "生成完成后可放大查看" : "并排查看源图与结果图"
   const toggleUse = refs.uiModeToggleButton?.querySelector("use")
   toggleUse?.setAttribute("href", simple ? "icons.svg#icon-settings" : "icons.svg#icon-list")
+  const showPromoStage = !simple && state.activeMode === "promo"
+  refs.promoStagePanel?.classList.toggle("hidden", !showPromoStage)
+  refs.resultPanel?.classList.toggle("hidden", showPromoStage)
+  if (showPromoStage) {
+    redrawPromoStage()
+  }
 
   if (simple) {
     renderSimpleScenarioCards()
-    if (simpleSceneRecipe() && state.simpleDraft.view === "form") {
+    renderSimpleGlobalTemplateLibrary()
+    if (state.simpleDraft.view === "global-template" && getGlobalTemplateById(state.simpleGlobalTpl.activeId)) {
       refs.simpleScenarioPicker?.classList.add("hidden")
+      refs.simpleScenarioForm?.classList.add("hidden")
+      refs.simpleGlobalTemplateForm?.classList.remove("hidden")
+      renderSimpleGlobalTemplateForm()
+    } else if (simpleSceneRecipe() && state.simpleDraft.view === "form") {
+      refs.simpleScenarioPicker?.classList.add("hidden")
+      refs.simpleGlobalTemplateForm?.classList.add("hidden")
       refs.simpleScenarioForm?.classList.remove("hidden")
       renderSimpleScenarioForm()
     } else {
       refs.simpleScenarioPicker?.classList.remove("hidden")
       refs.simpleScenarioForm?.classList.add("hidden")
+      refs.simpleGlobalTemplateForm?.classList.add("hidden")
     }
   } else {
     closeSimpleMoreActions()
+    closeProMoreActions()
   }
   updateSimpleResultSurface()
   renderReviewCopyForMode()
@@ -3346,89 +4216,579 @@ function applyPromptRecipeToPrompt() {
   refs.generatePromptInput.focus()
 }
 
-function creativeBriefFields() {
-  return [
-    ["destination", refs.creativeBriefDestinationInput],
-    ["audience", refs.creativeBriefAudienceInput],
-    ["channel", refs.creativeBriefChannelInput],
-    ["mood", refs.creativeBriefMoodInput],
-    ["mustHave", refs.creativeBriefMustHaveInput],
-    ["avoid", refs.creativeBriefAvoidInput],
-  ]
-}
-
-function creativeBriefSnapshot() {
-  return Object.fromEntries(
-    creativeBriefFields().map(([key, input]) => [key, input?.value.trim() || ""])
-  )
-}
-
-function restoreCreativeBrief(snapshot = {}) {
-  creativeBriefFields().forEach(([key, input]) => {
-    if (input) {
-      input.value = snapshot?.[key] || ""
-    }
+function populateSelectMapOptions(selectEl, mapObj) {
+  if (!selectEl) {
+    return
+  }
+  selectEl.replaceChildren()
+  Object.entries(mapObj).forEach(([key, item]) => {
+    const opt = document.createElement("option")
+    opt.value = key
+    opt.textContent = item.label
+    selectEl.append(opt)
   })
 }
 
-function buildCreativeBriefSnippet() {
-  const brief = creativeBriefSnapshot()
-  const lines = [
-    ["目的地/产品", brief.destination],
-    ["目标人群", brief.audience],
-    ["投放渠道", brief.channel],
-    ["气质方向", brief.mood],
-    ["必须保留", brief.mustHave],
-    ["避免出现", brief.avoid],
-  ].filter(([, value]) => value)
-
-  if (!lines.length) {
-    return ""
-  }
-
-  return [
-    "补充创作 brief（只作为辅助上下文，不要抹平原提示词的个性）：",
-    ...lines.map(([label, value]) => `${label}：${value}`),
-  ].join("\n")
+function initGlobalTemplateVisualSelects() {
+  populateSelectMapOptions(refs.simpleTplLayoutSelect, LOWER_LAYOUT_MODES)
+  populateSelectMapOptions(refs.simpleTplLightingSelect, LIGHTING_MOODS)
+  populateSelectMapOptions(refs.simpleTplFontSelect, TITLE_FONT_STYLES)
+  populateSelectMapOptions(refs.proTplLayoutSelect, LOWER_LAYOUT_MODES)
+  populateSelectMapOptions(refs.proTplLightingSelect, LIGHTING_MOODS)
+  populateSelectMapOptions(refs.proTplFontSelect, TITLE_FONT_STYLES)
 }
 
-function applyCreativeBriefToPrompt() {
-  const snippet = buildCreativeBriefSnippet()
-  if (!snippet) {
-    setStatusMessage("先填写至少一项创意辅助信息。")
+function filterGlobalTemplates(category = "all", search = "") {
+  const q = String(search || "").trim().toLowerCase()
+  return GLOBAL_POSTER_TEMPLATES.filter((tpl) => {
+    if (category !== "all" && tpl.category !== category) {
+      return false
+    }
+    if (!q) {
+      return true
+    }
+    const haystack = [
+      tpl.title,
+      tpl.subtitle,
+      tpl.regions,
+      ...(tpl.keywords || []),
+    ].join(" ").toLowerCase()
+    return haystack.includes(q)
+  })
+}
+
+function renderGlobalCategoryBar(container, activeCategory, onSelect) {
+  if (!container) {
     return
   }
-  const current = refs.generatePromptInput.value.trimEnd()
-  if (current.includes("补充创作 brief（只作为辅助上下文")) {
-    setStatusMessage("提示词里已经包含创意辅助 brief。")
+  container.replaceChildren()
+  GLOBAL_TEMPLATE_CATEGORIES.forEach((cat) => {
+    const btn = document.createElement("button")
+    btn.type = "button"
+    btn.className = `tpl-cat-pill${cat.id === activeCategory ? " active" : ""}`
+    btn.dataset.tplCategory = cat.id
+    btn.textContent = cat.label
+    btn.addEventListener("click", () => onSelect(cat.id))
+    container.append(btn)
+  })
+}
+
+function layoutShortLabel(tpl) {
+  if (tpl.isCompare) {
+    return "A1双卡对比"
+  }
+  return LOWER_LAYOUT_MODES[tpl.defaultLayout]?.shortTag || "杂志留白"
+}
+
+function fontShortLabel(tpl) {
+  return TITLE_FONT_STYLES[tpl.defaultFont]?.label || "高定商业美术字"
+}
+
+function clearSimpleTplAlert() {
+  refs.simpleTplAlert?.classList.add("hidden")
+  if (refs.simpleTplAlertText) {
+    refs.simpleTplAlertText.textContent = ""
+  }
+}
+
+function setSimpleTplAlert(message) {
+  const text = String(message || "").trim()
+  if (!text) {
+    clearSimpleTplAlert()
     return
   }
-  refs.generatePromptInput.value = current ? `${current}\n\n${snippet}` : snippet
-  updatePromptCounters()
+  if (refs.simpleTplAlertText) {
+    refs.simpleTplAlertText.textContent = text
+  }
+  refs.simpleTplAlert?.classList.remove("hidden")
+}
+
+function renderSimpleGlobalTemplateLibrary() {
+  if (!refs.simpleGlobalTemplateGrid) {
+    return
+  }
+  renderGlobalCategoryBar(
+    refs.simpleTemplateCategoryBar,
+    state.simpleGlobalTpl.category,
+    (nextCat) => {
+      state.simpleGlobalTpl.category = nextCat
+      renderSimpleGlobalTemplateLibrary()
+    },
+  )
+  const list = filterGlobalTemplates(state.simpleGlobalTpl.category, state.simpleGlobalTpl.search)
+  refs.simpleGlobalTemplateGrid.replaceChildren()
+  if (!list.length) {
+    const empty = document.createElement("p")
+    empty.className = "helper-text"
+    empty.textContent = "未找到匹配的目的地样板，可清空搜索词或使用下方「自由创作」。"
+    refs.simpleGlobalTemplateGrid.append(empty)
+    return
+  }
+  list.forEach((tpl) => {
+    const card = document.createElement("button")
+    card.type = "button"
+    card.className = "global-tpl-card"
+    card.dataset.globalTemplateId = tpl.id
+
+    const top = document.createElement("div")
+    top.className = "global-tpl-card-top"
+    const num = document.createElement("span")
+    num.className = "global-tpl-num"
+    num.textContent = `样板 ${tpl.num}`
+    const layoutTag = document.createElement("span")
+    layoutTag.className = "global-tpl-layout-tag"
+    layoutTag.textContent = layoutShortLabel(tpl)
+    top.append(num, layoutTag)
+
+    const title = document.createElement("strong")
+    title.className = "global-tpl-title"
+    title.textContent = tpl.title
+
+    const regions = document.createElement("p")
+    regions.className = "global-tpl-regions"
+    regions.textContent = tpl.regions
+
+    const fontBadge = document.createElement("span")
+    fontBadge.className = "global-tpl-font-badge"
+    fontBadge.textContent = `✦ ${fontShortLabel(tpl)}`
+
+    card.append(top, title, regions, fontBadge)
+    card.addEventListener("click", () => openSimpleGlobalTemplate(tpl.id))
+    refs.simpleGlobalTemplateGrid.append(card)
+  })
+}
+
+function initTemplateSlotValues(tpl, cleared = false) {
+  return Object.fromEntries(tpl.slots.map((s) => [s.key, cleared ? "" : s.value]))
+}
+
+function openSimpleGlobalTemplate(tplId) {
+  const tpl = getGlobalTemplateById(tplId)
+  if (!tpl) {
+    return
+  }
+  if (state.simpleGlobalTpl.activeId !== tpl.id) {
+    state.simpleGlobalTpl.activeId = tpl.id
+    state.simpleGlobalTpl.slotsCleared = false
+    state.simpleGlobalTpl.values = initTemplateSlotValues(tpl, false)
+    state.simpleGlobalTpl.lowerLayout = tpl.defaultLayout
+    state.simpleGlobalTpl.lightingMood = "template-default"
+    state.simpleGlobalTpl.fontStyle = tpl.defaultFont
+    state.simpleTplReferenceImage = null
+  }
+  state.simpleDraft = {
+    ...state.simpleDraft,
+    view: "global-template",
+  }
+  refs.simpleScenarioPicker?.classList.add("hidden")
+  refs.simpleScenarioForm?.classList.add("hidden")
+  refs.simpleGlobalTemplateForm?.classList.remove("hidden")
+  setSimpleWorkflowStep(2)
+  markSimpleChecklistStep(1)
+  clearSimpleTplAlert()
+  renderSimpleGlobalTemplateForm()
   scheduleWorkspacePersist()
-  setStatusMessage("已把创意辅助补充到提示词。")
-  refs.generatePromptInput.focus()
 }
 
-async function askBotWithCreativeBrief() {
-  const basePrompt = refs.generatePromptInput.value.trim()
-  const snippet = buildCreativeBriefSnippet()
-  if (!basePrompt && !snippet) {
-    setStatusMessage("先写提示词，或填写一点创意辅助信息。")
+function updateSimpleTplTextPreview(tpl) {
+  if (!refs.simpleTplTextPreviewList || !tpl) {
     return
   }
-  await openTeamChatModal()
-  const message = [
-    "@GPT-BOT 请从高端旅行视觉质量角度帮我审一下这次生图需求。",
-    "请给出：1）是否足够高级；2）构图/光影/质感建议；3）可直接追加到提示词的 3-5 条短句。",
-    "注意：不要把我的原提示词改成统一模板，只把可选 brief 作为补充上下文。",
-    basePrompt ? `\n原提示词：\n${basePrompt}` : "",
-    snippet ? `\n${snippet}` : "",
-  ].filter(Boolean).join("\n")
-  if (refs.teamChatMessageInput) {
-    refs.teamChatMessageInput.value = message.slice(0, TEAM_CHAT_MAX_MESSAGE_LENGTH)
-    refs.teamChatMessageInput.focus()
+  refs.simpleTplTextPreviewList.replaceChildren()
+  const previewKeys = tpl.isCompare
+    ? ["title", "subtitle", "ourHeader", "otherHeader"]
+    : ["title", "en", "subtitle", "hl1", "hl2", "hl3", "price"]
+  previewKeys.forEach((key) => {
+    const slot = tpl.slots.find((s) => s.key === key)
+    const val = String(state.simpleGlobalTpl.values[key] || "").trim()
+    if (!slot || !val) {
+      return
+    }
+    const chip = document.createElement("span")
+    chip.className = "simple-preview-chip"
+    chip.textContent = key === "price" && !/(?:元|起)/.test(val) ? `${val} 元/人起` : val
+    refs.simpleTplTextPreviewList.append(chip)
+  })
+}
+
+function updateSimpleTplRefUI() {
+  const hasRef = Boolean(state.simpleTplReferenceImage)
+  if (refs.simpleTplRefMeta) {
+    refs.simpleTplRefMeta.textContent = hasRef
+      ? `已选实拍参考：${state.simpleTplReferenceImage.name}`
+      : "未选参考图时由模型按目的地实景生成"
   }
+  refs.simpleTplRefClearButton?.classList.toggle("hidden", !hasRef)
+}
+
+function renderSimpleGlobalTemplateForm() {
+  const tpl = getGlobalTemplateById(state.simpleGlobalTpl.activeId)
+  if (!tpl || !refs.simpleTplSlotsGrid) {
+    return
+  }
+  initGlobalTemplateVisualSelects()
+  if (refs.simpleTplTitle) {
+    refs.simpleTplTitle.textContent = `样板 ${tpl.num}｜${tpl.title}`
+  }
+  if (refs.simpleTplRegions) {
+    refs.simpleTplRegions.textContent = `适用：${tpl.regions}`
+  }
+  refs.simpleTplVisualKnobs?.classList.toggle("hidden", Boolean(tpl.isCompare))
+  refs.simpleTplRandomizeButton?.classList.toggle("hidden", Boolean(tpl.isCompare))
+  if (!tpl.isCompare) {
+    if (refs.simpleTplLayoutSelect) refs.simpleTplLayoutSelect.value = state.simpleGlobalTpl.lowerLayout || tpl.defaultLayout
+    if (refs.simpleTplLightingSelect) refs.simpleTplLightingSelect.value = state.simpleGlobalTpl.lightingMood || "template-default"
+    if (refs.simpleTplFontSelect) refs.simpleTplFontSelect.value = state.simpleGlobalTpl.fontStyle || tpl.defaultFont
+  }
+  if (refs.simpleTplSizeSelect && !refs.simpleTplSizeSelect.value) {
+    refs.simpleTplSizeSelect.value = tpl.defaultSize || "1088x2240"
+  }
+
+  refs.simpleTplSlotsGrid.replaceChildren()
+  tpl.slots.forEach((slot) => {
+    const labelWrap = document.createElement("label")
+    labelWrap.className = `simple-field-block${slot.full ? " full-span" : ""}`
+    labelWrap.dataset.tplSlotWrap = slot.key
+
+    const head = document.createElement("span")
+    head.className = "simple-field-label"
+    head.textContent = slot.label
+    if (slot.hint) {
+      const hint = document.createElement("small")
+      hint.className = "tpl-slot-hint"
+      hint.textContent = slot.hint
+      head.append(" ", hint)
+    }
+
+    const currentVal = state.simpleGlobalTpl.values[slot.key] ?? ""
+    const control = slot.kind === "textarea"
+      ? document.createElement("textarea")
+      : document.createElement("input")
+    if (slot.kind === "textarea") {
+      control.className = "simple-textarea"
+      control.rows = 3
+    } else {
+      control.type = "text"
+      control.className = "simple-input"
+      control.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.isComposing) {
+          event.preventDefault()
+        }
+      })
+    }
+    control.dataset.tplSlotInput = slot.key
+    control.placeholder = `示范：${slot.value}`
+    control.value = currentVal
+    if (state.simpleGlobalTpl.slotsCleared && !currentVal.trim()) {
+      control.classList.add("slot-needs-fill")
+    }
+
+    control.addEventListener("input", () => {
+      state.simpleGlobalTpl.values[slot.key] = control.value
+      control.classList.toggle("slot-needs-fill", Boolean(state.simpleGlobalTpl.slotsCleared && !control.value.trim()))
+      control.classList.remove("invalid")
+      clearSimpleTplAlert()
+      updateSimpleTplTextPreview(tpl)
+    })
+
+    labelWrap.append(head, control)
+    refs.simpleTplSlotsGrid.append(labelWrap)
+  })
+
+  updateSimpleTplRefUI()
+  updateSimpleTplTextPreview(tpl)
+}
+
+async function handleSimpleTplRefFile(file) {
+  try {
+    validateClientImageFile(file)
+    const dataUrl = await fileToDataURL(file)
+    const image = await loadImageElement(dataUrl, "无法读取参考图片。")
+    state.simpleTplReferenceImage = {
+      name: file.name || "reference.png",
+      type: file.type || "image/png",
+      size: file.size || 0,
+      width: image.naturalWidth || image.width,
+      height: image.naturalHeight || image.height,
+      dataUrl,
+      src: dataUrl,
+      origin: "upload",
+      description: `${file.name} (${image.naturalWidth}×${image.naturalHeight})`,
+    }
+    updateSimpleTplRefUI()
+  } catch (error) {
+    setSimpleTplAlert(error.message || "参考图读取失败。")
+  }
+}
+
+async function submitSimpleGlobalTemplate(event) {
+  event?.preventDefault()
+  if (state.isBusy) {
+    return
+  }
+  const tpl = getGlobalTemplateById(state.simpleGlobalTpl.activeId)
+  if (!tpl) {
+    return
+  }
+  const requiredKeys = tpl.isCompare
+    ? ["title", "ourHeader", "otherHeader", "row1", "row2"]
+    : ["title", "subtitle", "scene", "hl1"]
+  for (const key of requiredKeys) {
+    if (!String(state.simpleGlobalTpl.values[key] || "").trim()) {
+      const slotMeta = tpl.slots.find((s) => s.key === key)
+      const input = refs.simpleTplSlotsGrid?.querySelector(`[data-tpl-slot-input="${key}"]`)
+      input?.classList.add("invalid")
+      input?.focus()
+      setSimpleTplAlert(`请先填写「${slotMeta?.label || key}」，避免空词或残留旧示范。`)
+      return
+    }
+  }
+  const compiledPrompt = compileGlobalTemplate(tpl, state.simpleGlobalTpl.values, {
+    lowerLayout: state.simpleGlobalTpl.lowerLayout || tpl.defaultLayout,
+    lightingMood: state.simpleGlobalTpl.lightingMood || "template-default",
+    fontStyle: state.simpleGlobalTpl.fontStyle || tpl.defaultFont,
+    fallbackToExample: false,
+  })
+  const chosenSize = refs.simpleTplSizeSelect?.value || tpl.defaultSize || "1088x2240"
+
+  setMode("generate", { autoLoadLatest: false })
+  setGenerateIntent("fresh")
+  state.promptMode = "free"
+  state.selectedRecipeId = ""
+  refs.generatePromptInput.value = compiledPrompt
+  setGenerateSize(chosenSize)
+  updatePromptCounters()
+  clearSimpleTplAlert()
+  setSimpleWorkflowStep(2)
+  await submitGenerate()
+  updateSimpleResultSurface()
+}
+
+// ==================== Professional Mode Global Template Drawer & Linked Bar ====================
+function toggleProTemplateDrawer(forceOpen) {
+  const nextOpen = typeof forceOpen === "boolean" ? forceOpen : !state.proGlobalTpl.drawerOpen
+  state.proGlobalTpl.drawerOpen = nextOpen
+  refs.proTemplateDrawer?.classList.toggle("hidden", !nextOpen)
+  refs.toggleProTemplateDrawerButton?.setAttribute("aria-expanded", String(nextOpen))
+  if (nextOpen) {
+    renderProGlobalTemplateDrawer()
+    refs.proTemplateSearchInput?.focus()
+  }
+}
+
+function renderProGlobalTemplateDrawer() {
+  if (!refs.proTemplateCardsGrid) {
+    return
+  }
+  renderGlobalCategoryBar(
+    refs.proTemplateCategoryBar,
+    state.proGlobalTpl.category,
+    (nextCat) => {
+      state.proGlobalTpl.category = nextCat
+      renderProGlobalTemplateDrawer()
+    },
+  )
+  const list = filterGlobalTemplates(state.proGlobalTpl.category, state.proGlobalTpl.search)
+  refs.proTemplateCardsGrid.replaceChildren()
+  if (!list.length) {
+    const empty = document.createElement("p")
+    empty.className = "helper-text"
+    empty.textContent = "未匹配到对应样板，请尝试其它目的地关键词。"
+    refs.proTemplateCardsGrid.append(empty)
+    return
+  }
+  list.forEach((tpl) => {
+    const btn = document.createElement("button")
+    btn.type = "button"
+    btn.className = `pro-tpl-card${tpl.id === state.proGlobalTpl.activeId ? " active" : ""}`
+    btn.dataset.proTemplateId = tpl.id
+
+    const head = document.createElement("div")
+    head.className = "pro-tpl-card-head"
+    const title = document.createElement("strong")
+    title.textContent = `${tpl.num} · ${tpl.title}`
+    const tag = document.createElement("span")
+    tag.textContent = layoutShortLabel(tpl)
+    head.append(title, tag)
+
+    const desc = document.createElement("small")
+    desc.textContent = tpl.regions
+
+    btn.append(head, desc)
+    btn.addEventListener("click", () => selectProGlobalTemplate(tpl.id))
+    refs.proTemplateCardsGrid.append(btn)
+  })
+}
+
+function updateProTemplateSyncBadge() {
+  if (!refs.proTemplateSyncBadge) {
+    return
+  }
+  if (state.proGlobalTpl.dirtyManualPrompt) {
+    refs.proTemplateSyncBadge.textContent = "已手动精修全文"
+    refs.proTemplateSyncBadge.classList.add("is-dirty")
+  } else {
+    refs.proTemplateSyncBadge.textContent = "槽位实时联动"
+    refs.proTemplateSyncBadge.classList.remove("is-dirty")
+  }
+}
+
+function syncProPromptFromTemplate() {
+  const tpl = getGlobalTemplateById(state.proGlobalTpl.activeId)
+  if (!tpl) {
+    return
+  }
+  const compiled = compileGlobalTemplate(tpl, state.proGlobalTpl.values, {
+    lowerLayout: state.proGlobalTpl.lowerLayout || tpl.defaultLayout,
+    lightingMood: state.proGlobalTpl.lightingMood || "template-default",
+    fontStyle: state.proGlobalTpl.fontStyle || tpl.defaultFont,
+    fallbackToExample: false,
+  })
+  refs.generatePromptInput.value = compiled
+  state.proGlobalTpl.lastCompiledPrompt = compiled
+  state.proGlobalTpl.dirtyManualPrompt = false
+  updateProTemplateSyncBadge()
+  updatePromptCounters()
+  updateWishfulPromptGuardUI()
+  scheduleWorkspacePersist()
+}
+
+function selectProGlobalTemplate(tplId, { skipConfirm = false } = {}) {
+  const tpl = getGlobalTemplateById(tplId)
+  if (!tpl) {
+    return
+  }
+  const currentPrompt = refs.generatePromptInput?.value.trim() || ""
+  const hasUnsavedManualEdit = currentPrompt
+    && (!state.proGlobalTpl.activeId || state.proGlobalTpl.dirtyManualPrompt)
+    && currentPrompt !== state.proGlobalTpl.lastCompiledPrompt
+  if (!skipConfirm && hasUnsavedManualEdit) {
+    if (!window.confirm(`套用「${tpl.title}」将替换当前提示词框中的内容，是否继续？`)) {
+      return
+    }
+  }
+
+  state.proGlobalTpl.activeId = tpl.id
+  state.proGlobalTpl.values = initTemplateSlotValues(tpl, false)
+  state.proGlobalTpl.lowerLayout = tpl.defaultLayout
+  state.proGlobalTpl.lightingMood = "template-default"
+  state.proGlobalTpl.fontStyle = tpl.defaultFont
+  state.proGlobalTpl.dirtyManualPrompt = false
+
+  setGenerateSize(tpl.defaultSize || "1088x2240")
+  toggleProTemplateDrawer(false)
+  renderProActiveTemplatePanel()
+  syncProPromptFromTemplate()
+}
+
+function renderProActiveTemplatePanel() {
+  const tpl = getGlobalTemplateById(state.proGlobalTpl.activeId)
+  if (!tpl || !refs.proActiveTemplatePanel || !refs.proTplSlotsGrid) {
+    refs.proActiveTemplatePanel?.classList.add("hidden")
+    return
+  }
+  initGlobalTemplateVisualSelects()
+  refs.proActiveTemplatePanel.classList.remove("hidden")
+  if (refs.proActiveTemplateName) {
+    refs.proActiveTemplateName.textContent = `${tpl.num}｜${tpl.title}`
+  }
+  refs.proTplKnobsRow?.classList.toggle("hidden", Boolean(tpl.isCompare))
+  refs.proTplRandomizeButton?.classList.toggle("hidden", Boolean(tpl.isCompare))
+  if (!tpl.isCompare) {
+    if (refs.proTplLayoutSelect) refs.proTplLayoutSelect.value = state.proGlobalTpl.lowerLayout || tpl.defaultLayout
+    if (refs.proTplLightingSelect) refs.proTplLightingSelect.value = state.proGlobalTpl.lightingMood || "template-default"
+    if (refs.proTplFontSelect) refs.proTplFontSelect.value = state.proGlobalTpl.fontStyle || tpl.defaultFont
+  }
+  updateProTemplateSyncBadge()
+
+  refs.proTplSlotsGrid.replaceChildren()
+  tpl.slots.forEach((slot) => {
+    const wrap = document.createElement("label")
+    wrap.className = `pro-slot-item${slot.full ? " full-span" : ""}`
+    const span = document.createElement("span")
+    span.textContent = slot.label
+    const input = document.createElement("input")
+    input.type = "text"
+    input.dataset.proSlotInput = slot.key
+    input.placeholder = `示范：${slot.value}`
+    input.value = state.proGlobalTpl.values[slot.key] ?? ""
+
+    input.addEventListener("input", () => {
+      const prevVal = state.proGlobalTpl.values[slot.key] || ""
+      const nextVal = input.value
+      state.proGlobalTpl.values[slot.key] = nextVal
+      if (state.proGlobalTpl.dirtyManualPrompt && prevVal && refs.generatePromptInput.value.includes(prevVal)) {
+        // 定点替换对应槽位文本，保留用户在全文其它处手动修改的摄影/字风词
+        refs.generatePromptInput.value = refs.generatePromptInput.value.split(prevVal).join(nextVal)
+        updatePromptCounters()
+        scheduleWorkspacePersist()
+      } else {
+        syncProPromptFromTemplate()
+      }
+    })
+
+    wrap.append(span, input)
+    refs.proTplSlotsGrid.append(wrap)
+  })
+}
+
+function detachProGlobalTemplate({ keepPrompt = true } = {}) {
+  state.proGlobalTpl.activeId = ""
+  state.proGlobalTpl.dirtyManualPrompt = false
+  state.proGlobalTpl.lastCompiledPrompt = ""
+  refs.proActiveTemplatePanel?.classList.add("hidden")
+  if (!keepPrompt && refs.generatePromptInput) {
+    refs.generatePromptInput.value = ""
+  }
+  updateWishfulPromptGuardUI()
+}
+
+function handleManualPromptEditForTemplate() {
+  if (!state.proGlobalTpl.activeId) {
+    updateWishfulPromptGuardUI()
+    return
+  }
+  const current = refs.generatePromptInput?.value || ""
+  if (current !== state.proGlobalTpl.lastCompiledPrompt) {
+    state.proGlobalTpl.dirtyManualPrompt = true
+    updateProTemplateSyncBadge()
+  }
+}
+
+function updateWishfulPromptGuardUI() {
+  if (!refs.wishfulPromptGuardBar) {
+    return
+  }
+  if (state.proGlobalTpl.activeId) {
+    refs.wishfulPromptGuardBar.classList.add("hidden")
+    return
+  }
+  const raw = refs.generatePromptInput?.value || ""
+  const analysis = analyzeWishfulPrompt(raw)
+  if (!analysis.isWishful) {
+    refs.wishfulPromptGuardBar.classList.add("hidden")
+    return
+  }
+  refs.wishfulPromptGuardBar.classList.remove("hidden")
+  const matched = analysis.matchedTemplate
+  if (matched && refs.wishfulLoadMatchedTplButton) {
+    refs.wishfulLoadMatchedTplButton.textContent = `✦ 套用「${matched.title}」样板`
+    refs.wishfulLoadMatchedTplButton.dataset.matchedTplId = matched.id
+    refs.wishfulLoadMatchedTplButton.classList.remove("hidden")
+    if (refs.wishfulGuardText) {
+      refs.wishfulGuardText.textContent = `识别到「${matched.title}」简短主题词：可套用专属母版换词，或一键补齐大片光影与美术字导演词。`
+    }
+  } else {
+    refs.wishfulLoadMatchedTplButton?.classList.add("hidden")
+    if (refs.wishfulGuardText) {
+      refs.wishfulGuardText.textContent = "当前提示词较简短：建议补齐摄影景深、光影与主标题美术字描述，避免出图平庸。"
+    }
+  }
+}
+
+function closeProMoreActions() {
+  refs.proMoreActionsMenu?.classList.add("hidden")
+  refs.proMoreActionsButton?.setAttribute("aria-expanded", "false")
 }
 
 function parseItinerarySize() {
@@ -3492,12 +4852,12 @@ function isItineraryInstructionRow(row) {
 
 function cleanItineraryStopName(value) {
   return String(value || "")
-    .replace(/入住[:：]?.*$/, "")
-    .replace(/交通[:：]?.*$/, "")
-    .replace(/当天重点[:：]?.*$/, "")
-    .replace(/重点[:：]?.*$/, "")
-    .replace(/活动[:：]?.*$/, "")
-    .replace(/酒店[:：]?.*$/, "")
+    .replace(/(?:当日|当天)?入住[:：].*$/, "")
+    .replace(/交通(?:方式)?[:：].*$/, "")
+    .replace(/当天重点[:：].*$/, "")
+    .replace(/(?:今日|当日)?重点[:：].*$/, "")
+    .replace(/(?:今日|当日|特色)?活动[:：].*$/, "")
+    .replace(/(?:参考|入住)?酒店[:：].*$/, "")
     .replace(/^[-*]\s*/, "")
     .trim()
 }
@@ -3521,14 +4881,14 @@ function parseItineraryTextStops(description) {
       }
       continue
     }
-    const hasDate = /(?:^|[：:\s])((?:D\d+)|(?:\d{1,2}[/.月-]\d{1,2})|(?:\d{1,2}月\d{1,2}?日?))/.test(row)
+    const hasDate = /(?:^|[：:\s])((?:D\d+)|(?:Day\s*\d+)|(?:第[一二三四五六七八九十百\d]+天)|(?:\d{1,2}[/.月-]\d{1,2})|(?:\d{1,2}月\d{1,2}?日?))/i.test(row)
     if (!inDailySection && !hasDate) {
       continue
     }
     if (isItineraryInstructionRow(row)) {
       continue
     }
-    const dateMatch = row.match(/(?:D\d+)|(?:\d{1,2}\s*[/.月-]\s*\d{1,2}\s*日?)|(?:\d{1,2}\s*月)/)
+    const dateMatch = row.match(/(?:D\d+)|(?:Day\s*\d+)|(?:第[一二三四五六七八九十百\d]+天)|(?:\d{1,2}\s*[/.月-]\s*\d{1,2}\s*日?)|(?:\d{1,2}\s*月)/i)
     const date = dateMatch ? dateMatch[0].replace(/\s+/g, "") : ""
     const withoutNotes = row
       .replace(/（[^）]*）/g, "")
@@ -3623,26 +4983,224 @@ function itineraryCoordinateHelpText() {
   ].join("\n")
 }
 
+function renderItineraryHubChips(hubs = [], notes = [], originNote = "") {
+  if (!refs.itineraryHubsCard || !refs.itineraryHubChips) {
+    return
+  }
+  const safeHubs = Array.isArray(hubs) ? hubs.filter((h) => h && h.name) : []
+  state.itineraryPreviewHubs = safeHubs
+  if (!safeHubs.length) {
+    refs.itineraryHubsCard.classList.add("hidden")
+    refs.itineraryHubChips.replaceChildren()
+    return
+  }
+  refs.itineraryHubsCard.classList.remove("hidden")
+  if (refs.itineraryHubsSummary) {
+    const gatewayBadge = originNote ? ` · ${originNote}` : ""
+    refs.itineraryHubsSummary.textContent = `共 ${safeHubs.length} 个地图驻点${gatewayBadge}（点 × 可移除途经点）`
+  }
+
+  refs.itineraryHubChips.replaceChildren()
+  safeHubs.forEach((hub, idx) => {
+    const chip = document.createElement("span")
+    chip.className = `itinerary-hub-chip${hub.is_spur ? " is-spur" : ""}`
+
+    const num = document.createElement("span")
+    num.className = "hub-idx"
+    num.textContent = String(hub.index || idx + 1)
+    chip.append(num)
+
+    const nameSpan = document.createElement("span")
+    nameSpan.textContent = String(hub.name)
+    chip.append(nameSpan)
+
+    if (hub.stay_label) {
+      const staySpan = document.createElement("span")
+      staySpan.className = "hub-stay"
+      staySpan.textContent = String(hub.stay_label)
+      chip.append(staySpan)
+    }
+
+    if (safeHubs.length > 2) {
+      const removeBtn = document.createElement("button")
+      removeBtn.type = "button"
+      removeBtn.className = "hub-remove-btn"
+      removeBtn.title = `从地图移除「${hub.name}」`
+      removeBtn.setAttribute("aria-label", `移除站点 ${hub.name}`)
+      removeBtn.textContent = "×"
+      removeBtn.addEventListener("click", () => {
+        const nextHubs = state.itineraryPreviewHubs
+          .filter((_, i) => i !== idx)
+          .map((item) => ({
+            name: item.name,
+            stay_label: item.stay_label || "",
+            lat: typeof item.lat === "number" ? item.lat : null,
+            lng: typeof item.lng === "number" ? item.lng : null,
+            transport: item.transport || "car",
+            landmark: item.landmark || "",
+            country: item.country || "",
+          }))
+        state.itineraryCustomHubs = nextHubs
+        void previewItineraryGisBlueprint({ silentStatus: true })
+      })
+      chip.append(removeBtn)
+    }
+    refs.itineraryHubChips.append(chip)
+  })
+
+  if (refs.itinerarySmartNotes) {
+    const allNotes = [
+      ...(originNote ? [`已自动剥离远途出发门户（${originNote}），使目的地局部地图清晰放大`] : []),
+      ...(Array.isArray(notes) ? notes : []),
+    ]
+    if (allNotes.length) {
+      refs.itinerarySmartNotes.textContent = allNotes.slice(0, 3).join("；")
+      refs.itinerarySmartNotes.classList.remove("hidden")
+    } else {
+      refs.itinerarySmartNotes.classList.add("hidden")
+    }
+  }
+}
+
+async function previewItineraryGisBlueprint(options = {}) {
+  if (state.isBusy) {
+    return
+  }
+  const title = refs.itineraryTitleInput?.value.trim() || DEFAULT_ITINERARY_TITLE
+  const subtitle = refs.itinerarySubtitleInput?.value.trim() || ""
+  const description = refs.itineraryDescriptionInput?.value.trim() || ""
+  if (!description && !state.itineraryCustomHubs?.length) {
+    setError("行程描述不能为空。")
+    refs.itineraryDescriptionInput?.focus()
+    return
+  }
+  let size = "auto"
+  try {
+    size = parseItinerarySize()
+  } catch (error) {
+    setError(error.message)
+    return
+  }
+  setError("")
+  if (refs.previewItineraryGisButton) {
+    refs.previewItineraryGisButton.disabled = true
+    refs.previewItineraryGisButton.textContent = "◎ 正在定位真实海岸线..."
+  }
+  try {
+    const { response, data } = await fetchJSON("api/itinerary-map/v2/preview", {
+      method: "POST",
+      body: JSON.stringify({
+        title,
+        subtitle,
+        description,
+        hubs: state.itineraryCustomHubs || undefined,
+        layout_mode: refs.itineraryLayoutSelect?.value || "auto",
+        style: normalizeItineraryStyleValue(refs.itineraryThemeSelect?.value),
+        size,
+        exclude_gateway: refs.itineraryExcludeGatewayEnabled?.checked !== false,
+        logo_requested: refs.itineraryLogoEnabled?.checked !== false,
+        itinerary_id: refs.itineraryRouteProductIdInput?.value.trim() || "",
+      }),
+    })
+    if (!response.ok) {
+      setError(data?.error || "真实地理蓝图预览失败。", data?.details)
+      return
+    }
+    renderItineraryHubChips(data.hubs || [], data.notes || [], data.origin_gateway_note || "")
+    if (data.preview_data_url) {
+      const bpAsset = {
+        name: "gis-itinerary-blueprint.png",
+        mimeType: "image/png",
+        dataUrl: data.preview_data_url,
+        src: data.preview_data_url,
+        description: `真实 Web Mercator GIS 地理蓝图 · ${data.size || size}`,
+      }
+      applySourcePreview(bpAsset, "真实 GIS 蓝图")
+      refs.sourcePreviewCard?.classList.remove("hidden")
+    }
+    if (!options.silentStatus) {
+      setStatusMessage(`已生成真实 GIS 地理蓝图（共 ${data.hubs?.length || 0} 个驻点，可核对点位后一键重绘高定手绘地图）。`)
+    }
+  } catch (error) {
+    setError(error.message || "预览真实点位失败。")
+  } finally {
+    if (refs.previewItineraryGisButton) {
+      refs.previewItineraryGisButton.disabled = false
+      refs.previewItineraryGisButton.textContent = "◎ 预览核对真实点位（2秒免费）"
+    }
+  }
+}
+
+function applyItineraryQuickPreset(presetKey) {
+  const preset = ITINERARY_QUICK_PRESETS[presetKey]
+  if (!preset) {
+    return
+  }
+  state.itineraryCustomHubs = null
+  refs.itineraryHubsCard?.classList.add("hidden")
+  if (refs.itineraryTitleInput) {
+    refs.itineraryTitleInput.value = preset.title
+  }
+  if (refs.itinerarySubtitleInput) {
+    refs.itinerarySubtitleInput.value = preset.subtitle
+  }
+  if (refs.itineraryLayoutSelect) {
+    refs.itineraryLayoutSelect.value = preset.layout
+  }
+  if (refs.itineraryThemeSelect) {
+    refs.itineraryThemeSelect.value = preset.style
+  }
+  if (refs.itinerarySizeSelect) {
+    refs.itinerarySizeSelect.value = preset.size
+  }
+  if (refs.itineraryDescriptionInput) {
+    refs.itineraryDescriptionInput.value = preset.description
+  }
+  scheduleWorkspacePersist()
+  void previewItineraryGisBlueprint()
+}
+
+function addManualItineraryHub() {
+  const rawName = refs.itineraryAddHubInput?.value.trim() || ""
+  if (!rawName) {
+    refs.itineraryAddHubInput?.focus()
+    return
+  }
+  const baseHubs = (state.itineraryCustomHubs || state.itineraryPreviewHubs || []).map((item) => ({
+    name: item.name,
+    stay_label: item.stay_label || "",
+    lat: typeof item.lat === "number" ? item.lat : null,
+    lng: typeof item.lng === "number" ? item.lng : null,
+    transport: item.transport || "car",
+    landmark: item.landmark || "",
+    country: item.country || "",
+  }))
+  baseHubs.push({ name: rawName, stay_label: "", lat: null, lng: null, transport: "car", landmark: "", country: "" })
+  state.itineraryCustomHubs = baseHubs
+  if (refs.itineraryAddHubInput) {
+    refs.itineraryAddHubInput.value = ""
+  }
+  void previewItineraryGisBlueprint({ silentStatus: true })
+}
+
 async function submitAIItineraryMap() {
   if (state.isBusy) {
     return
   }
   const userContextEpoch = state.userContextEpoch
   try {
-    resetDebugLog("点击行程路线：程序生成")
+    resetDebugLog("点击行程路线：V2 真 GIS 高定生成")
     const startedAt = performance.now()
-    const title = refs.itineraryTitleInput?.value.trim() || "定制旅行行程地图"
+    const title = refs.itineraryTitleInput?.value.trim() || DEFAULT_ITINERARY_TITLE
     const subtitle = refs.itinerarySubtitleInput?.value.trim() || ""
     let description = refs.itineraryDescriptionInput?.value.trim() || ""
     const logoRequested = refs.itineraryLogoEnabled?.checked !== false
+    const excludeGateway = refs.itineraryExcludeGatewayEnabled?.checked !== false
+    const layoutMode = refs.itineraryLayoutSelect?.value || "auto"
+    const routeStyle = normalizeItineraryStyleValue(refs.itineraryThemeSelect?.value)
+    const explicitRouteId = refs.itineraryRouteProductIdInput?.value.trim() || ""
 
-    if (!subtitle) {
-      setError("请填写副标题日期，例如：5/12 - 5/24。")
-      refs.itinerarySubtitleInput?.focus()
-      return
-    }
-
-    if (!description) {
+    if (!description && !state.itineraryCustomHubs?.length) {
       setError("行程描述不能为空。")
       refs.itineraryDescriptionInput?.focus()
       return
@@ -3663,77 +5221,98 @@ async function submitAIItineraryMap() {
       return
     }
     ensureUserContextCurrent(userContextEpoch)
+    if (confirmedText !== description) {
+      state.itineraryCustomHubs = null
+    }
     description = confirmedText
     if (refs.itineraryDescriptionInput) {
       refs.itineraryDescriptionInput.value = confirmedText
-    }
-
-    // 站点解析必须在 setBusy/previewPendingResult 之前：一旦占位面板把
-    // 当前结果清掉，这里 return 会让面板永远停在"等待上游返回"。
-    const coordinateStops = parseItineraryCoordinateStops(description)
-    const routeStops = mergeItineraryCoordinateStops(parseItineraryTextStops(description), coordinateStops)
-    if (!routeStops.length) {
-      setError(itineraryCoordinateHelpText())
-      refs.itineraryDescriptionInput?.focus()
-      return
     }
 
     const requestSnapshot = currentFormSnapshot()
     saveSettings()
     setError("")
     closePreview()
-    setBusy(true, "行程路线生成中", {
-      progressLabel: "准备准确路线图",
+    const settings = getSettings()
+    const imageModel = refs.generateModelInput?.value.trim() || state.serverConfig?.default_model || "gpt-image-2.6-sunburst"
+    const canOverrideExecution = canManageExecutionSettings()
+
+    setBusy(true, "高定路线图生成中", {
+      progressLabel: "拼接真实 GIS 海岸线地形蓝图",
       expectedCount: 1,
-      estimatedSecondsPerImage: 8,
+      estimatedSecondsPerImage: 28,
     })
     previewPendingResult({
       mode: "itinerary",
-      prompt: description,
-      model: "responses-itinerary-artwork",
+      prompt: title,
+      model: imageModel,
       size,
     })
-    const settings = getSettings()
-    const itineraryModel = settings.responsesModel || state.serverConfig?.default_responses_model || DEFAULT_RESPONSES_MODEL
-    const canOverrideExecution = canManageExecutionSettings()
-    const result = await postJSON("api/itinerary-map/render", {
+
+    const result = await postJSON("api/itinerary-map/v2/generate", {
       title,
       subtitle,
-      route_style: refs.itineraryThemeSelect?.value || "comic",
-      stops: routeStops,
+      description,
+      hubs: state.itineraryCustomHubs || undefined,
+      layout_mode: layoutMode,
+      style: routeStyle,
       size,
-      api_key: canOverrideExecution ? settings.apiKey || undefined : undefined,
-      model: canOverrideExecution ? itineraryModel : undefined,
-      generate_background: true,
+      exclude_gateway: excludeGateway,
       logo_requested: logoRequested,
+      itinerary_id: explicitRouteId || undefined,
+      api_key: canOverrideExecution ? settings.apiKey || undefined : undefined,
+      model: canOverrideExecution ? imageModel : undefined,
+      generate_background: true,
     }, {
       mode: "itinerary",
-      progressLabel: coordinateStops.length ? "生成一体化路线图" : "查询坐标并生成路线图",
-      waitingLabel: "生成准确路线图",
+      progressLabel: "基于真实 GIS 蓝图精修微缩地标手绘",
+      waitingLabel: "正在绘制高定旅行地图",
       userContextEpoch,
     })
     ensureUserContextCurrent(userContextEpoch)
+
+    if (Array.isArray(result.hubs)) {
+      renderItineraryHubChips(
+        result.hubs,
+        result.plan?.notes || [],
+        result.plan?.origin_gateway_note || "",
+      )
+    }
+
     const finalSize = result.size || size
+    const finalTitle = result.plan?.title || title
+    const blueprintAsset = result.gis_blueprint_data_url
+      ? {
+          name: "gis-itinerary-blueprint.png",
+          mimeType: "image/png",
+          dataUrl: result.gis_blueprint_data_url,
+          src: result.gis_blueprint_data_url,
+          description: `真实 Web Mercator GIS 地理蓝图 · ${finalSize}`,
+        }
+      : null
+
     await setResult({
       ...result,
       mode: "itinerary",
-      prompt: title,
+      prompt: finalTitle,
       requested_size: result.requested_size || size,
       size: finalSize,
       logo_requested: logoRequested,
-    }, performance.now() - startedAt)
+    }, performance.now() - startedAt, blueprintAsset)
+
     rememberRegenerationRequest("itinerary", requestSnapshot)
     pushHistory({
       mode: "itinerary",
-      prompt: title,
-      itineraryTitle: title,
-      itinerarySubtitle: subtitle,
+      prompt: finalTitle,
+      itineraryTitle: finalTitle,
+      itinerarySubtitle: result.plan?.subtitle || subtitle,
       itineraryDescription: description,
-      itineraryTheme: refs.itineraryThemeSelect?.value || "comic",
+      itineraryTheme: routeStyle,
+      itineraryLayout: layoutMode,
       logoRequested,
       size: finalSize,
       requestedSize: result.requested_size || size,
-      model: "responses-itinerary-artwork",
+      model: result.model || imageModel,
       image: result.saved_image_url || result.image_data_url || "",
       savedImageUrl: result.saved_image_url || "",
       generatedImageId: result.generated_image_id || null,
@@ -3748,14 +5327,13 @@ async function submitAIItineraryMap() {
       return
     }
     appendDebugLine("行程路线生成失败", { error: error.message })
+    void refreshGenerationJobs()
     if (error.code === "itinerary_coordinates_required") {
       setError(itineraryCoordinateHelpText(), error.details)
-    } else {
-    if (error.cancelled && restorePendingResultAfterCancellation()) {
+    } else if (error.cancelled && restorePendingResultAfterCancellation()) {
       setStatusMessage("已中断行程路线生成，上一张结果已保留。")
     } else {
       setError(error.cancelled ? "已中断行程路线生成，可以修改行程后重新提交。" : error.message, error.details)
-    }
     }
   } finally {
     if (userContextIsCurrent(userContextEpoch)) {
@@ -3766,11 +5344,25 @@ async function submitAIItineraryMap() {
 }
 
 function resetItineraryMapExample() {
+  state.itineraryCustomHubs = null
+  refs.itineraryHubsCard?.classList.add("hidden")
   if (refs.itineraryTitleInput) {
     refs.itineraryTitleInput.value = SANITIZED_ITINERARY_EXAMPLE_TITLE
   }
   if (refs.itinerarySubtitleInput) {
     refs.itinerarySubtitleInput.value = SANITIZED_ITINERARY_EXAMPLE_SUBTITLE
+  }
+  if (refs.itineraryLayoutSelect) {
+    refs.itineraryLayoutSelect.value = "auto"
+  }
+  if (refs.itineraryThemeSelect) {
+    refs.itineraryThemeSelect.value = "editorial"
+  }
+  if (refs.itinerarySizeSelect) {
+    refs.itinerarySizeSelect.value = "auto"
+  }
+  if (refs.itineraryRouteProductIdInput) {
+    refs.itineraryRouteProductIdInput.value = ""
   }
   if (refs.itineraryDescriptionInput) {
     refs.itineraryDescriptionInput.value = AI_ITINERARY_EXAMPLE
@@ -3801,6 +5393,571 @@ function applyDetailedItineraryTemplate() {
   }
   scheduleWorkspacePersist()
   setStatusMessage("已套用精细行程模板。")
+}
+
+/* ==================== Promo 1280x720 Interactive Layer Composer ==================== */
+
+let promoLogosLoadPromise = null
+
+function ensurePromoLogoImagesLoaded() {
+  if (promoLogosLoadPromise) {
+    return promoLogosLoadPromise
+  }
+  const entries = Object.values(PROMO_LOGO_VARIANTS)
+  promoLogosLoadPromise = Promise.all(
+    entries.map(
+      (variant) =>
+        new Promise((resolve) => {
+          const img = new Image()
+          img.decoding = "async"
+          img.onload = () => {
+            state.promoLogoImages[variant.id] = img
+            resolve(img)
+          }
+          img.onerror = () => resolve(null)
+          img.src = variant.src
+        }),
+    ),
+  ).then(() => {
+    if (state.activeMode === "promo") {
+      redrawPromoStage()
+    }
+  })
+  return promoLogosLoadPromise
+}
+
+function switchPromoSourceTab(tabKey) {
+  const normalized = tabKey === "upload" ? "upload" : "ai"
+  state.promoSourceTab = normalized
+  refs.promoSourceAiTab?.classList.toggle("active", normalized === "ai")
+  refs.promoSourceUploadTab?.classList.toggle("active", normalized === "upload")
+  refs.promoSourceAiPane?.classList.toggle("hidden", normalized !== "ai")
+  refs.promoSourceUploadPane?.classList.toggle("hidden", normalized !== "upload")
+}
+
+function schedulePromoJpgEstimate() {
+  window.clearTimeout(state.promoEstimateTimer)
+  state.promoEstimateTimer = window.setTimeout(async () => {
+    if (!refs.promoJpgSizeBadge || state.activeMode !== "promo") {
+      return
+    }
+    try {
+      const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
+        backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+        logoImages: state.promoLogoImages,
+      })
+      const kb = (exported.bytes / 1024).toFixed(0)
+      refs.promoJpgSizeBadge.textContent = `JPG 约 ${kb} KB (<500KB ✓)`
+      refs.promoJpgSizeBadge.className = "status-badge ok"
+    } catch {
+      refs.promoJpgSizeBadge.textContent = "JPG < 500KB"
+    }
+  }, 220)
+}
+
+function redrawPromoStage() {
+  const canvas = refs.promoEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const ctx = canvas.getContext("2d")
+  if (!ctx) {
+    return
+  }
+  state.promoBoxes = renderPromoCanvas(
+    ctx,
+    state.promo,
+    {
+      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    },
+    {
+      includeGuides: true,
+      snapGuides: state.promoSnapGuides,
+    },
+  )
+  canvas.dataset.promoBoxes = JSON.stringify({
+    title: state.promoBoxes.title ? { x: state.promoBoxes.title.x, y: state.promoBoxes.title.y, width: state.promoBoxes.title.width, height: state.promoBoxes.title.height, fontSize: state.promoBoxes.title.fontSize } : null,
+    subtitle: state.promoBoxes.subtitle ? { x: state.promoBoxes.subtitle.x, y: state.promoBoxes.subtitle.y, width: state.promoBoxes.subtitle.width, height: state.promoBoxes.subtitle.height, fontSize: state.promoBoxes.subtitle.fontSize } : null,
+    cta: state.promoBoxes.cta ? { x: state.promoBoxes.cta.x, y: state.promoBoxes.cta.y, width: state.promoBoxes.cta.width, height: state.promoBoxes.cta.height, fontSize: state.promoBoxes.cta.fontSize } : null,
+    logo: state.promoBoxes.logo || null,
+    license: state.promoBoxes.license || null,
+  })
+  schedulePromoJpgEstimate()
+}
+
+function syncPromoControlsFromState() {
+  const p = state.promo
+  if (refs.promoBgPromptInput && document.activeElement !== refs.promoBgPromptInput) {
+    refs.promoBgPromptInput.value = p.bgPrompt || ""
+  }
+  if (refs.promoCompositionSelect) refs.promoCompositionSelect.value = p.compositionHint || "left-copy"
+  if (refs.promoBgZoomInput) refs.promoBgZoomInput.value = String(p.bgZoom || 1)
+  if (refs.promoBgZoomValue) refs.promoBgZoomValue.textContent = `${Number(p.bgZoom || 1).toFixed(2)}x`
+  if (refs.promoScrimSelect) refs.promoScrimSelect.value = p.scrimMode || "left"
+  if (refs.promoTitleInput && document.activeElement !== refs.promoTitleInput) {
+    refs.promoTitleInput.value = p.title.text
+  }
+  const tSize = clampTitleFontSize(p.title.fontSize)
+  if (refs.promoTitleSizeRange) refs.promoTitleSizeRange.value = String(tSize)
+  if (refs.promoTitleSizeNumber && document.activeElement !== refs.promoTitleSizeNumber) {
+    refs.promoTitleSizeNumber.value = String(tSize)
+  }
+  if (refs.promoTitleFontSelect) refs.promoTitleFontSelect.value = p.title.fontFamily
+  if (refs.promoTitleColorSelect) refs.promoTitleColorSelect.value = p.title.color
+  if (refs.promoTitleAlignSelect) refs.promoTitleAlignSelect.value = p.title.align
+
+  if (refs.promoSubtitleInput && document.activeElement !== refs.promoSubtitleInput) {
+    refs.promoSubtitleInput.value = p.subtitle.text
+  }
+  const sSize = clampSubtitleFontSize(p.subtitle.fontSize)
+  if (refs.promoSubtitleSizeRange) refs.promoSubtitleSizeRange.value = String(sSize)
+  if (refs.promoSubtitleSizeNumber && document.activeElement !== refs.promoSubtitleSizeNumber) {
+    refs.promoSubtitleSizeNumber.value = String(sSize)
+  }
+  if (refs.promoSubtitleFontSelect) refs.promoSubtitleFontSelect.value = p.subtitle.fontFamily
+
+  if (refs.promoCtaEnabled) refs.promoCtaEnabled.checked = p.cta.enabled !== false
+  if (refs.promoCtaTextInput && document.activeElement !== refs.promoCtaTextInput) {
+    refs.promoCtaTextInput.value = p.cta.text
+  }
+  if (refs.promoCtaStyleSelect) refs.promoCtaStyleSelect.value = p.cta.style
+  if (refs.promoCtaSizeNumber && document.activeElement !== refs.promoCtaSizeNumber) {
+    refs.promoCtaSizeNumber.value = String(clampCtaFontSize(p.cta.fontSize))
+  }
+  if (refs.promoCtaFontSelect) refs.promoCtaFontSelect.value = p.cta.fontFamily
+
+  if (refs.promoLogoPosSelect) refs.promoLogoPosSelect.value = p.logo.position
+  if (refs.promoLogoVariantSelect) refs.promoLogoVariantSelect.value = p.logo.variant
+  if (refs.promoLicensePosSelect) refs.promoLicensePosSelect.value = p.license.position
+  if (refs.promoLicenseToneSelect) refs.promoLicenseToneSelect.value = p.license.tone
+  if (refs.promoShowGuidesCheckbox) refs.promoShowGuidesCheckbox.checked = p.showGuides !== false
+  if (refs.promoLinkGroupCheckbox) refs.promoLinkGroupCheckbox.checked = Boolean(p.linkCopyGroup)
+}
+
+function syncPromoStateFromControls() {
+  const p = state.promo
+  p.bgPrompt = refs.promoBgPromptInput?.value || ""
+  p.compositionHint = refs.promoCompositionSelect?.value || "left-copy"
+  p.bgZoom = clampNumber(refs.promoBgZoomInput?.value, 1, 2.2, 1)
+  if (refs.promoBgZoomValue) {
+    refs.promoBgZoomValue.textContent = `${p.bgZoom.toFixed(2)}x`
+  }
+  p.scrimMode = refs.promoScrimSelect?.value || "left"
+  p.title.text = refs.promoTitleInput?.value ?? p.title.text
+  p.title.fontSize = clampTitleFontSize(refs.promoTitleSizeNumber?.value ?? p.title.fontSize)
+  if (refs.promoTitleSizeRange) refs.promoTitleSizeRange.value = String(p.title.fontSize)
+  p.title.fontFamily = refs.promoTitleFontSelect?.value === "serif" ? "serif" : "sans"
+  p.title.color = refs.promoTitleColorSelect?.value || "#FFFFFF"
+  p.title.align = refs.promoTitleAlignSelect?.value || "left"
+
+  p.subtitle.text = refs.promoSubtitleInput?.value ?? ""
+  p.subtitle.fontSize = clampSubtitleFontSize(refs.promoSubtitleSizeNumber?.value ?? p.subtitle.fontSize)
+  if (refs.promoSubtitleSizeRange) refs.promoSubtitleSizeRange.value = String(p.subtitle.fontSize)
+  p.subtitle.fontFamily = refs.promoSubtitleFontSelect?.value === "serif" ? "serif" : "sans"
+  p.subtitle.color = p.title.color === "#1D2129" ? "#1D2129" : "#FFFFFF"
+  p.subtitle.align = p.title.align
+
+  p.cta.enabled = refs.promoCtaEnabled?.checked !== false
+  p.cta.text = refs.promoCtaTextInput?.value ?? ""
+  p.cta.style = refs.promoCtaStyleSelect?.value || "pill"
+  p.cta.fontSize = clampCtaFontSize(refs.promoCtaSizeNumber?.value ?? p.cta.fontSize)
+  p.cta.fontFamily = refs.promoCtaFontSelect?.value === "serif" ? "serif" : "sans"
+
+  p.logo.position = refs.promoLogoPosSelect?.value || "top-left"
+  p.logo.variant = refs.promoLogoVariantSelect?.value || "badge-white"
+  p.license.position = refs.promoLicensePosSelect?.value || "bottom-left"
+  p.license.tone = refs.promoLicenseToneSelect?.value || "light"
+  p.showGuides = refs.promoShowGuidesCheckbox?.checked !== false
+  p.linkCopyGroup = Boolean(refs.promoLinkGroupCheckbox?.checked)
+  redrawPromoStage()
+}
+
+function applyPromoLayoutPreset(preset) {
+  const canvas = refs.promoEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const ctx = canvas.getContext("2d")
+  const p = state.promo
+  if (preset === "center") {
+    p.title.align = "center"
+    p.subtitle.align = "center"
+    p.logo.position = "top-center"
+    p.scrimMode = "bottom"
+    const m = measurePromoLayers(ctx, p)
+    p.title.x = Math.round((PROMO_SPEC.width - (m.title?.width || 600)) / 2)
+    p.title.y = 212
+    if (m.subtitle) {
+      p.subtitle.x = Math.round((PROMO_SPEC.width - m.subtitle.width) / 2)
+      p.subtitle.y = p.title.y + m.title.height + 28
+    }
+    if (m.cta) {
+      p.cta.x = Math.round((PROMO_SPEC.width - m.cta.width) / 2)
+      p.cta.y = (m.subtitle ? p.subtitle.y + m.subtitle.height : p.title.y + m.title.height) + 36
+    }
+  } else if (preset === "right") {
+    p.title.align = "right"
+    p.subtitle.align = "right"
+    p.logo.position = "top-right"
+    p.scrimMode = "right"
+    const m = measurePromoLayers(ctx, p)
+    p.title.x = PROMO_SPEC.safeBox.x1 - 28 - (m.title?.width || 600)
+    p.title.y = 208
+    if (m.subtitle) {
+      p.subtitle.x = PROMO_SPEC.safeBox.x1 - 28 - m.subtitle.width
+      p.subtitle.y = p.title.y + m.title.height + 28
+    }
+    if (m.cta) {
+      p.cta.x = PROMO_SPEC.safeBox.x1 - 28 - m.cta.width
+      p.cta.y = (m.subtitle ? p.subtitle.y + m.subtitle.height : p.title.y + m.title.height) + 38
+    }
+  } else {
+    p.title.align = "left"
+    p.subtitle.align = "left"
+    p.logo.position = "top-left"
+    p.scrimMode = "left"
+    const m = measurePromoLayers(ctx, p)
+    p.title.x = 88
+    p.title.y = 208
+    p.subtitle.x = 90
+    p.subtitle.y = p.title.y + (m.title?.height || 190) + 28
+    p.cta.x = 88
+    p.cta.y = (m.subtitle ? p.subtitle.y + m.subtitle.height : p.title.y + (m.title?.height || 190)) + 38
+  }
+  syncPromoControlsFromState()
+  redrawPromoStage()
+}
+
+function loadPromoBackgroundFromSrc(src, { name = "promo-bg.png", generatedImageId = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = "anonymous"
+    img.onload = () => {
+      state.promoBackgroundAsset = {
+        name,
+        src,
+        imageEl: img,
+        generatedImageId,
+      }
+      state.promo.bgPanX = 0
+      state.promo.bgPanY = 0
+      state.promo.bgZoom = 1
+      if (refs.promoUploadTitle) {
+        refs.promoUploadTitle.textContent = `已载入底图：${name}`
+      }
+      if (refs.promoUploadMeta) {
+        refs.promoUploadMeta.textContent = `原图尺寸 ${img.naturalWidth}×${img.naturalHeight}，已智能铺满 1280×720 画布`
+      }
+      syncPromoControlsFromState()
+      redrawPromoStage()
+      resolve(img)
+    }
+    img.onerror = () => reject(new Error("无法加载推广图底图图片"))
+    img.src = src
+  })
+}
+
+async function usePromoUploadedFile(file) {
+  if (!file || !String(file.type || "").startsWith("image/")) {
+    setError("请选择有效的图片文件（PNG / JPG / WebP）。")
+    return
+  }
+  const reader = new FileReader()
+  const dataUrl = await new Promise((resolve, reject) => {
+    reader.onload = () => resolve(String(reader.result || ""))
+    reader.onerror = () => reject(new Error("读取本地图片失败"))
+    reader.readAsDataURL(file)
+  })
+  await loadPromoBackgroundFromSrc(dataUrl, { name: file.name || "uploaded-bg.jpg" })
+  setError("")
+  setStatusMessage(`已加载本地底图「${file.name}」，可直接在右侧画布拖放调整标题位置。`)
+}
+
+async function submitPromoGenerateBackground() {
+  if (state.isBusy) {
+    return
+  }
+  const userContextEpoch = state.userContextEpoch
+  const prompt = refs.promoBgPromptInput?.value.trim() || ""
+  if (!prompt) {
+    setError("请先输入推广图底图画面描述，例如：挪威极光与雪山木屋。")
+    refs.promoBgPromptInput?.focus()
+    return
+  }
+  try {
+    setError("")
+    const settings = getSettings()
+    const canOverrideExecution = canManageExecutionSettings()
+    const imageModel = refs.generateModelInput?.value.trim() || state.serverConfig?.default_model || "gpt-image-2.6-sunburst"
+    setBusy(true, "正在生成推广底图", {
+      progressLabel: "正在生成 16:9 纯净无字摄影底图",
+      expectedCount: 1,
+      estimatedSecondsPerImage: 24,
+    })
+    const result = await postJSON(
+      "api/promo/generate-background",
+      {
+        prompt,
+        composition_hint: refs.promoCompositionSelect?.value || "left-copy",
+        api_key: canOverrideExecution ? settings.apiKey || undefined : undefined,
+        model: canOverrideExecution ? imageModel : undefined,
+      },
+      {
+        mode: "promo",
+        progressLabel: "生成 16:9 纯净底图",
+        waitingLabel: "正在渲染 1280×720 底图",
+        userContextEpoch,
+      },
+    )
+    ensureUserContextCurrent(userContextEpoch)
+    const imgSrc = result.saved_image_url || result.image_data_url || result.images?.[0]?.saved_image_url || result.images?.[0]?.image_data_url
+    if (!imgSrc) {
+      throw new Error("未获取到生成的推广底图。")
+    }
+    await loadPromoBackgroundFromSrc(imgSrc, {
+      name: `${prompt.slice(0, 18)}.png`,
+      generatedImageId: result.generated_image_id || null,
+    })
+    await refreshGallery()
+    await refreshGenerationJobs()
+    setStatusMessage("16:9 纯净底图已载入画布！现在可拖动标题调节位置，然后下载或保存至作品库。")
+  } catch (error) {
+    if (!userContextIsCurrent(userContextEpoch)) {
+      return
+    }
+    setError(error.cancelled ? "已中断推广底图生成。" : error.message, error.details)
+  } finally {
+    if (userContextIsCurrent(userContextEpoch)) {
+      setBusy(false, "空闲", { cancelled: state.activeRequestCancelled })
+      state.activeRequestCancelled = false
+    }
+  }
+}
+
+async function downloadPromoJpgUnder500KB() {
+  try {
+    await ensurePromoLogoImagesLoaded()
+    const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
+      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    })
+    const url = URL.createObjectURL(exported.blob)
+    const a = document.createElement("a")
+    const slug = (state.promo.title.text.split(/\r?\n/)[0] || "6renyou-promo")
+      .replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]+/g, "")
+      .slice(0, 20) || "promo"
+    a.href = url
+    a.download = `${slug}-1280x720.jpg`
+    document.body.append(a)
+    a.click()
+    a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    const kb = (exported.bytes / 1024).toFixed(1)
+    setStatusMessage(`推广图下载成功：1280×720 JPG（${kb} KB，小于 500KB 合规）。`)
+  } catch (error) {
+    setError(error.message || "导出推广图 JPG 失败。")
+  }
+}
+
+async function savePromoToGallery() {
+  if (state.isBusy) {
+    return
+  }
+  try {
+    setError("")
+    if (refs.promoSaveGalleryButton) {
+      refs.promoSaveGalleryButton.disabled = true
+      refs.promoSaveGalleryButton.textContent = "⊕ 正在保存..."
+    }
+    await ensurePromoLogoImagesLoaded()
+    const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
+      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    })
+    const result = await postJSON("api/promo/save", {
+      image_data_url: exported.dataUrl,
+      title: state.promo.title.text,
+      subtitle: state.promo.subtitle.text,
+      cta_text: state.promo.cta.enabled ? state.promo.cta.text : "",
+      source_generated_image_id: state.promoBackgroundAsset?.generatedImageId || undefined,
+    })
+    const savedKb = ((result.saved_image_bytes || exported.bytes) / 1024).toFixed(1)
+    await refreshGallery()
+    await refreshGenerationJobs()
+    setStatusMessage(`推广图已保存至作品库（1280×720 JPG · ${savedKb} KB < 500KB）。`)
+  } catch (error) {
+    setError(error.message || "保存推广图至作品库失败。", error.details)
+  } finally {
+    if (refs.promoSaveGalleryButton) {
+      refs.promoSaveGalleryButton.disabled = false
+      refs.promoSaveGalleryButton.textContent = "⊕ 保存至作品库"
+    }
+  }
+}
+
+function bindPromoCanvasInteractions() {
+  const canvas = refs.promoEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const toCanvasPoint = (event) => {
+    const rect = canvas.getBoundingClientRect()
+    const scaleX = PROMO_SPEC.width / Math.max(1, rect.width)
+    const scaleY = PROMO_SPEC.height / Math.max(1, rect.height)
+    return {
+      x: (event.clientX - rect.left) * scaleX,
+      y: (event.clientY - rect.top) * scaleY,
+    }
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    const pt = toCanvasPoint(event)
+    const panBg = Boolean(event.altKey || refs.promoPanBgCheckbox?.checked)
+    if (panBg) {
+      if (state.promo.bgZoom <= 1.01) {
+        state.promo.bgZoom = 1.15
+        syncPromoControlsFromState()
+      }
+      state.promoDrag = {
+        mode: "bg",
+        pointerId: event.pointerId,
+        startX: pt.x,
+        startY: pt.y,
+        initPanX: state.promo.bgPanX,
+        initPanY: state.promo.bgPanY,
+      }
+      canvas.classList.add("is-dragging")
+      canvas.setPointerCapture?.(event.pointerId)
+      return
+    }
+
+    const hitKey = hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)
+    if (!hitKey) {
+      state.promo.selectedLayer = null
+      redrawPromoStage()
+      return
+    }
+    state.promo.selectedLayer = hitKey
+    state.promoDrag = {
+      mode: "layer",
+      layerKey: hitKey,
+      pointerId: event.pointerId,
+      startX: pt.x,
+      startY: pt.y,
+      initPositions: {
+        title: { x: state.promoBoxes.title?.x ?? state.promo.title.x, y: state.promoBoxes.title?.y ?? state.promo.title.y },
+        subtitle: { x: state.promoBoxes.subtitle?.x ?? state.promo.subtitle.x, y: state.promoBoxes.subtitle?.y ?? state.promo.subtitle.y },
+        cta: { x: state.promoBoxes.cta?.x ?? state.promo.cta.x, y: state.promoBoxes.cta?.y ?? state.promo.cta.y },
+      },
+    }
+    canvas.classList.add("is-dragging")
+    canvas.setPointerCapture?.(event.pointerId)
+    canvas.focus({ preventScroll: true })
+    redrawPromoStage()
+  })
+
+  canvas.addEventListener("pointermove", (event) => {
+    const pt = toCanvasPoint(event)
+    if (!state.promoDrag) {
+      const hoverKey = hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)
+      canvas.style.cursor = hoverKey || refs.promoPanBgCheckbox?.checked ? "grab" : "default"
+      return
+    }
+    const dx = pt.x - state.promoDrag.startX
+    const dy = pt.y - state.promoDrag.startY
+
+    if (state.promoDrag.mode === "bg") {
+      state.promo.bgPanX = clampNumber(state.promoDrag.initPanX + dx / 280, -1, 1, 0)
+      state.promo.bgPanY = clampNumber(state.promoDrag.initPanY + dy / 180, -1, 1, 0)
+      redrawPromoStage()
+      return
+    }
+
+    const activeKey = state.promoDrag.layerKey
+    const activeBox = state.promoBoxes?.[activeKey]
+    if (!activeBox) {
+      return
+    }
+
+    if (state.promo.linkCopyGroup) {
+      // Clamp group delta so ALL active layers stay strictly inside Safe Box!
+      const activeKeys = ["title", "subtitle", "cta"].filter((k) => state.promoBoxes?.[k])
+      let minDx = -Infinity
+      let maxDx = Infinity
+      let minDy = -Infinity
+      let maxDy = Infinity
+      activeKeys.forEach((k) => {
+        const b = state.promoBoxes[k]
+        const initP = state.promoDrag.initPositions[k]
+        minDx = Math.max(minDx, PROMO_SPEC.safeBox.x0 - initP.x)
+        maxDx = Math.min(maxDx, PROMO_SPEC.safeBox.x1 - b.width - initP.x)
+        minDy = Math.max(minDy, PROMO_SPEC.safeBox.y0 - initP.y)
+        maxDy = Math.min(maxDy, PROMO_SPEC.safeBox.y1 - b.height - initP.y)
+      })
+      const clampedDx = Math.round(clampNumber(dx, minDx, Math.max(minDx, maxDx), 0))
+      const clampedDy = Math.round(clampNumber(dy, minDy, Math.max(minDy, maxDy), 0))
+      activeKeys.forEach((k) => {
+        state.promo[k].x = state.promoDrag.initPositions[k].x + clampedDx
+        state.promo[k].y = state.promoDrag.initPositions[k].y + clampedDy
+      })
+      state.promoSnapGuides = []
+    } else {
+      const initPos = state.promoDrag.initPositions[activeKey]
+      const snapped = computeSnapPosition(
+        initPos.x + dx,
+        initPos.y + dy,
+        activeBox.width,
+        activeBox.height,
+      )
+      state.promo[activeKey].x = snapped.x
+      state.promo[activeKey].y = snapped.y
+      state.promoSnapGuides = snapped.guides
+    }
+    redrawPromoStage()
+  })
+
+  const endDrag = (event) => {
+    if (!state.promoDrag) {
+      return
+    }
+    if (event?.pointerId !== undefined) {
+      try {
+        canvas.releasePointerCapture?.(event.pointerId)
+      } catch {
+        // Ignore if pointer already released
+      }
+    }
+    state.promoDrag = null
+    state.promoSnapGuides = []
+    canvas.classList.remove("is-dragging")
+    redrawPromoStage()
+    scheduleWorkspacePersist()
+  }
+
+  canvas.addEventListener("pointerup", endDrag)
+  canvas.addEventListener("pointercancel", endDrag)
+
+  canvas.addEventListener("keydown", (event) => {
+    const key = state.promo.selectedLayer
+    const box = key ? state.promoBoxes?.[key] : null
+    if (!box) {
+      return
+    }
+    const step = event.shiftKey ? 10 : 2
+    let nx = box.x
+    let ny = box.y
+    if (event.key === "ArrowLeft") nx -= step
+    else if (event.key === "ArrowRight") nx += step
+    else if (event.key === "ArrowUp") ny -= step
+    else if (event.key === "ArrowDown") ny += step
+    else return
+    event.preventDefault()
+    const clamped = clampBoxToSafeArea(nx, ny, box.width, box.height)
+    state.promo[key].x = clamped.x
+    state.promo[key].y = clamped.y
+    redrawPromoStage()
+  })
 }
 
 function serverShareableImageUrl(candidate = {}) {
@@ -4032,6 +6189,10 @@ function sharedResultItemsMarkup(shares, { simple = false } = {}) {
 
 function renderSharedResults(shares) {
   state.sharedResults = Array.isArray(shares) ? [...shares] : []
+  if (refs.railSharedBadge) {
+    refs.railSharedBadge.textContent = String(state.sharedResults.length)
+    refs.railSharedBadge.classList.toggle("hidden", state.sharedResults.length === 0)
+  }
   const targets = [
     { list: refs.sharedResultsList, empty: refs.sharedResultsEmpty, simple: false },
     { list: refs.simpleSharedResultsList, empty: refs.simpleSharedResultsEmpty, simple: true },
@@ -4073,6 +6234,9 @@ async function refreshSharedResults() {
 }
 
 function resetReviewStateForExternalResult() {
+  // Historical/shared images do not carry the current form's replay snapshot.
+  state.lastRegenerationRequest = null
+  state.currentComparisonSource = null
   state.resultGenerationSeq += 1
   state.copyrightRiskRequestSeq += 1
   state.textFidelityRequestSeq += 1
@@ -4082,6 +6246,13 @@ function resetReviewStateForExternalResult() {
   state.lastReviewPayload = null
   state.lastFeedbackPayload = null
   state.lastFeedbackRating = null
+  if (typeof refs !== "undefined") {
+    refs?.versionHistoryPanel?.classList?.add("hidden")
+    refs?.galleryEditorPanel?.classList?.add("hidden")
+  }
+  if (typeof clearSourcePreview === "function" && state.activeMode !== "edit") {
+    clearSourcePreview()
+  }
   setResultCountNotice("")
   setResultSizeWarning("")
   setError("")
@@ -4414,7 +6585,7 @@ function renderGenerationJobs(jobs = state.generationJobs) {
   }
   refs.jobCenterList.replaceChildren()
   refs.jobCenterEmpty.classList.toggle("hidden", state.generationJobs.length > 0)
-  state.generationJobs.slice(0, 8).forEach((job) => {
+  state.generationJobs.forEach((job) => {
     const item = document.createElement("article")
     item.className = `job-center-item ${job.status === "failed" ? "failed" : ""}`
     const thumb = document.createElement("button")
@@ -4471,28 +6642,81 @@ function renderGenerationJobs(jobs = state.generationJobs) {
   })
 }
 
-async function refreshGenerationJobs() {
+function renderGenerationJobsPagination({ failed = false } = {}) {
+  if (!refs.loadMoreJobsButton) {
+    return
+  }
+  refs.loadMoreJobsButton.classList.toggle("hidden", !state.generationJobsNextBeforeId)
+  refs.loadMoreJobsButton.disabled = Boolean(state.generationJobsLoading)
+  refs.loadMoreJobsButton.textContent = state.generationJobsLoading
+    ? "正在加载…"
+    : failed ? "加载失败，点击重试" : "加载更早任务"
+}
+
+async function refreshGenerationJobs({ append = false } = {}) {
   if (!state.currentUser || !refs.jobCenterList) {
     return
   }
+  if (append && (!state.generationJobsNextBeforeId || state.generationJobsLoading)) {
+    return
+  }
+  const requestUserContextEpoch = state.userContextEpoch
+  const requestSeq = (state.generationJobsRequestSeq || 0) + 1
+  state.generationJobsRequestSeq = requestSeq
+  state.generationJobsLoading = true
+  renderGenerationJobsPagination()
+  const requestIsCurrent = () => (
+    requestSeq === state.generationJobsRequestSeq
+    && requestUserContextEpoch === state.userContextEpoch
+  )
+  const url = append
+    ? `/api/jobs?limit=20&before_id=${encodeURIComponent(state.generationJobsNextBeforeId)}`
+    : "/api/jobs?limit=20"
+  let failed = false
   try {
-    const { response, data } = await fetchJSON("/api/jobs?limit=20", { cache: "no-store" })
-    if (response.ok) {
-      renderGenerationJobs(data.jobs)
+    const { response, data } = await fetchJSON(url, { cache: "no-store" })
+    if (!requestIsCurrent()) {
       return
     }
+    if (response.ok) {
+      const incomingJobs = Array.isArray(data.jobs) ? data.jobs : []
+      const jobs = append ? [...state.generationJobs, ...incomingJobs] : incomingJobs
+      const seenIds = new Set()
+      const uniqueJobs = jobs.filter((job) => {
+        if (seenIds.has(job.id)) return false
+        seenIds.add(job.id)
+        return true
+      })
+      const nextBeforeId = Number(data.next_before_id)
+      state.generationJobsNextBeforeId = Number.isSafeInteger(nextBeforeId) && nextBeforeId > 0
+        ? nextBeforeId : null
+      renderGenerationJobs(uniqueJobs)
+      return
+    }
+    failed = true
   } catch (error) {
     if (error?.staleUserContext) {
       return
     }
-    // handled below
+    failed = true
+  } finally {
+    if (requestIsCurrent()) {
+      state.generationJobsLoading = false
+      renderGenerationJobsPagination({ failed })
+    }
+  }
+  if (!requestIsCurrent() || append) {
+    return
   }
   refs.jobCenterList.innerHTML = '<p class="empty-history">任务中心暂时不可用。</p>'
   refs.jobCenterEmpty?.classList.add("hidden")
 }
 
 async function openGeneratedImageDetail(generatedImageId) {
-  if (!generatedImageId) {
+  if (!generatedImageId || state.isBusy) {
+    if (state.isBusy) {
+      setStatusMessage("当前任务生成中，完成后再打开任务结果。")
+    }
     return
   }
   const requestSeq = state.generatedImageDetailRequestSeq += 1
@@ -4516,6 +6740,10 @@ async function openGeneratedImageDetail(generatedImageId) {
 }
 
 function openGalleryLikeImage(item, label = "作品库") {
+  if (state.isBusy) {
+    setStatusMessage("当前任务生成中，完成后再查看其它作品。")
+    return
+  }
   const asset = galleryItemToAsset(item)
   if (!item || !asset) {
     setError("这条记录没有可打开的图片。")
@@ -4726,9 +6954,10 @@ async function saveGalleryMeta() {
 }
 
 function openBugReportModal() {
+  prepareModalOpen()
   refs.bugReportModal?.classList.remove("hidden")
   refs.bugReportModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   if (refs.bugReportStatus) {
     refs.bugReportStatus.textContent = ""
   }
@@ -4738,13 +6967,14 @@ function openBugReportModal() {
 function closeBugReportModal() {
   refs.bugReportModal?.classList.add("hidden")
   refs.bugReportModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
 }
 
 function openChangePasswordModal() {
+  prepareModalOpen()
   refs.changePasswordModal?.classList.remove("hidden")
   refs.changePasswordModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   refs.changePasswordForm?.reset()
   if (refs.changePasswordStatus) {
     refs.changePasswordStatus.textContent = ""
@@ -4756,7 +6986,7 @@ function openChangePasswordModal() {
 function closeChangePasswordModal() {
   refs.changePasswordModal?.classList.add("hidden")
   refs.changePasswordModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
 }
 
 function renderProfileOrgAssignment(user) {
@@ -4829,9 +7059,10 @@ function openProfileModal() {
   if (!state.currentUser) {
     return
   }
+  prepareModalOpen()
   refs.profileModal?.classList.remove("hidden")
   refs.profileModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   fillProfileForm()
   if (refs.profileStatus) {
     refs.profileStatus.textContent = ""
@@ -4843,7 +7074,7 @@ function openProfileModal() {
 function closeProfileModal() {
   refs.profileModal?.classList.add("hidden")
   refs.profileModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
 }
 
 async function submitProfile(event) {
@@ -5104,6 +7335,7 @@ function resetTeamChatState() {
   refs.teamChatModal?.classList.add("hidden")
   refs.teamChatModal?.setAttribute("aria-hidden", "true")
   document.body.classList.remove("chat-open")
+  syncModalOpenState()
 }
 
 function renderTeamChatMemberAvatar(container, member) {
@@ -5299,7 +7531,9 @@ function useGroupAssetAsReference(asset) {
   setMode("generate", { autoLoadLatest: false })
   setGenerateIntent("fresh")
   if (asset.prompt && !refs.generatePromptInput.value.trim()) {
+    detachProGlobalTemplate({ keepPrompt: false })
     refs.generatePromptInput.value = asset.prompt
+    updateWishfulPromptGuardUI()
   }
   if (asset.saved_image_url) {
     invalidateLatestFileReadChannels(
@@ -5601,6 +7835,14 @@ function openTeamChatMessageMenu(messageId) {
   }
   state.teamChatOpenMenuId = String(state.teamChatOpenMenuId) === String(messageId) ? null : messageId
   renderTeamChatMessages({ scrollToBottom: false })
+  if (state.teamChatOpenMenuId && refs.teamChatMessages) {
+    const openMenu = refs.teamChatMessages.querySelector(".team-chat-message-menu")
+    if (openMenu) {
+      const containerRect = refs.teamChatMessages.getBoundingClientRect()
+      const menuRect = openMenu.getBoundingClientRect()
+      openMenu.classList.toggle("align-up", menuRect.bottom > containerRect.bottom - 6)
+    }
+  }
 }
 
 function closeTeamChatMessageMenu() {
@@ -5933,9 +8175,11 @@ async function openTeamChatModal() {
   if (!state.currentUser) {
     return
   }
+  prepareModalOpen()
   refs.teamChatModal?.classList.remove("hidden")
   refs.teamChatModal?.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open", "chat-open")
+  document.body.classList.add("chat-open")
+  syncModalOpenState()
   setTeamChatStatus("读取中")
   await refreshTeamChatMembers()
   updateTeamChatRoomHeader()
@@ -5951,7 +8195,8 @@ function closeTeamChatModal() {
   state.teamChatOpenMenuId = null
   refs.teamChatModal?.classList.add("hidden")
   refs.teamChatModal?.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open", "chat-open")
+  document.body.classList.remove("chat-open")
+  syncModalOpenState()
   void refreshTeamChatUnread()
 }
 
@@ -6251,8 +8496,9 @@ async function submitAuthForm(event) {
     }
     setCurrentUser(data.user)
     refs.authPasswordInput.value = ""
-    await startAuthenticatedApp()
-    enterAppShell()
+    if (await startAuthenticatedApp()) {
+      enterAppShell()
+    }
   } catch {
     refs.authError.textContent = "网络连接错误"
   } finally {
@@ -6395,6 +8641,9 @@ async function logout() {
     state.simpleDraft = { scenarioId: "", view: "picker", values: {} }
     state.simpleFirstRunEligible = null
     state.savedApiKey = ""
+    if (refs.apiKeyInput) {
+      refs.apiKeyInput.value = ""
+    }
     renderSimpleGalleryItems([])
     renderGalleryItems([])
     renderSharedResults([])
@@ -6402,6 +8651,7 @@ async function logout() {
     clearResult()
     clearGenerateForm()
     clearEditForm()
+    resetItineraryMapExample()
     setCurrentUser(null)
     enterAuthGate("login")
     if (refs.userUsageSummary) {
@@ -6430,6 +8680,11 @@ function resetWorkspaceForUserScope() {
   state.rerunExecutionSnapshot = null
   state.galleryRequestSeq = (state.galleryRequestSeq || 0) + 1
   state.generatedImageDetailRequestSeq += 1
+  state.generationJobsRequestSeq = (state.generationJobsRequestSeq || 0) + 1
+  state.generationJobsNextBeforeId = null
+  state.generationJobsLoading = false
+  renderGenerationJobs([])
+  renderGenerationJobsPagination()
   state.galleryItems = []
   state.sharedResults = []
   renderGalleryItems([])
@@ -6601,19 +8856,22 @@ function createWorkspaceSnapshot() {
       generateSizePreset: refs.generateSizePreset.value,
       generateWidth: refs.generateWidthInput.value,
       generateHeight: refs.generateHeightInput.value,
-      quality: refs.qualitySelect.value,
-      background: refs.backgroundSelect.value,
-      outputFormat: refs.outputFormatSelect.value,
-      outputCompression: refs.outputCompressionInput.value,
-      moderation: refs.moderationSelect.value,
+      quality: "high",
+      background: "auto",
+      outputFormat: "png",
+      outputCompression: "100",
+      moderation: "auto",
       generateSampleCount: refs.generateSampleCountInput.value,
-      creativeBrief: creativeBriefSnapshot(),
+      creativeBrief: {},
       itineraryTitle: refs.itineraryTitleInput?.value || "",
       itinerarySubtitle: refs.itinerarySubtitleInput?.value || "",
+      itineraryLayout: refs.itineraryLayoutSelect?.value || "auto",
       itinerarySize: refs.itinerarySizeSelect?.value || "auto",
-      itineraryTheme: refs.itineraryThemeSelect?.value || "comic",
+      itineraryTheme: normalizeItineraryStyleValue(refs.itineraryThemeSelect?.value),
+      itineraryRouteProductId: refs.itineraryRouteProductIdInput?.value || "",
       itineraryDescription: refs.itineraryDescriptionInput?.value || "",
       itineraryLogoEnabled: refs.itineraryLogoEnabled?.checked !== false,
+      itineraryExcludeGatewayEnabled: refs.itineraryExcludeGatewayEnabled?.checked !== false,
       editPrompt: refs.editPromptInput.value,
       editModel: refs.editModelInput.value,
       responsesModel: refs.responsesModelInput.value,
@@ -6663,12 +8921,19 @@ function scheduleWorkspacePersist() {
     return
   }
 
+  const persistUserContextEpoch = state.userContextEpoch
+  const storageKey = workspaceStorageKey()
   window.clearTimeout(state.persistTimer)
   state.persistTimer = window.setTimeout(() => {
-    if (state.suppressSettingsPersist) {
+    state.persistTimer = null
+    if (
+      !state.persistenceReady
+      || state.suppressSettingsPersist
+      || !userContextIsCurrent(persistUserContextEpoch)
+    ) {
       return
     }
-    saveWorkspaceSnapshot(createWorkspaceSnapshot()).catch((error) => {
+    saveWorkspaceSnapshot(createWorkspaceSnapshot(), storageKey).catch((error) => {
       console.error("Persist workspace failed", error)
     })
   }, 180)
@@ -6707,30 +8972,36 @@ async function restoreWorkspaceState() {
   refs.generateWidthInput.value = forms.generateWidth || ""
   refs.generateHeightInput.value = forms.generateHeight || ""
   refs.generateSizePreset.value = forms.generateSizePreset || "custom"
-  refs.qualitySelect.value = forms.quality || "high"
-  refs.backgroundSelect.value = forms.background || "auto"
-  refs.outputFormatSelect.value = forms.outputFormat || "png"
-  refs.outputCompressionInput.value = forms.outputCompression || "100"
-  refs.moderationSelect.value = forms.moderation || "auto"
-  refs.generateSampleCountInput.value = forms.generateSampleCount || ""
-  restoreCreativeBrief(forms.creativeBrief || {})
+  refs.generateSampleCountInput.value = forms.generateSampleCount || "1"
+  syncSampleSegmentedButtons()
   if (refs.itineraryTitleInput) {
     refs.itineraryTitleInput.value = forms.itineraryTitle || refs.itineraryTitleInput.value
   }
   if (refs.itinerarySubtitleInput) {
     refs.itinerarySubtitleInput.value = forms.itinerarySubtitle || refs.itinerarySubtitleInput.value
   }
+  if (refs.itineraryLayoutSelect) {
+    refs.itineraryLayoutSelect.value = forms.itineraryLayout || "auto"
+  }
   if (refs.itinerarySizeSelect) {
-    refs.itinerarySizeSelect.value = forms.itinerarySize || "auto"
+    refs.itinerarySizeSelect.value = normalizeItinerarySizeValue(forms.itinerarySize)
   }
   if (refs.itineraryThemeSelect) {
-    refs.itineraryThemeSelect.value = forms.itineraryTheme || "comic"
+    refs.itineraryThemeSelect.value = normalizeItineraryStyleValue(forms.itineraryTheme)
+  }
+  if (refs.itineraryRouteProductIdInput) {
+    refs.itineraryRouteProductIdInput.value = forms.itineraryRouteProductId || ""
   }
   if (refs.itineraryDescriptionInput) {
-    refs.itineraryDescriptionInput.value = forms.itineraryDescription || forms.itineraryStops || refs.itineraryDescriptionInput.value || AI_ITINERARY_EXAMPLE
+    const savedDesc = forms.itineraryDescription || forms.itineraryStops || ""
+    const isOldPlaceholder = savedDesc.includes("抵达城市 A") && savedDesc.includes("景区 B")
+    refs.itineraryDescriptionInput.value = (!isOldPlaceholder && savedDesc) || refs.itineraryDescriptionInput.value || AI_ITINERARY_EXAMPLE
   }
   if (refs.itineraryLogoEnabled) {
     refs.itineraryLogoEnabled.checked = forms.itineraryLogoEnabled !== false
+  }
+  if (refs.itineraryExcludeGatewayEnabled) {
+    refs.itineraryExcludeGatewayEnabled.checked = forms.itineraryExcludeGatewayEnabled !== false
   }
   if (forms.generateSizePreset === "auto" && !refs.generateWidthInput.value && !refs.generateHeightInput.value) {
     // “自动比例”的快照是空宽高 + preset=auto。先跑 syncSizePresetFromInputs
@@ -7037,16 +9308,19 @@ function updateGenerateIntentUI() {
   refs.freshGenerateMode.classList.toggle("active", state.generateIntent === "fresh")
   refs.variantGenerateMode.classList.toggle("active", state.generateIntent === "variant")
 
+  refs.variantIntentContainer?.classList.toggle("hidden", !hasResultAnchor)
   refs.variantSourceCard.classList.toggle("hidden", !(hasResultAnchor && state.generateIntent === "variant"))
   refs.variantSourceName.textContent = hasResultAnchor
     ? `${state.lastResultImage.name || "最新结果"}`
     : "尚未生成结果"
 
-  refs.generateIntentHint.textContent = state.generateIntent === "variant"
-    ? "当前会拿最新结果做参考图，适合“换个风格、改灯光、换质感”，尽量保持上一张图的主体关系。"
-    : hasReference
-      ? "全新开题会带上你添加的参考图，经由编辑接口生成；提示词仍按新主题处理。"
-      : "全新开题会忽略当前结果，适合重新换题。若只是想换风格、光线、材质或色调，请用“基于当前结果延展”。"
+  if (refs.generateIntentHint) {
+    refs.generateIntentHint.textContent = state.generateIntent === "variant"
+      ? "当前会拿最新结果做参考图，适合“换个风格、改灯光、换质感”，尽量保持上一张图的主体关系。"
+      : hasReference
+        ? "全新开题会带上你添加的参考图，经由编辑接口生成；提示词仍按新主题处理。"
+        : "全新开题会忽略当前结果，适合重新换题。若只是想换风格、光线、材质或色调，请用“基于当前结果延展”。"
+  }
 
   refs.variantSuggestion.classList.toggle(
     "hidden",
@@ -7069,6 +9343,9 @@ function updateGenerateIntentUI() {
 
 function generateReferenceImages() {
   if (state.uiMode === "simple") {
+    if (state.simpleDraft?.view === "global-template") {
+      return state.simpleTplReferenceImage ? [state.simpleTplReferenceImage] : []
+    }
     if (!simpleScenarioAcceptsReferenceImage()) {
       return []
     }
@@ -7203,12 +9480,6 @@ function loadSettings() {
   updateResponsesReasoningDefaultOption()
   refs.responsesReasoningEffortSelect.value = local.responsesReasoningEffort || ""
   setGenerateSize(prefs.default_size || state.serverConfig.default_size || "auto")
-  if (prefs.default_quality) {
-    refs.qualitySelect.value = prefs.default_quality
-  }
-  if (prefs.default_output_format) {
-    refs.outputFormatSelect.value = prefs.default_output_format
-  }
   if (typeof prefs.logo_overlay_enabled === "boolean") {
     refs.logoOverlayEnabled.checked = prefs.logo_overlay_enabled
   }
@@ -7240,8 +9511,8 @@ function currentUserPreferencesPayload() {
     default_responses_model: normalizeResponsesModel(refs.responsesModelInput.value),
     responses_model_storage_version: RESPONSES_MODEL_STORAGE_VERSION,
     default_size: size,
-    default_quality: refs.qualitySelect.value || "",
-    default_output_format: refs.outputFormatSelect.value || "",
+    default_quality: "high",
+    default_output_format: "png",
     default_image_transport: getImageTransport(),
     logo_overlay_enabled: refs.logoOverlayEnabled.checked,
     auto_copyright_check_enabled: true,
@@ -7439,6 +9710,12 @@ function updateItineraryIdControlUI() {
 }
 
 function getExplicitItineraryId() {
+  if (state.uiMode === "simple") {
+    if (state.simpleDraft?.view === "global-template") {
+      return String(refs.simpleTplProductIdInput?.value || "").trim()
+    }
+    return String(state.simpleDraft?.values?.itinerary_id || "").trim()
+  }
   if (!refs.itineraryIdEnabled?.checked) {
     return ""
   }
@@ -7479,7 +9756,7 @@ function closePromptConfirmModal() {
   refs.promptConfirmModal?.classList.add("hidden")
   refs.promptConfirmModal?.setAttribute("aria-hidden", "true")
   refs.promptConfirmCheckbox && (refs.promptConfirmCheckbox.checked = false)
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
   updatePromptConfirmButtonState()
 }
 
@@ -7500,6 +9777,7 @@ function openPromptConfirmModal({ title, description, text }) {
     // 让旧流程的闭包在下一次确认时带着过期参数复活。
     return Promise.resolve(null)
   }
+  prepareModalOpen()
   refs.promptConfirmTitle.textContent = title || "提交前确认提示词"
   refs.promptConfirmDescription.textContent = description || "请检查标题、地名、日期、正文和标点。"
   refs.promptConfirmTextInput.value = String(text || "").trim()
@@ -7508,7 +9786,7 @@ function openPromptConfirmModal({ title, description, text }) {
   }
   refs.promptConfirmModal.classList.remove("hidden")
   refs.promptConfirmModal.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
   updatePromptConfirmButtonState()
   refs.promptConfirmTextInput.focus()
   refs.promptConfirmTextInput.setSelectionRange(0, 0)
@@ -7547,6 +9825,9 @@ function openPromptConfirmModal({ title, description, text }) {
 }
 
 async function confirmPromptBeforeRun(kind, text) {
+  if (state.uiMode === "simple") {
+    return String(text || "").trim()
+  }
   const labels = {
     generate: {
       title: "生成海报前确认提示词",
@@ -7564,21 +9845,30 @@ async function confirmPromptBeforeRun(kind, text) {
   return openPromptConfirmModal({ ...(labels[kind] || labels.generate), text })
 }
 
+function syncSampleSegmentedButtons() {
+  const activeCount = String(refs.generateSampleCountInput?.value || "1").trim() || "1"
+  refs.sampleSegButtons?.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.sampleCount === activeCount)
+  })
+}
+
 function updateGenerateSampleCountUI() {
   const hasReference = Boolean(generateReferenceImages().length)
   const isVariant = state.generateIntent === "variant"
   const disabled = hasReference || isVariant
-  refs.generateSampleCountInput.disabled = disabled
-  refs.generateSampleCountInput.closest("label")?.classList.toggle("is-disabled", disabled)
-
-  if (isVariant) {
-    refs.generateSampleCountHint.textContent = "基于当前结果延展固定 1 张。"
-  } else if (hasReference) {
-    refs.generateSampleCountHint.textContent = hasStyleTransferReferences()
-      ? "模板 + 素材图仍按现有逻辑默认 3 张。"
-      : "带参考图生成固定 1 张。"
-  } else {
-    refs.generateSampleCountHint.textContent = "纯文字生图可填 1-3；留空默认 1。"
+  if (refs.generateSampleCountInput) {
+    refs.generateSampleCountInput.disabled = disabled
+  }
+  refs.sampleSegButtons?.forEach((btn) => {
+    btn.disabled = disabled
+  })
+  syncSampleSegmentedButtons()
+  if (refs.generateSampleCountHint) {
+    refs.generateSampleCountHint.textContent = isVariant
+      ? "基于当前结果延展固定 1 张。"
+      : hasReference
+        ? "带参考图生成按参考模式输出。"
+        : "纯文字生图可填 1-3。"
   }
 }
 
@@ -7663,6 +9953,9 @@ function setGenerateSize(size) {
     refs.generateHeightInput.value = ""
     refs.generateSizePreset.value = "auto"
     updateVisualSizePicker("auto")
+    if (typeof updateEditSizeStrategyBadge === "function") {
+      updateEditSizeStrategyBadge()
+    }
     return
   }
   const parsed = parseSizeValue(size) || { width: 1024, height: 1024 }
@@ -7672,6 +9965,9 @@ function setGenerateSize(size) {
     ? formatSizeValue(parsed.width, parsed.height)
     : "custom"
   updateVisualSizePicker(refs.generateSizePreset.value)
+  if (typeof updateEditSizeStrategyBadge === "function") {
+    updateEditSizeStrategyBadge()
+  }
 }
 
 function syncSizePresetFromInputs() {
@@ -7727,29 +10023,16 @@ function updateVisualSizePicker(value) {
     input.checked = selected
     input.closest("label")?.classList.toggle("selected", selected)
   })
+  refs.customSizeManualField?.classList.toggle("hidden", value !== "custom")
 }
 
 function getOpenAIImageOptions() {
-  const outputFormat = refs.outputFormatSelect.value || "png"
-
-  const options = {
-    quality: refs.qualitySelect.value || "high",
-    background: refs.backgroundSelect.value || "auto",
-    output_format: outputFormat,
-    moderation: refs.moderationSelect.value || "auto",
+  return {
+    quality: "high",
+    background: "auto",
+    output_format: "png",
+    moderation: "auto",
   }
-
-  // 只有 jpeg/webp 才发送压缩质量；png 下该输入框是禁用的，用户清空后
-  // 无法再编辑，如果照样校验会把整个生成流程卡死在一个灰色字段上。
-  if (["jpeg", "webp"].includes(outputFormat)) {
-    const outputCompression = Number.parseInt(refs.outputCompressionInput.value, 10)
-    if (!Number.isInteger(outputCompression) || outputCompression < 0 || outputCompression > 100) {
-      throw new Error("输出压缩质量必须在 0 到 100 之间。")
-    }
-    options.output_compression = outputCompression
-  }
-
-  return options
 }
 
 function currentFormSnapshot() {
@@ -7765,19 +10048,21 @@ function currentFormSnapshot() {
     generateSizePreset: refs.generateSizePreset.value,
     generateWidth: refs.generateWidthInput.value,
     generateHeight: refs.generateHeightInput.value,
-    quality: refs.qualitySelect.value,
-    background: refs.backgroundSelect.value,
-    outputFormat: refs.outputFormatSelect.value,
-    outputCompression: refs.outputCompressionInput.value,
-    moderation: refs.moderationSelect.value,
+    quality: "high",
+    background: "auto",
+    outputFormat: "png",
+    outputCompression: "100",
+    moderation: "auto",
     generateSampleCount: refs.generateSampleCountInput.value,
-    creativeBrief: creativeBriefSnapshot(),
     itineraryTitle: refs.itineraryTitleInput?.value || "",
     itinerarySubtitle: refs.itinerarySubtitleInput?.value || "",
+    itineraryLayout: refs.itineraryLayoutSelect?.value || "auto",
     itinerarySize: refs.itinerarySizeSelect?.value || "auto",
-    itineraryTheme: refs.itineraryThemeSelect?.value || "comic",
+    itineraryTheme: normalizeItineraryStyleValue(refs.itineraryThemeSelect?.value),
+    itineraryRouteProductId: refs.itineraryRouteProductIdInput?.value || "",
     itineraryDescription: refs.itineraryDescriptionInput?.value || "",
     itineraryLogoEnabled: refs.itineraryLogoEnabled?.checked !== false,
+    itineraryExcludeGatewayEnabled: refs.itineraryExcludeGatewayEnabled?.checked !== false,
     logoOverlayEnabled: refs.logoOverlayEnabled.checked,
     itineraryIdEnabled: refs.itineraryIdEnabled?.checked || false,
     itineraryId: refs.itineraryIdInput?.value || "",
@@ -7819,30 +10104,34 @@ function applyFormSnapshot(snapshot) {
   } else {
     setGenerateSize(snapshot.generateSize || "auto")
   }
-  refs.qualitySelect.value = snapshot.quality || "high"
-  refs.backgroundSelect.value = snapshot.background || "auto"
-  refs.outputFormatSelect.value = snapshot.outputFormat || "png"
-  refs.outputCompressionInput.value = snapshot.outputCompression || "100"
-  refs.moderationSelect.value = snapshot.moderation || "auto"
-  refs.generateSampleCountInput.value = snapshot.generateSampleCount || ""
-  restoreCreativeBrief(snapshot.creativeBrief || {})
+  refs.generateSampleCountInput.value = snapshot.generateSampleCount || "1"
+  syncSampleSegmentedButtons()
   if (refs.itineraryTitleInput) {
     refs.itineraryTitleInput.value = snapshot.itineraryTitle || refs.itineraryTitleInput.value
   }
   if (refs.itinerarySubtitleInput) {
     refs.itinerarySubtitleInput.value = snapshot.itinerarySubtitle || refs.itinerarySubtitleInput.value
   }
+  if (refs.itineraryLayoutSelect) {
+    refs.itineraryLayoutSelect.value = snapshot.itineraryLayout || "auto"
+  }
   if (refs.itinerarySizeSelect) {
-    refs.itinerarySizeSelect.value = snapshot.itinerarySize || "auto"
+    refs.itinerarySizeSelect.value = normalizeItinerarySizeValue(snapshot.itinerarySize)
   }
   if (refs.itineraryThemeSelect) {
-    refs.itineraryThemeSelect.value = snapshot.itineraryTheme || "comic"
+    refs.itineraryThemeSelect.value = normalizeItineraryStyleValue(snapshot.itineraryTheme)
+  }
+  if (refs.itineraryRouteProductIdInput) {
+    refs.itineraryRouteProductIdInput.value = snapshot.itineraryRouteProductId || ""
   }
   if (refs.itineraryDescriptionInput) {
     refs.itineraryDescriptionInput.value = snapshot.itineraryDescription || snapshot.itineraryStops || refs.itineraryDescriptionInput.value || AI_ITINERARY_EXAMPLE
   }
   if (refs.itineraryLogoEnabled) {
     refs.itineraryLogoEnabled.checked = snapshot.itineraryLogoEnabled !== false
+  }
+  if (refs.itineraryExcludeGatewayEnabled) {
+    refs.itineraryExcludeGatewayEnabled.checked = snapshot.itineraryExcludeGatewayEnabled !== false
   }
   refs.logoOverlayEnabled.checked = snapshot.logoOverlayEnabled !== false
   if (refs.itineraryIdEnabled) {
@@ -7953,16 +10242,7 @@ function getGenerateSampleCount() {
 }
 
 function updateOpenAIOptionUI() {
-  const supportsCompression = ["jpeg", "webp"].includes(refs.outputFormatSelect.value)
-  refs.outputCompressionInput.disabled = !supportsCompression
-  refs.outputCompressionInput.closest("label")?.classList.toggle("is-disabled", !supportsCompression)
-
-  const model = refs.generateModelInput.value.trim()
-  const isGptImage2 = model === "gpt-image-2"
-  if (isGptImage2 && refs.backgroundSelect.value === "transparent") {
-    refs.backgroundSelect.value = "auto"
-    setError("gpt-image-2 不支持透明背景，已切回 Auto。需要透明 PNG 时请选择支持透明背景的图片模型。")
-  }
+  syncSampleSegmentedButtons()
 }
 
 function applyOpenAIOptions(payload) {
@@ -8171,25 +10451,82 @@ function setBusy(isBusy, label, options = {}) {
   if (!isBusy) {
     state.activeRequestController = null
     refs.cancelRequestButton.textContent = "中断生成"
+    if (refs.overlayCancelButton) {
+      refs.overlayCancelButton.textContent = "中断生成"
+    }
+    ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton, refs.promoCancelBgButton].forEach((btn) => {
+      if (btn) btn.textContent = "中断生成"
+    })
   }
   refs.generateButton.disabled = isBusy
+  if (refs.promoGenerateBgButton) {
+    refs.promoGenerateBgButton.disabled = isBusy
+  }
+  if (refs.simpleTplSubmitButton) {
+    refs.simpleTplSubmitButton.disabled = isBusy
+  }
   refs.editButton.disabled = isBusy
   refs.generateTab.disabled = isBusy
+  if (refs.promoTab) {
+    refs.promoTab.disabled = isBusy
+  }
   refs.editTab.disabled = isBusy
   if (refs.itineraryTab) {
     refs.itineraryTab.disabled = isBusy
   }
+  if (refs.uiModeToggleButton) {
+    refs.uiModeToggleButton.disabled = isBusy
+  }
+  if (refs.simpleBackButton) {
+    refs.simpleBackButton.disabled = isBusy
+  }
+  if (refs.simpleTplBackButton) {
+    refs.simpleTplBackButton.disabled = isBusy
+  }
+  if (refs.clearGenerateButton) {
+    refs.clearGenerateButton.disabled = isBusy
+  }
+  if (refs.clearEditButton) {
+    refs.clearEditButton.disabled = isBusy
+  }
+  if (refs.clearItineraryMapButton) {
+    refs.clearItineraryMapButton.disabled = isBusy
+  }
+  refs.simpleScenarioGrid?.querySelectorAll(".simple-scenario-card").forEach((card) => {
+    if (!card.dataset.latestFileReadChannel) {
+      card.disabled = isBusy
+    }
+  })
+  refs.navModeButtons?.forEach((button) => {
+    button.disabled = isBusy
+  })
   if (refs.renderItineraryMapButton) {
     refs.renderItineraryMapButton.disabled = isBusy
   }
   refs.simpleModePanel?.setAttribute("aria-busy", String(isBusy))
   refs.simpleScenarioForm?.setAttribute("aria-busy", String(isBusy))
+  refs.simpleGlobalTemplateForm?.setAttribute("aria-busy", String(isBusy))
   refs.simpleWorkflowSteps[0]?.parentElement?.setAttribute("aria-busy", String(isBusy))
   refs.resultPanel?.setAttribute("aria-busy", String(isBusy))
   syncSimpleBusyControls(isBusy)
   syncLatestFileReadControls()
-  refs.cancelRequestButton?.classList.toggle("hidden", !isBusy)
-  refs.cancelRequestButton.disabled = !isBusy
+  ;[
+    refs.cancelRequestButton,
+    refs.simpleCancelButton,
+    refs.simpleTplCancelButton,
+    refs.editCancelButton,
+    refs.itineraryCancelButton,
+    refs.promoCancelBgButton,
+  ].forEach((btn) => {
+    btn?.classList.toggle("hidden", !isBusy)
+    if (btn) {
+      btn.disabled = !isBusy
+    }
+  })
+  refs.overlayCancelButton?.classList.toggle("hidden", !isBusy)
+  if (refs.overlayCancelButton) {
+    refs.overlayCancelButton.disabled = !isBusy
+  }
   refs.requestStatus.textContent = label
   refs.requestBadge.textContent = label
   refs.requestBadge.className = `status-badge ${isBusy ? "working" : "idle"}`
@@ -8212,6 +10549,10 @@ function cancelActiveRequest() {
   setProgressPhase("receiving", "正在中断生成")
   refs.cancelRequestButton.disabled = true
   refs.cancelRequestButton.textContent = "正在中断"
+  if (refs.overlayCancelButton) {
+    refs.overlayCancelButton.disabled = true
+    refs.overlayCancelButton.textContent = "正在中断"
+  }
   state.activeRequestController?.abort()
 }
 
@@ -8227,6 +10568,14 @@ function ensureRequestNotCancelled() {
 function setError(message = "", details = "") {
   refs.errorMessage.classList.remove("neutral")
   refs.errorMessage.textContent = message
+  if (refs.promoErrorMessage) {
+    refs.promoErrorMessage.textContent = message
+    refs.promoErrorMessage.classList.toggle("hidden", !message)
+  }
+  if (refs.simpleResultAlertText) {
+    refs.simpleResultAlertText.textContent = message
+  }
+  refs.simpleResultAlert?.classList.toggle("hidden", !message)
   // Keep the alert to one plain-language sentence; technical details (raw
   // upstream JSON, stack-ish text) go into a collapsed panel so non-technical
   // users aren't faced with a scary wall of text, while a helper can still
@@ -8337,17 +10686,24 @@ function simpleReviewText(kind, status, text) {
   if (state.uiMode !== "simple") {
     return text
   }
+  const cleanStatus = String(status || "").trim()
+  if (cleanStatus === "未检查") {
+    return text || ""
+  }
+  const tone = classifyReviewPanelTone(cleanStatus, text)
   const count = String(text || "").match(/(\d+)\s*处/)
-  const positive = /通过|正常|低风险|未发现|无需/.test(`${status} ${text}`)
+  if (tone === "pending") {
+    return kind === "text" ? "正在自动核对画面文字…" : "正在自动检查素材版权风险…"
+  }
   const lead = kind === "text"
     ? count
       ? `检查了图里的字，有 ${count[1]} 处要注意。`
-      : positive
+      : tone === "pass"
         ? "检查了图里的字，暂未发现明显问题。"
-        : "检查了图里的字，结论见下方。"
-    : positive
+        : "画面文字建议人工复核。"
+    : tone === "pass"
       ? "检查了图片版权，暂未发现明显风险。"
-      : "检查了图片版权，结论见下方。"
+      : "图片版权建议人工复核。"
   return `${lead}${text ? ` ${text}` : ""}`
 }
 
@@ -8366,18 +10722,42 @@ function renderReviewCopyForMode() {
       state.textFidelity?.text || "",
     )
   }
+  if (refs.simpleReviewSummary && refs.simpleReviewSummaryText) {
+    const visibleReviews = [
+      state.copyrightRisk?.hidden === false ? { kind: "copyright", ...state.copyrightRisk } : null,
+      state.textFidelity?.hidden === false ? { kind: "text", ...state.textFidelity } : null,
+    ].filter(Boolean)
+    if (!visibleReviews.length || visibleReviews.every((item) => item.status === "等待检查")) {
+      refs.simpleReviewSummaryText.textContent = ""
+      refs.simpleReviewSummary.classList.add("hidden")
+    } else if (visibleReviews.some((item) => ["检查中", "等待检查"].includes(item.status))) {
+      refs.simpleReviewSummary.className = "ux-alert ux-alert-info simple-review-summary"
+      refs.simpleReviewSummaryText.textContent = "正在自动检查文字准确性与版权风险…"
+    } else {
+      const hasAttention = visibleReviews.some((item) =>
+        /高风险|中风险|不通过|不一致|缺失|疑似错误|错字|漏字|失败|未检查/.test(`${item.status} ${item.text}`),
+      )
+      refs.simpleReviewSummary.className = hasAttention
+        ? "ux-alert ux-alert-warning simple-review-summary"
+        : "ux-alert ux-alert-success simple-review-summary"
+      refs.simpleReviewSummaryText.textContent = visibleReviews
+        .map((item) => simpleReviewText(item.kind, item.status || "", item.text || ""))
+        .join(" ")
+    }
+  }
 }
 
 function setRiskPanel(status, text, { hidden = false, candidateIndex = null } = {}) {
   state.copyrightRisk = { status, text, hidden }
   rememberCandidateReview(candidateIndex, "copyrightRisk", state.copyrightRisk)
   refs.copyrightRiskPanel?.classList.toggle("hidden", hidden)
+  if (typeof applyReviewPanelTone === "function") {
+    applyReviewPanelTone(refs.copyrightRiskPanel, status, text)
+  }
   if (refs.copyrightRiskStatus) {
     refs.copyrightRiskStatus.textContent = status
   }
-  if (refs.copyrightRiskText) {
-    refs.copyrightRiskText.textContent = simpleReviewText("copyright", status, text)
-  }
+  renderReviewCopyForMode()
   scheduleWorkspacePersist()
 }
 
@@ -8385,12 +10765,13 @@ function setTextFidelityPanel(status, text, { hidden = false, candidateIndex = n
   state.textFidelity = { status, text, hidden }
   rememberCandidateReview(candidateIndex, "textFidelity", state.textFidelity)
   refs.textFidelityPanel?.classList.toggle("hidden", hidden)
+  if (typeof applyReviewPanelTone === "function") {
+    applyReviewPanelTone(refs.textFidelityPanel, status, text)
+  }
   if (refs.textFidelityStatus) {
     refs.textFidelityStatus.textContent = status
   }
-  if (refs.textFidelityText) {
-    refs.textFidelityText.textContent = simpleReviewText("text", status, text)
-  }
+  renderReviewCopyForMode()
   scheduleWorkspacePersist()
 }
 
@@ -8419,6 +10800,14 @@ function updateGenerateReferenceUI() {
   refs.styleReferenceDropzone.classList.toggle("ready", hasStyle)
   refs.materialReferenceDropzone.classList.toggle("ready", hasMaterial)
   refs.clearGenerateReferenceButton.classList.toggle("hidden", !hasReference)
+  if (refs.referenceSummaryBadge) {
+    const refCount = (hasStyle ? 1 : 0) + (hasMaterial ? 1 : 0) || (hasReference ? 1 : 0)
+    refs.referenceSummaryBadge.textContent = refCount > 0 ? `已添加 ${refCount} 张` : "未添加"
+    refs.referenceSummaryBadge.classList.toggle("has-ref", refCount > 0)
+  }
+  if (hasReference && refs.referenceAssetsDetails) {
+    refs.referenceAssetsDetails.open = true
+  }
 
   if (hasStyle) {
     refs.styleReferenceTitle.textContent = "已加载风格模板"
@@ -8600,7 +10989,18 @@ function setEditImage(
     invalidateLatestFileReadChannel(FILE_READ_CHANNELS.editImage)
   }
   state.editImage = cloneImageAsset(asset)
+  if (
+    state.editMaskImage
+    && (!asset || (asset.width && state.editMaskImage.width && (asset.width !== state.editMaskImage.width || asset.height !== state.editMaskImage.height)))
+  ) {
+    clearEditMaskImage()
+  }
   updateEditSourceUI()
+  if (state.activeMode === "edit" && typeof syncEditSizeFromStrategy === "function") {
+    syncEditSizeFromStrategy()
+  } else if (typeof updateEditSizeStrategyBadge === "function") {
+    updateEditSizeStrategyBadge()
+  }
 
   if (showPreview) {
     applySourcePreview(state.editImage, previewLabel)
@@ -8678,14 +11078,24 @@ function setMode(mode, options = {}) {
   state.activeMode = mode
 
   refs.generateTab.classList.toggle("active", mode === "generate")
+  refs.promoTab?.classList.toggle("active", mode === "promo")
   refs.editTab.classList.toggle("active", mode === "edit")
   refs.itineraryTab?.classList.toggle("active", mode === "itinerary")
   refs.navModeButtons.forEach((button) => {
     button.classList.toggle("active", button.dataset.mode === mode)
   })
   refs.generatePanel.classList.toggle("hidden", mode !== "generate")
+  refs.promoPanel?.classList.toggle("hidden", mode !== "promo")
   refs.editPanel.classList.toggle("hidden", mode !== "edit")
   refs.itineraryPanel?.classList.toggle("hidden", mode !== "itinerary")
+  const showPromoStage = state.uiMode !== "simple" && mode === "promo"
+  refs.promoStagePanel?.classList.toggle("hidden", !showPromoStage)
+  refs.resultPanel?.classList.toggle("hidden", showPromoStage)
+  if (mode === "promo") {
+    void ensurePromoLogoImagesLoaded()
+    syncPromoControlsFromState()
+    redrawPromoStage()
+  }
   refs.sourcePreviewCard.classList.toggle("subtle", mode !== "edit")
 
   if (mode === "edit" && previousMode !== "edit" && options.autoLoadLatest !== false && state.lastResultImage) {
@@ -8699,6 +11109,9 @@ function setMode(mode, options = {}) {
   if (mode === "edit" && !state.displayedSourceImage && getAssetDisplaySrc(state.editImage)) {
     applySourcePreview(state.editImage, "输入图")
   }
+  if (typeof syncEditSizeFromStrategy === "function") {
+    syncEditSizeFromStrategy({ leavingEditMode: previousMode === "edit" && mode !== "edit" })
+  }
   updateGenerateIntentUI()
   updateEditSourceUI()
   updatePreviewAvailability()
@@ -8708,7 +11121,7 @@ function setMode(mode, options = {}) {
 
 function canComparePreviews() {
   return Boolean(
-    ["edit", "variant"].includes(state.lastResultMode) &&
+    ["edit", "variant", "itinerary"].includes(state.lastResultMode) &&
     getAssetDisplaySrc(state.currentComparisonSource) &&
     state.resultPreview?.src,
   )
@@ -8724,7 +11137,14 @@ function updatePreviewAvailability() {
   refs.previewCompareButton.disabled = !canComparePreviews()
   refs.previewCompareModeButton.disabled = !canComparePreviews()
   refs.continueEditButton.disabled = !state.lastResultImage
-  refs.startVariantButton.disabled = !state.lastResultImage || sharedResult
+  const canRerunInSimple = state.uiMode !== "simple" || Boolean(state.lastRegenerationRequest)
+  refs.startVariantButton.disabled = !state.lastResultImage || sharedResult || !canRerunInSimple
+  if (refs.hoverVariantButton) {
+    refs.hoverVariantButton.disabled = !state.lastResultImage || sharedResult
+  }
+  if (refs.regenerateFromBadFeedbackButton) {
+    refs.regenerateFromBadFeedbackButton.disabled = !state.lastRegenerationRequest
+  }
   refs.saveGroupAssetButton.disabled = !selectedGeneratedImageId() || sharedResult
   updateFeedbackPanelVisibility()
   updateWorkflowStatus()
@@ -8733,7 +11153,7 @@ function updatePreviewAvailability() {
 function closePreview() {
   refs.previewModal.classList.add("hidden")
   refs.previewModal.setAttribute("aria-hidden", "true")
-  document.body.classList.remove("modal-open")
+  syncModalOpenState()
   stopPreviewDrag()
 }
 
@@ -8751,15 +11171,67 @@ function resetPreviewZoom() {
   applyPreviewZoom()
 }
 
-function applyPreviewZoom() {
+function activePreviewFrameAndImage() {
+  const isCompare = state.preview.mode === "compare" && canComparePreviews()
+  if (isCompare) {
+    return {
+      frame: refs.previewComparePane?.querySelector?.(".preview-modal-compare-frame") || null,
+      images: [refs.previewCompareSourceImage, refs.previewCompareResultImage].filter(Boolean),
+    }
+  }
+  return {
+    frame: refs.previewSinglePane?.querySelector?.(".preview-modal-single-wrap") || null,
+    images: [refs.previewSingleImage].filter(Boolean),
+  }
+}
+
+function getPreviewPanBounds(scale = state.previewZoom.scale) {
+  if (scale <= 1.01) {
+    return { maxX: 0, maxY: 0 }
+  }
+  const { frame, images } = activePreviewFrameAndImage()
+  const primaryImage = images[0]
+  if (!frame || !primaryImage) {
+    return { maxX: 800, maxY: 1600 }
+  }
+  const frameWidth = Math.max(1, frame.clientWidth - 24)
+  const frameHeight = Math.max(1, frame.clientHeight - 24)
+  const imgWidth = primaryImage.offsetWidth || primaryImage.clientWidth || frameWidth
+  const imgHeight = primaryImage.offsetHeight || primaryImage.clientHeight || frameHeight
+  const maxX = Math.max(0, Math.round((imgWidth * scale - frameWidth) / 2))
+  const maxY = Math.max(0, Math.round((imgHeight * scale - frameHeight) / 2))
+  return { maxX, maxY }
+}
+
+function clampPreviewPan() {
   const zoom = state.previewZoom
-  if (!refs.previewSingleImage) {
+  if (zoom.scale <= 1.01) {
+    zoom.x = 0
+    zoom.y = 0
     return
   }
-  refs.previewSingleImage.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`
-  refs.previewSingleImage.classList.toggle("is-zoomed", zoom.scale > 1.01)
-  refs.previewZoomOutButton.disabled = zoom.scale <= 1.01
-  refs.previewZoomResetButton.disabled = zoom.scale <= 1.01 && zoom.x === 0 && zoom.y === 0
+  const { maxX, maxY } = getPreviewPanBounds(zoom.scale)
+  zoom.x = Math.max(-maxX, Math.min(maxX, Math.round(zoom.x)))
+  zoom.y = Math.max(-maxY, Math.min(maxY, Math.round(zoom.y)))
+}
+
+function applyPreviewZoom() {
+  const zoom = state.previewZoom
+  clampPreviewPan()
+  const isZoomed = zoom.scale > 1.01
+  const transformValue = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`
+  ;[refs.previewSingleImage, refs.previewCompareSourceImage, refs.previewCompareResultImage]
+    .filter(Boolean)
+    .forEach((img) => {
+      img.style.transform = transformValue
+      img.classList.toggle("is-zoomed", isZoomed)
+    })
+  refs.previewSinglePane?.querySelector?.(".preview-modal-single-wrap")?.classList.toggle("is-zoomed", isZoomed)
+  refs.previewComparePane?.querySelectorAll?.(".preview-modal-compare-frame")?.forEach((frame) => {
+    frame.classList.toggle("is-zoomed", isZoomed)
+  })
+  refs.previewZoomOutButton.disabled = !isZoomed
+  refs.previewZoomResetButton.disabled = !isZoomed && zoom.x === 0 && zoom.y === 0
 }
 
 function isLikelyLongImageAsset(asset = state.lastResultImage) {
@@ -8772,12 +11244,25 @@ function isLikelyLongImageAsset(asset = state.lastResultImage) {
   return name.includes("1088x2240") || name.includes("2160x3840")
 }
 
-function changePreviewZoom(delta) {
-  const nextScale = Math.max(1, Math.min(4, Number((state.previewZoom.scale + delta).toFixed(2))))
-  state.previewZoom.scale = nextScale
+function changePreviewZoom(delta, { alignTopIfFreshZoom = false } = {}) {
+  const previousScale = state.previewZoom.scale || 1
+  const nextScale = Math.max(1, Math.min(4, Number((previousScale + delta).toFixed(2))))
   if (nextScale <= 1.01) {
+    state.previewZoom.scale = 1
     state.previewZoom.x = 0
     state.previewZoom.y = 0
+    applyPreviewZoom()
+    return
+  }
+  const ratio = nextScale / previousScale
+  state.previewZoom.scale = nextScale
+  if (alignTopIfFreshZoom && previousScale <= 1.01) {
+    const { maxY } = getPreviewPanBounds(nextScale)
+    state.previewZoom.x = 0
+    state.previewZoom.y = maxY
+  } else {
+    state.previewZoom.x *= ratio
+    state.previewZoom.y *= ratio
   }
   applyPreviewZoom()
 }
@@ -8785,10 +11270,15 @@ function changePreviewZoom(delta) {
 function stopPreviewDrag() {
   state.previewZoom.dragging = false
   refs.previewSinglePane?.classList.remove("is-dragging")
+  refs.previewComparePane?.classList.remove("is-dragging")
+  refs.previewSinglePane?.querySelector?.(".preview-modal-single-wrap")?.classList.remove("is-dragging")
+  refs.previewComparePane?.querySelectorAll?.(".preview-modal-compare-frame")?.forEach((frame) => {
+    frame.classList.remove("is-dragging")
+  })
 }
 
 function startPreviewDrag(event) {
-  if (state.preview.mode === "compare" || state.previewZoom.scale <= 1.01 || event.button !== 0) {
+  if (state.previewZoom.scale <= 1.01 || event.button !== 0) {
     return
   }
   event.preventDefault()
@@ -8798,6 +11288,11 @@ function startPreviewDrag(event) {
   state.previewZoom.startX = state.previewZoom.x
   state.previewZoom.startY = state.previewZoom.y
   refs.previewSinglePane?.classList.add("is-dragging")
+  refs.previewComparePane?.classList.add("is-dragging")
+  refs.previewSinglePane?.querySelector?.(".preview-modal-single-wrap")?.classList.add("is-dragging")
+  refs.previewComparePane?.querySelectorAll?.(".preview-modal-compare-frame")?.forEach((frame) => {
+    frame.classList.add("is-dragging")
+  })
 }
 
 function movePreviewDrag(event) {
@@ -8811,14 +11306,17 @@ function movePreviewDrag(event) {
 }
 
 function handlePreviewWheel(event) {
-  if (state.preview.mode === "compare") {
-    return
-  }
-  if (!(event.ctrlKey || event.metaKey)) {
-    return
-  }
   event.preventDefault()
-  changePreviewZoom(event.deltaY < 0 ? 0.2 : -0.2)
+  event.stopPropagation()
+  if (event.ctrlKey || event.metaKey) {
+    changePreviewZoom(event.deltaY < 0 ? 0.2 : -0.2)
+    return
+  }
+  if (state.previewZoom.scale > 1.01) {
+    state.previewZoom.x -= event.deltaX
+    state.previewZoom.y -= event.deltaY
+    applyPreviewZoom()
+  }
 }
 
 function getPreviewItem(target) {
@@ -8866,8 +11364,19 @@ function renderPreviewModal() {
     return
   }
 
-  refs.previewModalTitle.textContent = "编辑前后对比"
-  refs.previewModalMeta.textContent = "左侧是本次编辑前的输入图，右侧是本次输出图。"
+  const isItineraryCompare = state.lastResultMode === "itinerary"
+  refs.previewModalTitle.textContent = isItineraryCompare ? "真实 GIS 蓝图与高定成图对比" : "编辑前后对比"
+  refs.previewModalMeta.textContent = isItineraryCompare
+    ? "左侧是程序锁定的真实 Web Mercator 地理蓝图，右侧是 AI 高定精修手绘路线图。"
+    : "左侧是本次编辑前的输入图，右侧是本次输出图。"
+  const srcLabelEl = document.querySelector("#previewCompareSourceLabel")
+  const resLabelEl = document.querySelector("#previewCompareResultLabel")
+  if (srcLabelEl) {
+    srcLabelEl.textContent = isItineraryCompare ? "真实 GIS 蓝图" : (state.lastResultMode === "variant" ? "延展前" : "编辑前")
+  }
+  if (resLabelEl) {
+    resLabelEl.textContent = isItineraryCompare ? "高定手绘成图" : (state.lastResultMode === "variant" ? "延展后" : "编辑后")
+  }
   refs.previewCompareSourceImage.src = getAssetDisplaySrc(state.currentComparisonSource)
   refs.previewCompareResultImage.src = state.resultPreview.src
 }
@@ -8878,17 +11387,21 @@ function openPreview(target = "result", mode = "single") {
     return
   }
 
+  prepareModalOpen()
   state.preview.target = target
   state.preview.mode = mode
   resetPreviewZoom()
-  if (mode === "cinema") {
-    state.previewZoom.scale = isLikelyLongImageAsset() ? 1.35 : 1.2
-  }
   renderPreviewModal()
   refs.previewModal.classList.remove("hidden")
   refs.previewModal.setAttribute("aria-hidden", "false")
-  document.body.classList.add("modal-open")
+  syncModalOpenState()
+  if (mode === "cinema") {
+    state.previewZoom.scale = isLikelyLongImageAsset() ? 1.35 : 1.2
+    const { maxY } = getPreviewPanBounds(state.previewZoom.scale)
+    state.previewZoom.y = maxY
+  }
   applyPreviewZoom()
+  window.setTimeout(() => refs.closePreviewButton?.focus(), 0)
 }
 
 function clearResult() {
@@ -9168,6 +11681,13 @@ function candidateAsset(candidate, payload, index) {
     originalSavedUrl,
     originalFileUrl: originalSavedUrl,
     originalSavedPath,
+    itineraryId: String(
+      candidate.itinerary_id
+      || metadata.itinerary_id
+      || payload.itinerary_id
+      || payload.metadata?.itinerary_id
+      || ""
+    ).trim(),
     origin: "result",
     description: canViewExecutionDetails() && payload.model
       ? `候选 ${index + 1} · ${payload.model}`
@@ -9208,7 +11728,12 @@ function setDownloadAvailable(href, filename, options = {}) {
   if (!refs.downloadButton) {
     return
   }
-  refs.downloadButton.href = href
+  const safeHref = sanitizeDownloadHref(href)
+  if (!safeHref) {
+    setDownloadDisabled()
+    return
+  }
+  refs.downloadButton.href = safeHref
   refs.downloadButton.classList.remove("disabled-link")
   refs.downloadButton.setAttribute("aria-disabled", "false")
   refs.downloadButton.classList.toggle("download-ready-logo", Boolean(options.logoReady))
@@ -9278,6 +11803,8 @@ function updateResultActionSurface() {
   refs.hoverVariantButton && (refs.hoverVariantButton.disabled = !hasImage || sharedResult)
   refs.inspectLongImageButton && (refs.inspectLongImageButton.disabled = !hasResult)
   refs.hoverShareButton && (refs.hoverShareButton.disabled = !selectedGeneratedImageId() || sharedResult)
+  refs.proShareResultButton && (refs.proShareResultButton.disabled = !selectedGeneratedImageId() || sharedResult)
+  refs.proMoreActionsButton && (refs.proMoreActionsButton.disabled = !hasResult)
   refs.showVersionsButton && (refs.showVersionsButton.disabled = !selectedGeneratedImageId())
   if (!hasResult) {
     refs.versionHistoryPanel?.classList.add("hidden")
@@ -9343,6 +11870,8 @@ function selectResultCandidate(index, { persist = true } = {}) {
   }
   setGalleryEditorMeta(candidate)
   updateSelectedCandidateStorageText(candidate)
+  const candidateActualSize = formatActualSize(candidate)
+  setResultSizeWarning(resolveSizeMismatchWarning(candidate, candidateActualSize))
   renderResultCandidates()
   updateFeedbackPanelVisibility()
   updatePreviewAvailability()
@@ -9420,7 +11949,7 @@ function applyPrimaryResultCandidate(firstCandidate, payload, imageSource, durat
     mode: payload.mode || null,
   }
   state.lastResultImage = cloneImageAsset(firstCandidate.asset)
-  refs.resultTiming.textContent = `请求耗时 ${durationMs.toFixed(1)} ms`
+  refs.resultTiming.textContent = `请求耗时 ${formatHumanDurationMs(durationMs)}`
   if (firstCandidate.logo_preserved) {
     refs.resultStorage.textContent = firstCandidate.saved_image_path
       ? `已有官方 LOGO 已保留 · 已落盘到 ${firstCandidate.saved_image_path}${actualSize ? ` · 实际尺寸 ${actualSize}` : ""}`
@@ -9446,12 +11975,41 @@ function applyPrimaryResultCandidate(firstCandidate, payload, imageSource, durat
   )
 }
 
+function resolvePayloadProductId(payload) {
+  if (!payload || typeof payload !== "object") {
+    return ""
+  }
+  const recipeId = String(payload.recipe_id || payload.metadata?.recipe_id || "").trim()
+  if (
+    recipeId === "vehicle-guide-poster"
+    || (payload.mode === "itinerary" && ["responses-itinerary-artwork", "program-itinerary-map"].includes(payload.transport))
+  ) {
+    return ""
+  }
+  const firstCandidate = Array.isArray(payload.images) ? payload.images[0] : null
+  const candidateMeta = firstCandidate?.metadata && typeof firstCandidate.metadata === "object"
+    ? firstCandidate.metadata
+    : {}
+  return String(
+    payload.itinerary_id
+    || payload.metadata?.itinerary_id
+    || firstCandidate?.itinerary_id
+    || candidateMeta.itinerary_id
+    || ""
+  ).trim()
+}
+
 async function composeLogoOverlayAfterDisplay(payload, durationMs, resultGenerationSeq, sourceCanvasSize = null) {
   try {
+    const productId = resolvePayloadProductId(payload)
     const composedCandidates = await composeLogoOverlayForCandidates(
       state.resultCandidates,
       true,
       sourceCanvasSize,
+      {
+        renderProductIdOverlay: Boolean(productId),
+        productId,
+      },
     )
     if (!composedCandidates.length || state.activeRequestController || resultGenerationSeq !== state.resultGenerationSeq) {
       return
@@ -9472,6 +12030,9 @@ async function composeLogoOverlayAfterDisplay(payload, durationMs, resultGenerat
       : selectedCandidate.logo_final_persisted
         ? "成品已保存"
         : "本地已贴图"
+    if (selectedCandidate.logo_final_persisted && state.currentUser) {
+      void refreshGallery()
+    }
     scheduleWorkspacePersist()
   } catch (error) {
     if (resultGenerationSeq !== state.resultGenerationSeq) {
@@ -9545,9 +12106,14 @@ async function setResult(payload, durationMs, requestSource = null) {
   if (state.lastResultImage && (isTransformMode || payload.mode === "generate")) {
     invalidateLatestFileReadChannel(FILE_READ_CHANNELS.editImage)
   }
-  if (isTransformMode && getAssetDisplaySrc(requestSource)) {
+  if ((isTransformMode || payload.mode === "itinerary") && getAssetDisplaySrc(requestSource)) {
     state.currentComparisonSource = cloneImageAsset(requestSource)
-    applySourcePreview(requestSource, payload.mode === "variant" ? "延展前" : "编辑前")
+    const sourceLabel = payload.mode === "variant"
+      ? "延展前"
+      : payload.mode === "itinerary"
+        ? "真实 GIS 蓝图"
+        : "编辑前"
+    applySourcePreview(requestSource, sourceLabel)
 
     if (state.lastResultImage) {
       const followupSource = modelInputAssetForLogoWorkflow(state.lastResultImage)
@@ -9744,9 +12310,11 @@ function renderHistory() {
       } else if (item.mode === "generate" || item.mode === "variant" || item.mode === "reference") {
         setMode("generate")
         setGenerateIntent(item.mode === "variant" ? "variant" : "fresh")
+        detachProGlobalTemplate({ keepPrompt: false })
         refs.generatePromptInput.value = item.prompt
         setGenerateSize(item.size || state.serverConfig.default_size || "1024x1024")
         updatePromptCounters()
+        updateWishfulPromptGuardUI()
         refs.generatePromptInput.focus()
       } else {
         setMode("edit")
@@ -10299,6 +12867,30 @@ async function loadCompanyLogoCanvas() {
   return state.companyLogoCanvas
 }
 
+async function loadOfficialLogoCanvases() {
+  if (state.officialLogoCanvases) {
+    return state.officialLogoCanvases
+  }
+  const entries = await Promise.all(
+    Object.values(OFFICIAL_LOGO_VARIANTS).map(async (variant) => {
+      try {
+        const image = await loadImageElement(variant.url, `无法读取官方 LOGO（${variant.key}）。`)
+        return [variant.key, createOfficialLogoCanvas(image)]
+      } catch (_error) {
+        return null
+      }
+    }),
+  )
+  const loaded = Object.fromEntries(entries.filter(Boolean))
+  const fallbackCanvas = await loadCompanyLogoCanvas()
+  loaded.legacy = fallbackCanvas
+  if (!loaded["standard-black"]) {
+    loaded["standard-black"] = fallbackCanvas
+  }
+  state.officialLogoCanvases = loaded
+  return loaded
+}
+
 function companyLogoCandidatePlacements(canvas, logoCanvas) {
   const targetWidth = Math.round(
     Math.min(
@@ -10307,10 +12899,14 @@ function companyLogoCandidatePlacements(canvas, logoCanvas) {
     ),
   )
   const targetHeight = Math.max(1, Math.round(targetWidth * (logoCanvas.height / logoCanvas.width)))
+  const minHalfHeightMargin = Math.ceil(targetHeight * 0.5)
   const margin = Math.round(
-    Math.min(
-      COMPANY_LOGO_MAX_MARGIN,
-      Math.max(COMPANY_LOGO_MIN_MARGIN, Math.min(canvas.width, canvas.height) * COMPANY_LOGO_MARGIN_RATIO),
+    Math.max(
+      minHalfHeightMargin,
+      Math.min(
+        COMPANY_LOGO_MAX_MARGIN,
+        Math.max(COMPANY_LOGO_MIN_MARGIN, Math.min(canvas.width, canvas.height) * COMPANY_LOGO_MARGIN_RATIO),
+      ),
     ),
   )
   const candidates = [
@@ -10329,7 +12925,7 @@ function companyLogoDetectionPlacements(canvas, logoCanvas, sourceCanvasSize = n
   return scaleLogoDetectionPlacements(sourcePlacements, sourceCanvasSize, canvas)
 }
 
-function calculateLogoPlacement(canvas, logoCanvas) {
+function calculateLogoPlacement(canvas, logoCanvas, options = {}) {
   const candidates = companyLogoCandidatePlacements(canvas, logoCanvas)
 
   const ctx = canvas.getContext("2d")
@@ -10338,7 +12934,7 @@ function calculateLogoPlacement(canvas, logoCanvas) {
   }
   const scoredCandidates = candidates.map((placement) => ({
     placement,
-    score: calculateLogoPlacementScore(ctx, canvas, placement),
+    score: calculateLogoPlacementScore(ctx, canvas, placement, options),
   }))
   return chooseLogoPlacement(scoredCandidates) || candidates[0]
 }
@@ -10381,24 +12977,29 @@ function resizeCanvasHighQuality(sourceCanvas, targetWidth, targetHeight) {
   return finalCanvas
 }
 
-function findExistingOfficialLogo(canvas, logoCanvas, sourceCanvasSize = null) {
+function findExistingOfficialLogo(canvas, logoCanvasOrMap, sourceCanvasSize = null) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true })
   if (!ctx) {
     return null
   }
+  const candidateLogoCanvases = logoCanvasOrMap && typeof logoCanvasOrMap.width === "number"
+    ? [["legacy", logoCanvasOrMap]]
+    : Object.entries(logoCanvasOrMap || {}).filter(([, item]) => item && typeof item.width === "number")
   let bestMatch = null
-  for (const placement of companyLogoDetectionPlacements(canvas, logoCanvas, sourceCanvasSize)) {
-    const scaledLogoCanvas = resizeCanvasHighQuality(logoCanvas, placement.width, placement.height)
-    const scaledLogoCtx = scaledLogoCanvas.getContext("2d", { willReadFrequently: true })
-    if (!scaledLogoCtx) {
-      continue
-    }
-    const match = calculateOfficialLogoPixelMatch(
-      ctx.getImageData(placement.x, placement.y, placement.width, placement.height),
-      scaledLogoCtx.getImageData(0, 0, placement.width, placement.height),
-    )
-    if (!bestMatch || match.score > bestMatch.score) {
-      bestMatch = { ...match, placement }
+  for (const [variantKey, logoCanvas] of candidateLogoCanvases) {
+    for (const placement of companyLogoDetectionPlacements(canvas, logoCanvas, sourceCanvasSize)) {
+      const scaledLogoCanvas = resizeCanvasHighQuality(logoCanvas, placement.width, placement.height)
+      const scaledLogoCtx = scaledLogoCanvas.getContext("2d", { willReadFrequently: true })
+      if (!scaledLogoCtx) {
+        continue
+      }
+      const match = calculateOfficialLogoPixelMatch(
+        ctx.getImageData(placement.x, placement.y, placement.width, placement.height),
+        scaledLogoCtx.getImageData(0, 0, placement.width, placement.height),
+      )
+      if (!bestMatch || match.score > bestMatch.score) {
+        bestMatch = { ...match, placement, variantKey }
+      }
     }
   }
   if (
@@ -10411,34 +13012,38 @@ function findExistingOfficialLogo(canvas, logoCanvas, sourceCanvasSize = null) {
   return bestMatch
 }
 
-async function applyLogoOverlayToDataUrl(dataUrl, sourceCanvasSize = null) {
+async function applyLogoOverlayToDataUrl(dataUrl, sourceCanvasSize = null, options = {}) {
   if (!dataUrl) {
     return null
   }
 
-  const [baseImage, logoCanvas] = await Promise.all([
+  const [baseImage, officialLogoCanvases] = await Promise.all([
     loadImageElement(dataUrl, "无法读取上游返回图片。"),
-    loadCompanyLogoCanvas(),
+    loadOfficialLogoCanvases(),
   ])
+  const baseLogoCanvas = officialLogoCanvases["standard-black"] || officialLogoCanvases.legacy
+  const hasDarkVariant = Boolean(officialLogoCanvases["standard-white"] || officialLogoCanvases["compact-white"])
   const width = baseImage.naturalWidth || baseImage.width
   const height = baseImage.naturalHeight || baseImage.height
   const canvas = document.createElement("canvas")
   canvas.width = width
   canvas.height = height
-  const ctx = canvas.getContext("2d")
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })
   if (!ctx) {
     throw new Error("当前浏览器无法合成 LOGO。")
   }
 
   ctx.drawImage(baseImage, 0, 0, width, height)
-  const existingLogo = findExistingOfficialLogo(canvas, logoCanvas, sourceCanvasSize)
+  const existingLogo = findExistingOfficialLogo(canvas, officialLogoCanvases, sourceCanvasSize)
   if (existingLogo) {
     return {
       dataUrl,
       width,
       height,
+      logoSource: OFFICIAL_LOGO_VARIANTS[existingLogo.variantKey]?.url || COMPANY_LOGO_NAME,
       placement: {
         ...existingLogo.placement,
+        variantKey: existingLogo.variantKey || "standard-black",
         textColor: "original",
       },
       preserved: true,
@@ -10447,16 +13052,48 @@ async function applyLogoOverlayToDataUrl(dataUrl, sourceCanvasSize = null) {
       comparedPixels: existingLogo.comparedPixels,
     }
   }
-  const placement = calculateLogoPlacement(canvas, logoCanvas)
-  const scaledLogoCanvas = resizeCanvasHighQuality(logoCanvas, placement.width, placement.height)
+  const initialPlacement = calculateLogoPlacement(canvas, baseLogoCanvas, {
+    allowDarkVariant: hasDarkVariant,
+  })
+  const averageLuminance = analyzePlacementLuminance(ctx, initialPlacement)
+  const selectedVariant = selectOfficialLogoVariant({
+    averageLuminance,
+    canvasWidth: width,
+    canvasHeight: height,
+    compactPreferred: Boolean(options?.compactPreferred),
+  })
+  const selectedLogoCanvas = officialLogoCanvases[selectedVariant.key] || baseLogoCanvas
+  const placement = calculateLogoPlacement(canvas, selectedLogoCanvas, {
+    allowDarkVariant: hasDarkVariant,
+  })
+  const clearance = validateLogoHalfHeightClearance(width, height, placement)
+  const scaledLogoCanvas = resizeCanvasHighQuality(selectedLogoCanvas, placement.width, placement.height)
   ctx.drawImage(scaledLogoCanvas, placement.x, placement.y)
+
+  if (options?.renderProductIdOverlay && options?.productId) {
+    const idSpec = resolveProductIdOverlaySpec(ctx, width, height, placement, options.productId)
+    if (idSpec) {
+      ctx.save()
+      ctx.font = `${idSpec.fontWeight} ${idSpec.fontSize}px ${idSpec.fontFamily}`
+      ctx.fillStyle = idSpec.fillStyle
+      ctx.textAlign = "right"
+      ctx.textBaseline = "middle"
+      ctx.fillText(idSpec.text, idSpec.x, idSpec.y)
+      ctx.restore()
+    }
+  }
+
   return {
     dataUrl: canvas.toDataURL(COMPANY_LOGO_MIME),
     width,
     height,
+    logoSource: selectedVariant.url || COMPANY_LOGO_NAME,
     placement: {
       ...placement,
-      textColor: "original",
+      variantKey: selectedVariant.key,
+      averageLuminance: Math.round(averageLuminance),
+      halfHeightClearanceOk: clearance.compliant,
+      textColor: selectedVariant.tone === "white" ? "official-white" : "original",
     },
   }
 }
@@ -10471,7 +13108,7 @@ async function persistFinalLogoImage(candidate, asset, composed, composedName) {
     source_saved_image_path: candidate.saved_image_path || asset.savedPath || asset.originalSavedPath || "",
     source_saved_image_url: candidate.saved_image_url || asset.savedUrl || asset.originalSavedUrl || "",
     logo_overlay_applied: true,
-    logo_overlay_source: COMPANY_LOGO_NAME,
+    logo_overlay_source: composed.logoSource || COMPANY_LOGO_NAME,
     logo_text_color: composed.placement?.textColor || "original",
     image: {
       name: composedName,
@@ -10482,7 +13119,12 @@ async function persistFinalLogoImage(candidate, asset, composed, composedName) {
   return response.image || null
 }
 
-async function composeLogoOverlayForCandidates(candidates, logoRequested, sourceCanvasSize = null) {
+async function composeLogoOverlayForCandidates(
+  candidates,
+  logoRequested,
+  sourceCanvasSize = null,
+  overlayOptions = {},
+) {
   if (!logoRequested) {
     refs.logoComposeStatus.textContent = "未启用"
     return candidates
@@ -10494,6 +13136,7 @@ async function composeLogoOverlayForCandidates(candidates, logoRequested, source
     source: COMPANY_LOGO_NAME,
     placement: "top-left",
     alphaMode: "official-transparent-png",
+    productId: overlayOptions?.productId || "",
   })
 
   const composedCandidates = []
@@ -10504,7 +13147,7 @@ async function composeLogoOverlayForCandidates(candidates, logoRequested, source
       continue
     }
     const sourceDataUrl = asset.dataUrl || await ensureAssetDataUrl(asset)
-    const composed = await applyLogoOverlayToDataUrl(sourceDataUrl, sourceCanvasSize)
+    const composed = await applyLogoOverlayToDataUrl(sourceDataUrl, sourceCanvasSize, overlayOptions)
     if (!composed) {
       composedCandidates.push(candidate)
       continue
@@ -10658,7 +13301,10 @@ async function ensureAssetDataUrl(asset) {
     throw new Error("当前没有可编辑图片。先生成一张图，或手动上传一张图片。")
   }
 
-  const response = await fetch(assetSource)
+  const response = await fetch(assetSource, {
+    credentials: "same-origin",
+    headers: typeof proxyTokenHeaders === "function" ? proxyTokenHeaders() : {},
+  })
   if (!response.ok) {
     throw new Error("无法读取已保存的图片文件。")
   }
@@ -10704,14 +13350,42 @@ async function useMaskFile(file, { commitGuard = null } = {}) {
   validateClientImageFile(file)
 
   const dataUrl = await fileToDataURL(file)
+  const maskImg = await loadImageElement(dataUrl, "无法解码这张 mask 图片。")
+  const width = maskImg.naturalWidth || maskImg.width
+  const height = maskImg.naturalHeight || maskImg.height
+  const checkCanvas = document.createElement("canvas")
+  checkCanvas.width = width
+  checkCanvas.height = height
+  const checkCtx = checkCanvas.getContext("2d", { willReadFrequently: true })
+  if (checkCtx) {
+    checkCtx.drawImage(maskImg, 0, 0, width, height)
+    const imgData = checkCtx.getImageData(0, 0, width, height)
+    let hasTransparent = false
+    for (let i = 3; i < imgData.data.length; i += 4) {
+      if (imgData.data[i] < 250) {
+        hasTransparent = true
+        break
+      }
+    }
+    if (!hasTransparent) {
+      throw new Error("Mask 图片必须包含透明区域（Alpha 通道），透明部分才会被重新生成。")
+    }
+  }
+  if (state.editImage?.width && state.editImage?.height) {
+    if (width !== state.editImage.width || height !== state.editImage.height) {
+      throw new Error(`Mask 尺寸（${width}×${height}）必须与待编辑原图（${state.editImage.width}×${state.editImage.height}）一致。`)
+    }
+  }
   commitGuard?.()
   setEditMaskImage(
     {
       name: file.name,
       type: file.type,
       dataUrl,
+      width,
+      height,
       origin: "mask",
-      description: `${file.name} · ${formatFileSize(file.size)}`,
+      description: `${file.name} · ${width}×${height} · ${formatFileSize(file.size)}`,
     },
     { preserveLatestFileRead: true },
   )
@@ -10898,6 +13572,7 @@ async function submitVariantGenerate({ resetLog = true } = {}) {
       return
     }
     appendDebugLine("延展请求失败", { error: error.message })
+    void refreshGenerationJobs()
     if (error.cancelled && restorePendingResultAfterCancellation()) {
       setStatusMessage("已中断生成，上一张结果已保留。")
     } else {
@@ -10943,7 +13618,7 @@ async function submitGenerate() {
     refs.generatePromptInput.focus()
     return
   }
-  if (refs.itineraryIdEnabled?.checked && !itineraryId) {
+  if (state.uiMode !== "simple" && refs.itineraryIdEnabled?.checked && !itineraryId) {
     appendDebugLine("参数校验失败：行程 ID 为空")
     setError("已勾选行程 ID，请填写 ID，或取消勾选。")
     refs.itineraryIdInput?.focus()
@@ -11127,6 +13802,7 @@ async function submitGenerate() {
       return
     }
     appendDebugLine("生成请求失败", { error: error.message })
+    void refreshGenerationJobs()
     if (error.cancelled && restorePendingResultAfterCancellation()) {
       setStatusMessage("已中断生成，上一张结果已保留。")
     } else {
@@ -11149,7 +13825,10 @@ async function submitEdit() {
   let prompt = refs.editPromptInput.value
   const settings = getSettings()
   const logoRequested = shouldUseCompanyLogo()
-  const itineraryId = getExplicitItineraryId()
+  const isCleanPlateEdit = state.uiMode === "simple"
+    && state.simpleSceneId === "image-edit"
+    && state.simpleDraft?.values?.edit_intent === "clean-plate"
+  const itineraryId = isCleanPlateEdit ? "" : String(state.editImage?.itineraryId || "").trim()
   let confirmedPrompt = ""
   let size
   let imageOptions
@@ -11278,6 +13957,7 @@ async function submitEdit() {
       return
     }
     appendDebugLine("编辑请求失败", { error: error.message })
+    void refreshGenerationJobs()
     if (error.cancelled && restorePendingResultAfterCancellation()) {
       setStatusMessage("已中断生成，上一张结果已保留。")
     } else {
@@ -11298,7 +13978,6 @@ function workspaceHasDraftContent() {
     refs.generatePromptInput?.value.trim()
     || refs.editPromptInput?.value.trim()
     || simpleDraftHasContent()
-    || Object.values(creativeBriefSnapshot()).some(Boolean)
     || state.lastResultImage
     || state.resultPreview?.src
     || state.editImage
@@ -11306,6 +13985,9 @@ function workspaceHasDraftContent() {
     || state.generateReferenceImage
     || state.styleReferenceImage
     || state.materialReferenceImage
+    || state.simpleTplReferenceImage
+    || state.proGlobalTpl.activeId
+    || state.simpleGlobalTpl.activeId
     || (itineraryTitle
       && ![DEFAULT_ITINERARY_TITLE, SANITIZED_ITINERARY_EXAMPLE_TITLE].includes(itineraryTitle))
     || (itinerarySubtitle
@@ -11319,7 +14001,6 @@ function workspaceHasDraftContent() {
 function confirmClearGenerateForm() {
   if (
     (refs.generatePromptInput?.value.trim()
-      || Object.values(creativeBriefSnapshot()).some(Boolean)
       || state.generateReferenceImage
       || state.styleReferenceImage
       || state.materialReferenceImage)
@@ -11341,17 +14022,14 @@ function confirmClearEditForm() {
 }
 
 function clearGenerateForm() {
+  detachProGlobalTemplate({ keepPrompt: false })
   refs.generatePromptInput.value = ""
-  refs.generateModelInput.value = state.serverConfig.default_model || "gpt-image-2.5-sunburst"
-  restoreCreativeBrief({})
+  refs.generateModelInput.value = state.serverConfig.default_model || "gpt-image-2.6-sunburst"
   clearGenerateReferenceImage()
   setGenerateSize(state.serverConfig.default_size || "auto")
-  refs.qualitySelect.value = "high"
-  refs.backgroundSelect.value = "auto"
-  refs.outputFormatSelect.value = "png"
-  refs.outputCompressionInput.value = "100"
-  refs.moderationSelect.value = "auto"
-  refs.generateSampleCountInput.value = ""
+  refs.generateSampleCountInput.value = "1"
+  syncSampleSegmentedButtons()
+  updateWishfulPromptGuardUI()
   refs.logoOverlayEnabled.checked = true
   if (refs.itineraryIdEnabled) {
     refs.itineraryIdEnabled.checked = false
@@ -11428,16 +14106,21 @@ function startVariantFromResult() {
 }
 
 async function handleClipboardPaste(event) {
-  const simplePaste = state.uiMode === "simple"
-  if (!simplePaste && state.activeMode !== "edit") {
-    return
-  }
-  // 聊天/反馈等弹窗打开时，用户是想往弹窗里贴图，不能被这里
-  // 截走去替换编辑源图。
+  // 聊天/反馈等弹窗打开时，用户是想往弹窗里贴图，不能被这里截走
   if (document.body.classList.contains("modal-open") || document.body.classList.contains("auth-gate")) {
     return
   }
   if (state.isBusy) {
+    return
+  }
+  // 焦点在文本输入框且剪贴板带有纯文本（例如从飞书/Excel复制单元格含截图），优先放行原生文本粘贴
+  const plainText = event.clipboardData?.getData?.("text/plain") || ""
+  if (isTypingElement(event.target) && plainText.trim()) {
+    return
+  }
+
+  const simplePaste = state.uiMode === "simple"
+  if (!simplePaste && !["edit", "generate", "promo"].includes(state.activeMode)) {
     return
   }
 
@@ -11452,14 +14135,43 @@ async function handleClipboardPaste(event) {
     return
   }
 
-  event.preventDefault()
   if (simplePaste) {
+    if (state.simpleDraft.view === "global-template") {
+      event.preventDefault()
+      await handleSimpleTplRefFile(file)
+      return
+    }
     const recipe = simpleSceneRecipe()
     const imageField = recipe?.scene_card?.fields?.find((field) => field.kind === "image")
-    if (recipe && imageField && state.simpleDraft.view === "form") {
+    if (state.simpleDraft.view === "form") {
+      if (!recipe || !imageField) {
+        return
+      }
+      event.preventDefault()
       await useSimpleImageFieldFile(recipe, imageField, file)
-    } else {
-      await handleSimpleEditImageFile(file)
+      return
+    }
+    event.preventDefault()
+    await handleSimpleEditImageFile(file)
+    return
+  }
+
+  event.preventDefault()
+  if (state.activeMode === "promo") {
+    await usePromoUploadedFile(file)
+    return
+  }
+  if (state.activeMode === "generate") {
+    const isStyleFocus = refs.styleReferenceDropzone?.contains(document.activeElement)
+    const channel = isStyleFocus ? FILE_READ_CHANNELS.styleReference : FILE_READ_CHANNELS.materialReference
+    const handler = isStyleFocus ? useStyleReferenceFile : useMaterialReferenceFile
+    try {
+      const applied = await runLatestFileRead(channel, file, handler)
+      if (applied) {
+        setError("")
+      }
+    } catch (error) {
+      setError(error.message, error.details)
     }
     return
   }
@@ -11474,8 +14186,21 @@ async function handleClipboardPaste(event) {
 }
 
 function bindPreviewTrigger(element, target) {
-  element.addEventListener("click", () => openPreview(target, "single"))
+  const isNestedInteractive = (event) => (
+    event.target instanceof Element
+    && event.target !== element
+    && Boolean(event.target.closest("button, a, #resultHoverActions, #generationOverlay"))
+  )
+  element.addEventListener("click", (event) => {
+    if (isNestedInteractive(event)) {
+      return
+    }
+    openPreview(target, "single")
+  })
   element.addEventListener("keydown", (event) => {
+    if (isNestedInteractive(event)) {
+      return
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
       openPreview(target, "single")
@@ -11567,18 +14292,81 @@ function bindEvents() {
   refs.passwordResetRequestForm?.addEventListener("submit", submitPasswordResetRequest)
   refs.cancelPasswordResetRequestButton?.addEventListener("click", leavePasswordResetRequest)
   refs.passwordResetConfirmForm?.addEventListener("submit", submitPasswordResetConfirm)
-  refs.cancelPasswordResetConfirmButton?.addEventListener("click", () => enterAuthGate("login"))
-  refs.logoutButton?.addEventListener("click", logout)
+  refs.cancelPasswordResetConfirmButton?.addEventListener("click", () => {
+    state.passwordResetToken = ""
+    try {
+      const cleanUrl = new URL(window.location.href)
+      if (cleanUrl.searchParams.has("reset_token")) {
+        cleanUrl.searchParams.delete("reset_token")
+        window.history.replaceState(null, "", `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`)
+      }
+    } catch {
+      // Ignore malformed location URLs in non-standard environments.
+    }
+    enterAuthGate("login")
+  })
+  refs.logoutButton?.addEventListener("click", () => {
+    closeAccountDropdownMenu()
+    void logout()
+  })
+  refs.accountMenuTrigger?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    toggleAccountDropdownMenu()
+  })
+  refs.openAdminConsoleButton?.addEventListener("click", () => {
+    void openAdminConsoleModal("users")
+  })
+  refs.openAdminQuickButton?.addEventListener("click", () => {
+    void openAdminConsoleModal("users")
+  })
+  refs.connectionSettingsLink?.addEventListener("click", (event) => {
+    event.preventDefault()
+    void openAdminConsoleModal("models")
+  })
+  refs.closeAdminConsoleButton?.addEventListener("click", closeAdminConsoleModal)
+  refs.adminConsoleBackdrop?.addEventListener("click", closeAdminConsoleModal)
+  refs.adminConsoleTabButtons?.forEach((button) => {
+    button.addEventListener("click", () => {
+      switchAdminConsoleTab(button.dataset.adminTab || "users")
+    })
+  })
+  refs.adminUserSearchInput?.addEventListener("input", () => {
+    renderAdminUsers(state.adminUsersCache)
+  })
+  refs.adminOrgUserSelect?.addEventListener("change", () => {
+    if (refs.adminOrgUserIdInput) {
+      refs.adminOrgUserIdInput.value = refs.adminOrgUserSelect.value || ""
+    }
+  })
+  refs.railTabButtons?.forEach((button) => {
+    button.addEventListener("click", () => {
+      setActiveRailTab(button.dataset.railTab || "gallery")
+    })
+  })
+  refs.editSizeStrategyInputs?.forEach((input) => {
+    input.addEventListener("change", () => {
+      if (input.checked) {
+        syncEditSizeFromStrategy()
+      }
+    })
+  })
   refs.adminCreateUserForm?.addEventListener("submit", submitAdminCreateUser)
   refs.refreshAdminUsersButton?.addEventListener("click", refreshAdminUsers)
   refs.adminOrgCreateForm?.addEventListener("submit", submitAdminOrgUnit)
   refs.adminUserOrgForm?.addEventListener("submit", submitAdminUserOrg)
   refs.adminGroupAnnouncementForm?.addEventListener("submit", submitAdminGroupAnnouncement)
-  refs.refreshAdminOrgButton?.addEventListener("click", refreshAdminOrgContext)
+  refs.refreshAdminOrgButton?.addEventListener("click", () => {
+    void refreshAdminOrgContext()
+  })
   refs.refreshFeedbackSummaryButton?.addEventListener("click", refreshFeedbackSummary)
   refs.refreshPasswordResetRequestsButton?.addEventListener("click", refreshPasswordResetRequests)
   refs.adminUsersList?.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null
+    const selectButton = target?.closest(".admin-select-user-button")
+    if (selectButton) {
+      selectAdminUserForOrg(selectButton.dataset.selectUserId)
+      return
+    }
     const button = target?.closest(".admin-delete-user-button")
     if (!button) {
       return
@@ -11650,6 +14438,7 @@ function bindEvents() {
   })
 
   refs.generateTab.addEventListener("click", () => setMode("generate"))
+  refs.promoTab?.addEventListener("click", () => setMode("promo"))
   refs.editTab.addEventListener("click", () => setMode("edit"))
   refs.itineraryTab?.addEventListener("click", () => setMode("itinerary"))
   refs.uiModeToggleButton?.addEventListener("click", () => {
@@ -11689,6 +14478,7 @@ function bindEvents() {
   refs.generateButton.addEventListener("click", submitGenerate)
   refs.editButton.addEventListener("click", submitEdit)
   refs.cancelRequestButton?.addEventListener("click", cancelActiveRequest)
+  refs.overlayCancelButton?.addEventListener("click", cancelActiveRequest)
   refs.clearGenerateButton.addEventListener("click", confirmClearGenerateForm)
   refs.clearEditButton.addEventListener("click", confirmClearEditForm)
   refs.continueEditButton.addEventListener("click", continueEditingFromResult)
@@ -11696,14 +14486,145 @@ function bindEvents() {
   refs.previewCompareButton.addEventListener("click", () => openPreview("result", "compare"))
   refs.showVersionsButton?.addEventListener("click", showImageVersions)
   refs.saveGroupAssetButton?.addEventListener("click", saveCurrentResultToGroupAssets)
-  refs.hoverContinueEditButton?.addEventListener("click", continueEditingFromResult)
-  refs.hoverVariantButton?.addEventListener("click", startVariantFromResult)
-  refs.inspectLongImageButton?.addEventListener("click", () => openPreview("result", "cinema"))
-  refs.hoverShareButton?.addEventListener("click", () => {
+  refs.hoverContinueEditButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    continueEditingFromResult()
+  })
+  refs.hoverVariantButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    startVariantFromResult()
+  })
+  refs.inspectLongImageButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    openPreview("result", "cinema")
+  })
+  refs.hoverShareButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
     if (selectedGeneratedImageId() && !currentResultIsShared()) {
       showSharePanel()
       refs.shareRecipientSearchInput?.focus()
     }
+  })
+  ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton, refs.promoCancelBgButton].forEach((btn) => {
+    btn?.addEventListener("click", cancelActiveRequest)
+  })
+
+  // Promo 1280x720 Interactive Composer Bindings
+  refs.promoSourceAiTab?.addEventListener("click", () => switchPromoSourceTab("ai"))
+  refs.promoSourceUploadTab?.addEventListener("click", () => switchPromoSourceTab("upload"))
+  refs.promoChipButtons?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (refs.promoBgPromptInput) {
+        refs.promoBgPromptInput.value = btn.dataset.promoChip || ""
+      }
+      syncPromoStateFromControls()
+    })
+  })
+  refs.promoGenerateBgButton?.addEventListener("click", () => {
+    void submitPromoGenerateBackground()
+  })
+  refs.promoUploadDropzone?.addEventListener("click", () => refs.promoUploadInput?.click())
+  refs.promoUploadDropzone?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault()
+      refs.promoUploadInput?.click()
+    }
+  })
+  ;["dragenter", "dragover"].forEach((evName) => {
+    refs.promoUploadDropzone?.addEventListener(evName, (event) => {
+      event.preventDefault()
+      refs.promoUploadDropzone.classList.add("dragging")
+    })
+  })
+  ;["dragleave", "dragend", "drop"].forEach((evName) => {
+    refs.promoUploadDropzone?.addEventListener(evName, (event) => {
+      event.preventDefault()
+      refs.promoUploadDropzone.classList.remove("dragging")
+      if (evName === "drop") {
+        const f = event.dataTransfer?.files?.[0]
+        if (f) void usePromoUploadedFile(f)
+      }
+    })
+  })
+  refs.promoUploadInput?.addEventListener("change", () => {
+    const f = refs.promoUploadInput.files?.[0]
+    refs.promoUploadInput.value = ""
+    if (f) void usePromoUploadedFile(f)
+  })
+  refs.promoTitleSizeRange?.addEventListener("input", () => {
+    if (refs.promoTitleSizeNumber) refs.promoTitleSizeNumber.value = refs.promoTitleSizeRange.value
+    syncPromoStateFromControls()
+  })
+  refs.promoSubtitleSizeRange?.addEventListener("input", () => {
+    if (refs.promoSubtitleSizeNumber) refs.promoSubtitleSizeNumber.value = refs.promoSubtitleSizeRange.value
+    syncPromoStateFromControls()
+  })
+  ;[
+    refs.promoBgPromptInput,
+    refs.promoCompositionSelect,
+    refs.promoBgZoomInput,
+    refs.promoScrimSelect,
+    refs.promoTitleInput,
+    refs.promoTitleSizeNumber,
+    refs.promoTitleFontSelect,
+    refs.promoTitleColorSelect,
+    refs.promoTitleAlignSelect,
+    refs.promoSubtitleInput,
+    refs.promoSubtitleSizeNumber,
+    refs.promoSubtitleFontSelect,
+    refs.promoCtaEnabled,
+    refs.promoCtaTextInput,
+    refs.promoCtaStyleSelect,
+    refs.promoCtaSizeNumber,
+    refs.promoCtaFontSelect,
+    refs.promoLogoPosSelect,
+    refs.promoLogoVariantSelect,
+    refs.promoLicensePosSelect,
+    refs.promoLicenseToneSelect,
+    refs.promoShowGuidesCheckbox,
+    refs.promoLinkGroupCheckbox,
+  ].forEach((el) => {
+    el?.addEventListener("input", syncPromoStateFromControls)
+    el?.addEventListener("change", syncPromoStateFromControls)
+  })
+  // Enforce hard clamp on change/blur so manual out-of-range values snap back immediately
+  ;[
+    [refs.promoTitleSizeNumber, clampTitleFontSize],
+    [refs.promoSubtitleSizeNumber, clampSubtitleFontSize],
+    [refs.promoCtaSizeNumber, clampCtaFontSize],
+  ].forEach(([el, clampFn]) => {
+    ;["change", "blur"].forEach((evName) => {
+      el?.addEventListener(evName, () => {
+        el.value = String(clampFn(el.value))
+        syncPromoStateFromControls()
+      })
+    })
+  })
+  refs.promoPresetLeftButton?.addEventListener("click", () => applyPromoLayoutPreset("left"))
+  refs.promoPresetCenterButton?.addEventListener("click", () => applyPromoLayoutPreset("center"))
+  refs.promoPresetRightButton?.addEventListener("click", () => applyPromoLayoutPreset("right"))
+  refs.promoDownloadJpgButton?.addEventListener("click", () => {
+    void downloadPromoJpgUnder500KB()
+  })
+  refs.promoSaveGalleryButton?.addEventListener("click", () => {
+    void savePromoToGallery()
+  })
+  refs.promoResetDefaultButton?.addEventListener("click", () => {
+    const prevBg = state.promoBackgroundAsset
+    state.promo = createDefaultPromoState()
+    state.promoBackgroundAsset = prevBg
+    syncPromoControlsFromState()
+    redrawPromoStage()
+  })
+  bindPromoCanvasInteractions()
+  refs.closeVersionHistoryButton?.addEventListener("click", () => {
+    refs.versionHistoryPanel?.classList.add("hidden")
+  })
+  refs.closeGalleryEditorButton?.addEventListener("click", () => {
+    refs.galleryEditorPanel?.classList.add("hidden")
+  })
+  refs.closeShareResultButton?.addEventListener("click", () => {
+    refs.shareResultPanel?.classList.add("hidden")
   })
   refs.simpleShareResultButton?.addEventListener("click", () => {
     if (!selectedGeneratedImageId() || currentResultIsShared()) {
@@ -11733,9 +14654,13 @@ function bindEvents() {
       group: refs.saveGroupAssetButton,
       copy: refs.copyPromptButton,
     }
-    if (target.dataset.simpleResultAction === "organize") {
-      refs.galleryEditorPanel?.classList.remove("hidden")
-      refs.galleryEditorPanel?.scrollIntoView({ block: "nearest" })
+    if (target.dataset.simpleResultAction === "zoom") {
+      openPreview("result", isLikelyLongImageAsset() ? "cinema" : "single")
+    } else if (target.dataset.simpleResultAction === "organize") {
+      refs.galleryEditorPanel?.classList.toggle("hidden")
+      if (!refs.galleryEditorPanel?.classList.contains("hidden")) {
+        refs.galleryEditorPanel?.scrollIntoView({ block: "nearest" })
+      }
     } else {
       commands[target.dataset.simpleResultAction]?.click()
     }
@@ -11754,9 +14679,12 @@ function bindEvents() {
     if (!event.target.closest?.(".simple-more-actions")) {
       closeSimpleMoreActions()
     }
+    if (!event.target.closest?.(".account-menu-wrap")) {
+      closeAccountDropdownMenu()
+    }
   })
   refs.downloadOriginalButton?.addEventListener("click", () => {
-    const href = refs.downloadOriginalButton.dataset.href || ""
+    const href = sanitizeDownloadHref(refs.downloadOriginalButton.dataset.href || "")
     if (!href) {
       setStatusMessage("当前没有可下载的原始底图。")
       return
@@ -11788,7 +14716,8 @@ function bindEvents() {
   bindSharedResultsList(refs.sharedResultsList)
   bindSharedResultsList(refs.simpleSharedResultsList)
   refs.refreshGalleryButton?.addEventListener("click", refreshGallery)
-  refs.refreshJobsButton?.addEventListener("click", refreshGenerationJobs)
+  refs.refreshJobsButton?.addEventListener("click", () => void refreshGenerationJobs())
+  refs.loadMoreJobsButton?.addEventListener("click", () => void refreshGenerationJobs({ append: true }))
   refs.gallerySearchInput?.addEventListener("input", () => {
     window.clearTimeout(state.gallerySearchTimer)
     state.gallerySearchTimer = window.setTimeout(refreshGallery, 250)
@@ -11810,11 +14739,17 @@ function bindEvents() {
     void refreshGallery()
   })
   refs.saveGalleryMetaButton?.addEventListener("click", saveGalleryMeta)
-  refs.changePasswordButton?.addEventListener("click", openChangePasswordModal)
+  refs.changePasswordButton?.addEventListener("click", () => {
+    closeAccountDropdownMenu()
+    openChangePasswordModal()
+  })
   refs.closeChangePasswordButton?.addEventListener("click", closeChangePasswordModal)
   refs.changePasswordBackdrop?.addEventListener("click", closeChangePasswordModal)
   refs.changePasswordForm?.addEventListener("submit", submitChangePassword)
-  refs.openProfileButton?.addEventListener("click", openProfileModal)
+  refs.openProfileButton?.addEventListener("click", () => {
+    closeAccountDropdownMenu()
+    openProfileModal()
+  })
   refs.closeProfileButton?.addEventListener("click", closeProfileModal)
   refs.profileBackdrop?.addEventListener("click", closeProfileModal)
   refs.profileForm?.addEventListener("submit", submitProfile)
@@ -11855,7 +14790,10 @@ function bindEvents() {
       closeTeamChatMessageMenu()
     }
   })
-  refs.bugReportButton?.addEventListener("click", openBugReportModal)
+  refs.bugReportButton?.addEventListener("click", () => {
+    closeAccountDropdownMenu()
+    openBugReportModal()
+  })
   refs.closeBugReportButton?.addEventListener("click", closeBugReportModal)
   refs.bugReportBackdrop?.addEventListener("click", closeBugReportModal)
   refs.bugReportForm?.addEventListener("submit", submitBugReport)
@@ -11913,8 +14851,11 @@ function bindEvents() {
     refs.editPromptInput,
     refs.editModelInput,
     refs.responsesModelInput,
-  ].forEach((input) => {
+  ].filter(Boolean).forEach((input) => {
     input.addEventListener("input", () => {
+      if (input === refs.generatePromptInput) {
+        handleManualPromptEditForTemplate()
+      }
       updatePromptCounters()
       updateEffectivePromptPreview()
       updateWorkflowStatus()
@@ -11924,22 +14865,24 @@ function bindEvents() {
     })
   })
 
-  ;[
-    refs.qualitySelect,
-    refs.backgroundSelect,
-    refs.outputFormatSelect,
-    refs.outputCompressionInput,
-    refs.moderationSelect,
-    refs.generateSampleCountInput,
-  ].forEach((input) => {
-    input.addEventListener("input", () => {
-      updateOpenAIOptionUI()
+  refs.sampleSegButtons?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled || !refs.generateSampleCountInput) {
+        return
+      }
+      refs.generateSampleCountInput.value = btn.dataset.sampleCount || "1"
+      syncSampleSegmentedButtons()
       scheduleWorkspacePersist()
     })
-    input.addEventListener("change", () => {
-      updateOpenAIOptionUI()
-      scheduleWorkspacePersist()
-    })
+  })
+
+  refs.generateSampleCountInput?.addEventListener("input", () => {
+    updateOpenAIOptionUI()
+    scheduleWorkspacePersist()
+  })
+  refs.generateSampleCountInput?.addEventListener("change", () => {
+    updateOpenAIOptionUI()
+    scheduleWorkspacePersist()
   })
 
   ;[refs.generateUrlInput, refs.editUrlInput, refs.responsesUrlInput, refs.responsesModelInput, refs.apiKeyInput].forEach((input) => {
@@ -11974,36 +14917,182 @@ function bindEvents() {
     })
   })
 
-  refs.applyCreativeBriefButton?.addEventListener("click", applyCreativeBriefToPrompt)
-  refs.askBotCreativeBriefButton?.addEventListener("click", () => {
-    void askBotWithCreativeBrief()
+  // Global 20-Template Engine & Anti-Wishful Guard Listeners (Simple + Pro)
+  refs.simpleTemplateSearchInput?.addEventListener("input", () => {
+    state.simpleGlobalTpl.search = refs.simpleTemplateSearchInput.value
+    renderSimpleGlobalTemplateLibrary()
   })
-  refs.promptModeInputs.forEach((input) => {
-    input.addEventListener("change", () => {
-      updatePromptModeUI()
-      scheduleWorkspacePersist()
+  refs.simpleTplBackButton?.addEventListener("click", showSimpleScenarioPicker)
+  refs.simpleGlobalTemplateForm?.addEventListener("submit", submitSimpleGlobalTemplate)
+  refs.simpleTplRandomizeButton?.addEventListener("click", () => {
+    const combo = pickRandomVisualCombination(state.simpleGlobalTpl)
+    state.simpleGlobalTpl.lowerLayout = combo.lowerLayout
+    state.simpleGlobalTpl.lightingMood = combo.lightingMood
+    state.simpleGlobalTpl.fontStyle = combo.fontStyle
+    renderSimpleGlobalTemplateForm()
+    setStatusMessage("已随机切换一套不重样的大片光影、版式与美术字组合。")
+  })
+  refs.simpleTplClearSlotsButton?.addEventListener("click", () => {
+    const tpl = getGlobalTemplateById(state.simpleGlobalTpl.activeId)
+    if (!tpl) return
+    state.simpleGlobalTpl.slotsCleared = true
+    state.simpleGlobalTpl.values = initTemplateSlotValues(tpl, true)
+    renderSimpleGlobalTemplateForm()
+    refs.simpleTplSlotsGrid?.querySelector("input, textarea")?.focus()
+  })
+  refs.simpleTplResetButton?.addEventListener("click", () => {
+    const tpl = getGlobalTemplateById(state.simpleGlobalTpl.activeId)
+    if (!tpl) return
+    state.simpleGlobalTpl.slotsCleared = false
+    state.simpleGlobalTpl.values = initTemplateSlotValues(tpl, false)
+    state.simpleGlobalTpl.lowerLayout = tpl.defaultLayout
+    state.simpleGlobalTpl.lightingMood = "template-default"
+    state.simpleGlobalTpl.fontStyle = tpl.defaultFont
+    renderSimpleGlobalTemplateForm()
+  })
+  refs.simpleTplLayoutSelect?.addEventListener("change", () => {
+    state.simpleGlobalTpl.lowerLayout = refs.simpleTplLayoutSelect.value
+  })
+  refs.simpleTplLightingSelect?.addEventListener("change", () => {
+    state.simpleGlobalTpl.lightingMood = refs.simpleTplLightingSelect.value
+  })
+  refs.simpleTplFontSelect?.addEventListener("change", () => {
+    state.simpleGlobalTpl.fontStyle = refs.simpleTplFontSelect.value
+  })
+  refs.simpleTplRefButton?.addEventListener("click", () => {
+    refs.simpleTplRefInput?.click()
+  })
+  refs.simpleTplRefInput?.addEventListener("change", () => {
+    const file = refs.simpleTplRefInput.files?.[0]
+    refs.simpleTplRefInput.value = ""
+    if (file) {
+      void handleSimpleTplRefFile(file)
+    }
+  })
+  refs.simpleTplRefClearButton?.addEventListener("click", () => {
+    state.simpleTplReferenceImage = null
+    updateSimpleTplRefUI()
+  })
+
+  refs.toggleProTemplateDrawerButton?.addEventListener("click", () => toggleProTemplateDrawer())
+  refs.closeProTemplateDrawerButton?.addEventListener("click", () => toggleProTemplateDrawer(false))
+  refs.proTemplateSearchInput?.addEventListener("input", () => {
+    state.proGlobalTpl.search = refs.proTemplateSearchInput.value
+    renderProGlobalTemplateDrawer()
+  })
+  refs.proTplRandomizeButton?.addEventListener("click", () => {
+    if (state.proGlobalTpl.dirtyManualPrompt && !window.confirm("切换整套视觉组合将重新合成提示词，是否继续？")) {
+      return
+    }
+    const combo = pickRandomVisualCombination(state.proGlobalTpl)
+    state.proGlobalTpl.lowerLayout = combo.lowerLayout
+    state.proGlobalTpl.lightingMood = combo.lightingMood
+    state.proGlobalTpl.fontStyle = combo.fontStyle
+    renderProActiveTemplatePanel()
+    syncProPromptFromTemplate()
+    setStatusMessage("已随机切换大片光影、下半部版式与主标题美术字组合。")
+  })
+  refs.proTplClearSlotsButton?.addEventListener("click", () => {
+    const tpl = getGlobalTemplateById(state.proGlobalTpl.activeId)
+    if (!tpl) return
+    state.proGlobalTpl.values = initTemplateSlotValues(tpl, true)
+    renderProActiveTemplatePanel()
+    syncProPromptFromTemplate()
+    refs.proTplSlotsGrid?.querySelector("input")?.focus()
+  })
+  refs.proTplDetachButton?.addEventListener("click", () => detachProGlobalTemplate({ keepPrompt: true }))
+  ;[
+    [refs.proTplLayoutSelect, "lowerLayout"],
+    [refs.proTplLightingSelect, "lightingMood"],
+    [refs.proTplFontSelect, "fontStyle"],
+  ].forEach(([selectEl, stateKey]) => {
+    selectEl?.addEventListener("change", () => {
+      if (state.proGlobalTpl.dirtyManualPrompt && !window.confirm("切换该视觉参数将重新合成提示词正文，是否继续？")) {
+        renderProActiveTemplatePanel()
+        return
+      }
+      state.proGlobalTpl[stateKey] = selectEl.value
+      syncProPromptFromTemplate()
     })
   })
-  refs.promptRecipeSelect?.addEventListener("change", () => {
-    selectPromptRecipe(refs.promptRecipeSelect.value)
+
+  refs.wishfulLoadMatchedTplButton?.addEventListener("click", () => {
+    const tplId = refs.wishfulLoadMatchedTplButton.dataset.matchedTplId
+    if (tplId) {
+      selectProGlobalTemplate(tplId, { skipConfirm: true })
+    }
   })
-  refs.applyPromptRecipeButton?.addEventListener("click", applyPromptRecipeToPrompt)
-  creativeBriefFields().forEach(([, input]) => {
-    input?.addEventListener("input", () => {
-      updateEffectivePromptPreview()
-      scheduleWorkspacePersist()
-    })
+  refs.wishfulUpgradePromptButton?.addEventListener("click", () => {
+    const upgraded = upgradeWishfulPromptText(refs.generatePromptInput?.value || "")
+    if (!upgraded) return
+    refs.generatePromptInput.value = upgraded
+    updatePromptCounters()
+    updateWishfulPromptGuardUI()
+    scheduleWorkspacePersist()
+    setStatusMessage("已为您展开高定摄影构图与商业美术字导演提示词（未编造任何虚假行程事实）。")
+  })
+
+  refs.proShareResultButton?.addEventListener("click", () => {
+    if (selectedGeneratedImageId() && !currentResultIsShared()) {
+      showSharePanel()
+      refs.shareRecipientSearchInput?.focus()
+    }
+  })
+  refs.proMoreActionsButton?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    const willOpen = refs.proMoreActionsMenu?.classList.contains("hidden")
+    closeSimpleMoreActions()
+    refs.proMoreActionsMenu?.classList.toggle("hidden", !willOpen)
+    refs.proMoreActionsButton?.setAttribute("aria-expanded", String(Boolean(willOpen)))
+  })
+  refs.proMoreActionsMenu?.addEventListener("click", () => {
+    closeProMoreActions()
+  })
+  document.addEventListener("click", (event) => {
+    if (
+      refs.proMoreActionsMenu
+      && !refs.proMoreActionsMenu.classList.contains("hidden")
+      && !refs.proMoreActionsMenu.contains(event.target)
+      && !refs.proMoreActionsButton?.contains(event.target)
+    ) {
+      closeProMoreActions()
+    }
   })
   ;[
     refs.itineraryTitleInput,
     refs.itinerarySubtitleInput,
+    refs.itineraryLayoutSelect,
     refs.itinerarySizeSelect,
     refs.itineraryThemeSelect,
+    refs.itineraryRouteProductIdInput,
     refs.itineraryDescriptionInput,
     refs.itineraryLogoEnabled,
+    refs.itineraryExcludeGatewayEnabled,
   ].forEach((input) => {
     input?.addEventListener("input", scheduleWorkspacePersist)
     input?.addEventListener("change", scheduleWorkspacePersist)
+  })
+  refs.itineraryDescriptionInput?.addEventListener("input", () => {
+    state.itineraryCustomHubs = null
+  })
+  refs.previewItineraryGisButton?.addEventListener("click", () => {
+    void previewItineraryGisBlueprint()
+  })
+  refs.resetItineraryHubsButton?.addEventListener("click", () => {
+    state.itineraryCustomHubs = null
+    void previewItineraryGisBlueprint()
+  })
+  refs.itineraryAddHubButton?.addEventListener("click", addManualItineraryHub)
+  refs.itineraryAddHubInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault()
+      addManualItineraryHub()
+    }
+  })
+  refs.itineraryPresetButtons?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyItineraryQuickPreset(btn.dataset.itineraryPreset || "")
+    })
   })
   refs.renderItineraryMapButton?.addEventListener("click", () => {
     void submitAIItineraryMap()
@@ -12088,6 +15177,9 @@ function bindEvents() {
     refs.editMaskInput.click()
   })
   refs.maskDropzone.addEventListener("keydown", (event) => {
+    if (event.target !== refs.maskDropzone) {
+      return
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
       if (latestFileReadInteractionBlocked(FILE_READ_CHANNELS.editMask)) {
@@ -12193,6 +15285,7 @@ function bindEvents() {
 
   refs.previewSingleModeButton.addEventListener("click", () => {
     state.preview.mode = "single"
+    resetPreviewZoom()
     renderPreviewModal()
   })
   refs.previewCompareModeButton.addEventListener("click", () => {
@@ -12203,79 +15296,149 @@ function bindEvents() {
     resetPreviewZoom()
     renderPreviewModal()
   })
-  refs.previewZoomInButton?.addEventListener("click", () => changePreviewZoom(0.25))
+  refs.previewZoomInButton?.addEventListener("click", () => changePreviewZoom(0.25, { alignTopIfFreshZoom: isLikelyLongImageAsset() }))
   refs.previewZoomOutButton?.addEventListener("click", () => changePreviewZoom(-0.25))
   refs.previewZoomResetButton?.addEventListener("click", resetPreviewZoom)
-  refs.previewSinglePane?.addEventListener("wheel", handlePreviewWheel, { passive: false })
-  refs.previewSinglePane?.addEventListener("pointerdown", (event) => {
-    startPreviewDrag(event)
-    if (state.previewZoom.dragging) {
-      refs.previewSinglePane.setPointerCapture(event.pointerId)
-    }
+  ;[refs.previewSinglePane, refs.previewComparePane].filter(Boolean).forEach((pane) => {
+    pane.addEventListener("wheel", handlePreviewWheel, { passive: false })
+    pane.addEventListener("dblclick", () => {
+      if (state.previewZoom.scale > 1.01) {
+        resetPreviewZoom()
+      } else {
+        changePreviewZoom(1, { alignTopIfFreshZoom: isLikelyLongImageAsset() })
+      }
+    })
+    pane.addEventListener("pointerdown", (event) => {
+      startPreviewDrag(event)
+      if (state.previewZoom.dragging && typeof pane.setPointerCapture === "function") {
+        pane.setPointerCapture(event.pointerId)
+      }
+    })
+    pane.addEventListener("pointermove", movePreviewDrag)
+    pane.addEventListener("pointerup", stopPreviewDrag)
+    pane.addEventListener("pointercancel", stopPreviewDrag)
   })
-  refs.previewSinglePane?.addEventListener("pointermove", movePreviewDrag)
-  refs.previewSinglePane?.addEventListener("pointerup", stopPreviewDrag)
-  refs.previewSinglePane?.addEventListener("pointercancel", stopPreviewDrag)
-  refs.previewSingleImage?.addEventListener("dragstart", (event) => event.preventDefault())
+  ;[refs.previewSingleImage, refs.previewCompareSourceImage, refs.previewCompareResultImage]
+    .filter(Boolean)
+    .forEach((img) => img.addEventListener("dragstart", (event) => event.preventDefault()))
+  refs.previewModalBackdrop?.addEventListener("wheel", (event) => event.preventDefault(), { passive: false })
   refs.closePreviewButton.addEventListener("click", closePreview)
-  refs.previewModalBackdrop.addEventListener("click", closePreview)
+  let previewBackdropPointerDown = false
+  refs.previewModalBackdrop.addEventListener("pointerdown", (event) => {
+    previewBackdropPointerDown = event.target === refs.previewModalBackdrop
+  })
+  refs.previewModalBackdrop.addEventListener("click", (event) => {
+    if (previewBackdropPointerDown && event.target === refs.previewModalBackdrop) {
+      closePreview()
+    }
+    previewBackdropPointerDown = false
+  })
   refs.previewModal.addEventListener("click", (event) => {
     if (event.target === refs.previewModal) {
       closePreview()
     }
   })
 
-  window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && refs.profileModal && !refs.profileModal.classList.contains("hidden")) {
-      closeProfileModal()
-      return
+  window.addEventListener("dragover", (event) => {
+    if (event.dataTransfer?.types?.includes?.("Files")) {
+      event.preventDefault()
     }
+  })
+  window.addEventListener("drop", (event) => {
+    if (event.dataTransfer?.types?.includes?.("Files")) {
+      event.preventDefault()
+      document.querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"))
+    }
+  })
 
-    if (event.key === "Escape" && refs.teamChatModal && !refs.teamChatModal.classList.contains("hidden")) {
-      if (state.teamChatOpenMenuId) {
-        closeTeamChatMessageMenu()
+  window.addEventListener("resize", () => {
+    if (refs.accountDropdownMenu && !refs.accountDropdownMenu.classList.contains("hidden")) {
+      syncAccountDropdownAlignment()
+    }
+  })
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      const activeSearch = document.activeElement instanceof HTMLInputElement
+        && document.activeElement.type === "search"
+        && document.activeElement.value.length > 0
+      if (activeSearch) {
         return
       }
-      closeTeamChatModal()
-      return
+      if (refs.promptConfirmModal && !refs.promptConfirmModal.classList.contains("hidden")) {
+        event.preventDefault()
+        cancelPendingPromptConfirmation()
+        return
+      }
+      if (refs.adminConsoleModal && !refs.adminConsoleModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeAdminConsoleModal()
+        return
+      }
+      if (refs.teamChatModal && !refs.teamChatModal.classList.contains("hidden")) {
+        event.preventDefault()
+        if (state.teamChatOpenMenuId) {
+          closeTeamChatMessageMenu()
+          return
+        }
+        closeTeamChatModal()
+        return
+      }
+      if (refs.profileModal && !refs.profileModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeProfileModal()
+        return
+      }
+      if (refs.changePasswordModal && !refs.changePasswordModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeChangePasswordModal()
+        return
+      }
+      if (refs.bugReportModal && !refs.bugReportModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeBugReportModal()
+        return
+      }
+      if (!refs.previewModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closePreview()
+        return
+      }
+      if (refs.accountDropdownMenu && !refs.accountDropdownMenu.classList.contains("hidden")) {
+        event.preventDefault()
+        closeAccountDropdownMenu()
+        refs.accountMenuTrigger?.focus()
+        return
+      }
+      if (refs.simpleMoreActionsMenu && !refs.simpleMoreActionsMenu.classList.contains("hidden")) {
+        event.preventDefault()
+        closeSimpleMoreActions()
+        refs.simpleMoreActionsButton?.focus()
+        return
+      }
     }
 
-    if (event.key === "Escape" && refs.changePasswordModal && !refs.changePasswordModal.classList.contains("hidden")) {
-      closeChangePasswordModal()
-      return
-    }
-
-    if (event.key === "Escape" && refs.bugReportModal && !refs.bugReportModal.classList.contains("hidden")) {
-      closeBugReportModal()
-      return
-    }
-    if (event.key === "Escape" && refs.promptConfirmModal && !refs.promptConfirmModal.classList.contains("hidden")) {
-      cancelPendingPromptConfirmation()
-      return
-    }
-
-    if (event.key === "Escape" && !refs.previewModal.classList.contains("hidden")) {
-      closePreview()
+    if (document.body.classList.contains("auth-gate") || document.body.classList.contains("modal-open")) {
       return
     }
 
     // macOS 上 Option+数字输出 "¡/™/£"，event.key 永远不等于数字，
     // 用物理键位 event.code 判断两个平台才都能命中。
-    if (!isTypingElement(document.activeElement) && event.altKey && event.code === "Digit1") {
+    if (!isTypingElement(document.activeElement) && state.uiMode !== "simple" && event.altKey && event.code === "Digit1") {
       event.preventDefault()
       setMode("generate")
       refs.generatePromptInput.focus()
       return
     }
 
-    if (!isTypingElement(document.activeElement) && event.altKey && event.code === "Digit2") {
+    if (!isTypingElement(document.activeElement) && state.uiMode !== "simple" && event.altKey && event.code === "Digit2") {
       event.preventDefault()
       setMode("edit")
       refs.editPromptInput.focus()
       return
     }
 
-    if (!isTypingElement(document.activeElement) && event.altKey && event.code === "Digit3") {
+    if (!isTypingElement(document.activeElement) && state.uiMode !== "simple" && event.altKey && event.code === "Digit3") {
       event.preventDefault()
       setMode("itinerary")
       refs.itineraryDescriptionInput?.focus()
@@ -12299,7 +15462,11 @@ function bindEvents() {
 
     if (event.key === "/") {
       event.preventDefault()
-      focusActivePrompt()
+      if (state.uiMode === "simple") {
+        refs.simpleScenarioFields?.querySelector("input:not([type='hidden']):not(.hidden), textarea")?.focus()
+      } else {
+        focusActivePrompt()
+      }
     }
   })
 
@@ -12340,6 +15507,7 @@ async function init() {
   }
 
   bindEvents()
+  setActiveRailTab("gallery")
   initializeRailDisclosure()
   const resetToken = getPasswordResetTokenFromUrl()
   if (resetToken) {
@@ -12351,22 +15519,34 @@ async function init() {
     return
   }
 
-  await startAuthenticatedApp()
-  enterAppShell()
+  if (await startAuthenticatedApp()) {
+    enterAppShell()
+  }
 }
 
 async function startAuthenticatedApp() {
-  // Fast path only when the SAME user is still active. A 401 sends the user to the
-  // auth gate without resetting appReady, so without the id check a different user
-  // logging in on a shared browser would inherit the previous user's API key,
-  // history and workspace (the per-user loaders below would be skipped).
+  const userContextEpoch = state.userContextEpoch
+  // Every asynchronous startup stage can outlive a logout or account switch.
+  // Stop before loading or persisting data under the next user's identity.
   if (state.appReady && state.lastReadyUserId === (state.currentUser?.id ?? null)) {
     await refreshUsageSummary()
+    if (!userContextIsCurrent(userContextEpoch)) {
+      return false
+    }
     await refreshImageStats()
+    if (!userContextIsCurrent(userContextEpoch)) {
+      return false
+    }
     await refreshGenerationJobs()
+    if (!userContextIsCurrent(userContextEpoch)) {
+      return false
+    }
     startTeamChatPolling()
     await refreshTeamChatUnread()
-    return
+    if (!userContextIsCurrent(userContextEpoch)) {
+      return false
+    }
+    return true
   }
 
   resetWorkspaceForUserScope()
@@ -12378,15 +15558,30 @@ async function startAuthenticatedApp() {
   loadTeamChatRecentDms()
   renderHistory()
   await loadUserPreferences()
+  if (!userContextIsCurrent(userContextEpoch)) {
+    return false
+  }
   await refreshOrgUnits()
+  if (!userContextIsCurrent(userContextEpoch)) {
+    return false
+  }
   loadSettings()
   await loadPromptRecipes()
+  if (!userContextIsCurrent(userContextEpoch)) {
+    return false
+  }
   await refreshImageStats()
+  if (!userContextIsCurrent(userContextEpoch)) {
+    return false
+  }
   updateLogoControlUI()
   updatePromptCounters()
   updatePromptModeUI()
   updateGenerateIntentUI()
   const restored = await restoreWorkspaceState()
+  if (!userContextIsCurrent(userContextEpoch)) {
+    return false
+  }
 
   if (!restored) {
     updateEditSourceUI()
@@ -12405,9 +15600,19 @@ async function startAuthenticatedApp() {
   updateWorkflowStatus()
   startTeamChatPolling()
   await refreshTeamChatUnread()
+  if (!userContextIsCurrent(userContextEpoch)) {
+    return false
+  }
   await refreshUsageSummary()
+  if (!userContextIsCurrent(userContextEpoch)) {
+    return false
+  }
   await refreshGenerationJobs()
+  if (!userContextIsCurrent(userContextEpoch)) {
+    return false
+  }
   scheduleWorkspacePersist()
+  return true
 }
 
 init()
