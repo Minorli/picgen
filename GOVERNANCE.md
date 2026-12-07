@@ -36,12 +36,11 @@ PicGen Console is an open collaboration project. Anyone can fork the repository 
 The following settings should be enabled in GitHub repository settings for `main`:
 
 - Require a pull request before merging
-- Require at least 1 approval
-- Require status checks to pass before merging
-- Select the `CI` workflow as a required status check
+- Require status checks to pass before merging (`CI / validate`)
+- Require approvals: `0` while single-maintainer operated (prevents GitHub self-approval deadlock while still enforcing PR + green CI), `1+` once multiple active maintainers share review duty
 - Dismiss stale approvals when new commits are pushed
 - Require conversation resolution before merging
-- Restrict direct pushes to maintainers only
+- Enable automatic deletion of head branches after PR merge (`delete_branch_on_merge`)
 
 These settings are not stored in git and must be configured in GitHub manually.
 
