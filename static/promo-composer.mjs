@@ -221,23 +221,103 @@ export function computeSnapPosition(x, y, boxWidth, boxHeight, threshold = 8) {
   return { ...finalPos, guides }
 }
 
+export const PROMO_BG_ZOOM = Object.freeze({
+  min: 0.5,
+  max: 3.0,
+  default: 1.0,
+  buttonStep: 0.1,
+})
+
+export function clampBgZoom(value) {
+  return Number(clampNumber(value, PROMO_BG_ZOOM.min, PROMO_BG_ZOOM.max, PROMO_BG_ZOOM.default).toFixed(4))
+}
+
 export function computeCoverImageDrawRect(imgWidth, imgHeight, zoom = 1, panX = 0, panY = 0) {
   const cw = PROMO_SPEC.width
   const ch = PROMO_SPEC.height
   if (!imgWidth || !imgHeight) {
-    return { dx: 0, dy: 0, dw: cw, dh: ch }
+    return { dx: 0, dy: 0, dw: cw, dh: ch, maxOffsetX: 0, maxOffsetY: 0, zoom: 1, needsBackdrop: false }
   }
-  const safeZoom = clampNumber(zoom, 1, 2.5, 1)
+  const safeZoom = clampBgZoom(zoom)
   const baseScale = Math.max(cw / imgWidth, ch / imgHeight)
   const dw = imgWidth * baseScale * safeZoom
   const dh = imgHeight * baseScale * safeZoom
-  const maxOffsetX = Math.max(0, (dw - cw) / 2)
-  const maxOffsetY = Math.max(0, (dh - ch) / 2)
+  // Works seamlessly for both zoom >= 1 (cover crop pan) and zoom < 1 (contain placement pan)
+  const maxOffsetX = Math.abs(dw - cw) / 2
+  const maxOffsetY = Math.abs(dh - ch) / 2
   const clampedPanX = clampNumber(panX, -1, 1, 0)
   const clampedPanY = clampNumber(panY, -1, 1, 0)
   const dx = (cw - dw) / 2 + clampedPanX * maxOffsetX
   const dy = (ch - dh) / 2 + clampedPanY * maxOffsetY
-  return { dx, dy, dw, dh }
+  const needsBackdrop = dx > 0.5 || dy > 0.5 || dx + dw < cw - 0.5 || dy + dh < ch - 0.5
+  return { dx, dy, dw, dh, maxOffsetX, maxOffsetY, zoom: safeZoom, needsBackdrop }
+}
+
+export function computePixelPanTransform({
+  imgWidth,
+  imgHeight,
+  zoom = 1,
+  initPanX = 0,
+  initPanY = 0,
+  deltaX = 0,
+  deltaY = 0,
+}) {
+  const rect = computeCoverImageDrawRect(imgWidth || PROMO_SPEC.width, imgHeight || PROMO_SPEC.height, zoom, initPanX, initPanY)
+  const nextPanX =
+    rect.maxOffsetX > 0.5 ? clampNumber(initPanX + deltaX / rect.maxOffsetX, -1, 1, 0) : 0
+  const nextPanY =
+    rect.maxOffsetY > 0.5 ? clampNumber(initPanY + deltaY / rect.maxOffsetY, -1, 1, 0) : 0
+  return {
+    panX: Number(nextPanX.toFixed(5)),
+    panY: Number(nextPanY.toFixed(5)),
+  }
+}
+
+export function computeFocalZoomTransform({
+  imgWidth,
+  imgHeight,
+  currentZoom = 1,
+  currentPanX = 0,
+  currentPanY = 0,
+  nextZoom = 1,
+  focalX = PROMO_SPEC.width / 2,
+  focalY = PROMO_SPEC.height / 2,
+  snapToUnit = false,
+}) {
+  const cw = PROMO_SPEC.width
+  const ch = PROMO_SPEC.height
+  const iw = imgWidth || cw
+  const ih = imgHeight || ch
+  let targetZoom = clampBgZoom(nextZoom)
+  if (snapToUnit && Math.abs(targetZoom - 1) <= 0.016) {
+    targetZoom = 1
+  }
+  const prevRect = computeCoverImageDrawRect(iw, ih, currentZoom, currentPanX, currentPanY)
+  const fx = clampNumber(focalX, 0, cw, cw / 2)
+  const fy = clampNumber(focalY, 0, ch, ch / 2)
+  const u = prevRect.dw > 0 ? (fx - prevRect.dx) / prevRect.dw : 0.5
+  const v = prevRect.dh > 0 ? (fy - prevRect.dy) / prevRect.dh : 0.5
+
+  const nextBase = computeCoverImageDrawRect(iw, ih, targetZoom, 0, 0)
+  const desiredDx = fx - u * nextBase.dw
+  const desiredDy = fy - v * nextBase.dh
+  const centerDx = (cw - nextBase.dw) / 2
+  const centerDy = (ch - nextBase.dh) / 2
+
+  const panX =
+    nextBase.maxOffsetX > 0.5
+      ? clampNumber((desiredDx - centerDx) / nextBase.maxOffsetX, -1, 1, 0)
+      : 0
+  const panY =
+    nextBase.maxOffsetY > 0.5
+      ? clampNumber((desiredDy - centerDy) / nextBase.maxOffsetY, -1, 1, 0)
+      : 0
+
+  return {
+    zoom: targetZoom,
+    panX: Number(panX.toFixed(5)),
+    panY: Number(panY.toFixed(5)),
+  }
 }
 
 function drawRoundedRectPath(ctx, x, y, w, h, r) {
@@ -394,7 +474,7 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
   if (bgImg && (bgImg.naturalWidth || bgImg.width)) {
     const iw = bgImg.naturalWidth || bgImg.width
     const ih = bgImg.naturalHeight || bgImg.height
-    const { dx, dy, dw, dh } = computeCoverImageDrawRect(
+    const { dx, dy, dw, dh, needsBackdrop } = computeCoverImageDrawRect(
       iw,
       ih,
       promoState.bgZoom,
@@ -403,15 +483,30 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
     )
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = "high"
+    if (needsBackdrop) {
+      // Soft atmospheric Gaussian-blurred full-bleed backdrop when zoomed out (< 100%)
+      const backdropRect = computeCoverImageDrawRect(iw, ih, 1.08, 0, 0)
+      ctx.save()
+      ctx.fillStyle = "#0b1526"
+      ctx.fillRect(0, 0, cw, ch)
+      if ("filter" in ctx) {
+        ctx.filter = "blur(26px) brightness(0.68) saturate(1.08)"
+      }
+      ctx.drawImage(bgImg, backdropRect.dx, backdropRect.dy, backdropRect.dw, backdropRect.dh)
+      ctx.restore()
+    }
     ctx.drawImage(bgImg, dx, dy, dw, dh)
   } else {
+    const z = clampBgZoom(promoState.bgZoom)
+    const cxGlow = cw * 0.68 + clampNumber(promoState.bgPanX, -1, 1, 0) * 180
+    const cyGlow = ch * 0.28 + clampNumber(promoState.bgPanY, -1, 1, 0) * 110
     const grad = ctx.createLinearGradient(0, 0, cw, ch)
     grad.addColorStop(0, "#0b192e")
     grad.addColorStop(0.48, "#103c4a")
     grad.addColorStop(1, "#1d2536")
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, cw, ch)
-    const aurora = ctx.createRadialGradient(cw * 0.68, ch * 0.28, 30, cw * 0.68, ch * 0.28, 520)
+    const aurora = ctx.createRadialGradient(cxGlow, cyGlow, 28, cxGlow, cyGlow, Math.round(520 * z))
     aurora.addColorStop(0, "rgba(38, 224, 166, 0.34)")
     aurora.addColorStop(0.6, "rgba(56, 132, 214, 0.14)")
     aurora.addColorStop(1, "rgba(16, 28, 48, 0)")

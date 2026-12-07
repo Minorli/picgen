@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.84">
+    <link rel="stylesheet" href="styles.css?v=0.1.85">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -832,8 +832,8 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
 
               <div class="promo-grid-2 promo-bg-adjust-row">
                 <label>
-                  <span>底图缩放 (<output id="promoBgZoomValue">1.00x</output>)</span>
-                  <input id="promoBgZoomInput" type="range" min="1" max="2.2" step="0.02" value="1">
+                  <span>底图缩放 (<output id="promoBgZoomValue">100%</output>)</span>
+                  <input id="promoBgZoomInput" type="range" min="0.5" max="3" step="0.02" value="1">
                 </label>
                 <label>
                   <span>文字衬底暗角</span>
@@ -1000,7 +1000,7 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
               <div class="canvas-header promo-stage-header">
                 <div>
                   <h2>推广图图层合成画布</h2>
-                  <p>鼠标直接在画布上拖动大标题、小标题或胶囊按钮至合理位置（自动限制在红框安全区内）</p>
+                  <p>拖动文字调排版，直接拖动空白背景移取景，滚轮 / 双指 / 缩放条可自由放大缩小底图（双击空白复位）</p>
                 </div>
                 <div class="canvas-actions promo-stage-badges">
                   <span class="soft-label">1280 × 720 (16:9)</span>
@@ -1009,18 +1009,23 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
               </div>
 
               <div class="promo-stage-toolbar">
-                <label class="promo-toolbar-check">
-                  <input id="promoShowGuidesCheckbox" type="checkbox" checked>
-                  <span>显示安全红框参考线 (导出自动隐藏)</span>
-                </label>
-                <label class="promo-toolbar-check">
-                  <input id="promoLinkGroupCheckbox" type="checkbox">
-                  <span>三行文案整组联动拖放</span>
-                </label>
-                <label class="promo-toolbar-check">
-                  <input id="promoPanBgCheckbox" type="checkbox">
-                  <span>拖动底图取景视野</span>
-                </label>
+                <div class="promo-toolbar-checks">
+                  <label class="promo-toolbar-check">
+                    <input id="promoShowGuidesCheckbox" type="checkbox" checked>
+                    <span>显示安全红框参考线 (导出自动隐藏)</span>
+                  </label>
+                  <label class="promo-toolbar-check">
+                    <input id="promoLinkGroupCheckbox" type="checkbox">
+                    <span>三行文案整组联动拖放</span>
+                  </label>
+                </div>
+                <div id="promoStageZoomBar" class="promo-stage-zoom-pill" role="group" aria-label="底图缩放控制">
+                  <span class="promo-zoom-label">底图</span>
+                  <button id="promoZoomOutButton" class="promo-zoom-step-btn" type="button" title="缩小底图 (快捷键 -)" aria-label="缩小底图">−</button>
+                  <input id="promoStageZoomRange" class="promo-stage-zoom-range" type="range" min="0.5" max="3" step="0.02" value="1" aria-label="底图缩放滑杆">
+                  <button id="promoZoomInButton" class="promo-zoom-step-btn" type="button" title="放大底图 (快捷键 +)" aria-label="放大底图">＋</button>
+                  <button id="promoZoomResetButton" class="promo-zoom-reset-btn" type="button" title="点击恢复 100% 铺满居中">100%</button>
+                </div>
                 <div class="promo-layout-presets">
                   <button id="promoPresetLeftButton" class="ghost-button small-button" type="button">左对齐标准位</button>
                   <button id="promoPresetCenterButton" class="ghost-button small-button" type="button">居中对称位</button>
@@ -1030,6 +1035,7 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
 
               <div id="promoCanvasWrap" class="promo-canvas-wrap">
                 <canvas id="promoEditorCanvas" width="1280" height="720" tabindex="0" aria-label="1280x720 推广图交互合成画布"></canvas>
+                <div id="promoCanvasZoomHud" class="promo-canvas-zoom-hud hidden" aria-hidden="true">底图 100%</div>
               </div>
 
               <div class="promo-export-bar">
@@ -1874,6 +1880,6 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.84" type="module"></script>
+    <script src="app.js?v=0.1.85" type="module"></script>
   </body>
 </html>

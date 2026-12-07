@@ -8359,6 +8359,85 @@ body.ui-simple-mode .system-footer strong {
   margin: 0;
 }
 
+.promo-toolbar-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.promo-stage-zoom-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--ux-border-2, #e5e6eb);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  max-width: 100%;
+}
+
+.promo-zoom-label {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  padding-left: 2px;
+  white-space: nowrap;
+}
+
+.promo-zoom-step-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.promo-zoom-step-btn:hover {
+  border-color: #46bf93;
+  background: #e8fff4;
+  color: #007156;
+}
+
+.promo-stage-zoom-range {
+  width: 92px;
+  margin: 0;
+  accent-color: #009568;
+  cursor: pointer;
+}
+
+.promo-zoom-reset-btn {
+  min-width: 48px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.promo-zoom-reset-btn:hover {
+  border-color: #46bf93;
+  background: #e8fff4;
+  color: #007156;
+}
+
 .promo-layout-presets {
   display: flex;
   flex-wrap: wrap;
@@ -8375,6 +8454,23 @@ body.ui-simple-mode .system-footer strong {
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
 }
 
+.promo-canvas-zoom-hud {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(8px);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
 #promoEditorCanvas {
   display: block;
   width: 100%;
@@ -8385,7 +8481,7 @@ body.ui-simple-mode .system-footer strong {
 }
 
 #promoEditorCanvas.is-dragging {
-  cursor: grabbing;
+  cursor: grabbing !important;
 }
 
 .promo-export-bar {
@@ -8423,6 +8519,17 @@ body.ui-simple-mode .promo-stage-panel {
   .promo-grid-2,
   .promo-grid-3 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .promo-stage-zoom-pill {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .promo-stage-zoom-range {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 64px;
   }
 
   .promo-export-actions {

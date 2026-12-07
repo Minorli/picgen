@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.84"
+} from "./logo-placement.mjs?v=0.1.85"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.84"
+} from "./brand-designer.mjs?v=0.1.85"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.84"
+} from "./responses-settings.mjs?v=0.1.85"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.84"
+} from "./url-safety.mjs?v=0.1.85"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.84"
+} from "./simple-preview.mjs?v=0.1.85"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.84"
+} from "./admin-console.mjs?v=0.1.85"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,22 +48,27 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.84"
+} from "./global-templates.mjs?v=0.1.85"
 import {
+  PROMO_BG_ZOOM,
   PROMO_LOGO_VARIANTS,
   PROMO_SPEC,
+  clampBgZoom,
   clampBoxToSafeArea,
   clampCtaFontSize,
   clampNumber,
   clampSubtitleFontSize,
   clampTitleFontSize,
+  computeCoverImageDrawRect,
+  computeFocalZoomTransform,
+  computePixelPanTransform,
   computeSnapPosition,
   createDefaultPromoState,
   exportPromoCanvasToJpegUnder500KB,
   hitTestPromoLayer,
   measurePromoLayers,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.84"
+} from "./promo-composer.mjs?v=0.1.85"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -1005,7 +1010,11 @@ const refs = {
   promoLicenseToneSelect: document.querySelector("#promoLicenseToneSelect"),
   promoShowGuidesCheckbox: document.querySelector("#promoShowGuidesCheckbox"),
   promoLinkGroupCheckbox: document.querySelector("#promoLinkGroupCheckbox"),
-  promoPanBgCheckbox: document.querySelector("#promoPanBgCheckbox"),
+  promoStageZoomRange: document.querySelector("#promoStageZoomRange"),
+  promoZoomOutButton: document.querySelector("#promoZoomOutButton"),
+  promoZoomInButton: document.querySelector("#promoZoomInButton"),
+  promoZoomResetButton: document.querySelector("#promoZoomResetButton"),
+  promoCanvasZoomHud: document.querySelector("#promoCanvasZoomHud"),
   promoPresetLeftButton: document.querySelector("#promoPresetLeftButton"),
   promoPresetCenterButton: document.querySelector("#promoPresetCenterButton"),
   promoPresetRightButton: document.querySelector("#promoPresetRightButton"),
@@ -5482,8 +5491,72 @@ function redrawPromoStage() {
     cta: state.promoBoxes.cta ? { x: state.promoBoxes.cta.x, y: state.promoBoxes.cta.y, width: state.promoBoxes.cta.width, height: state.promoBoxes.cta.height, fontSize: state.promoBoxes.cta.fontSize } : null,
     logo: state.promoBoxes.logo || null,
     license: state.promoBoxes.license || null,
+    bg: {
+      zoom: clampBgZoom(state.promo.bgZoom),
+      panX: Number(state.promo.bgPanX || 0),
+      panY: Number(state.promo.bgPanY || 0),
+    },
   })
   schedulePromoJpgEstimate()
+}
+
+function formatPromoZoomPercent(zoomValue) {
+  return `${Math.round(clampBgZoom(zoomValue) * 100)}%`
+}
+
+function flashPromoCanvasHud(message) {
+  const hud = refs.promoCanvasZoomHud
+  if (!hud) {
+    return
+  }
+  hud.textContent = message
+  hud.classList.remove("hidden")
+  window.clearTimeout(state.promoHudTimer)
+  state.promoHudTimer = window.setTimeout(() => {
+    hud.classList.add("hidden")
+  }, 950)
+}
+
+function currentPromoBgDimensions() {
+  const img = state.promoBackgroundAsset?.imageEl
+  return {
+    width: img?.naturalWidth || img?.width || PROMO_SPEC.width,
+    height: img?.naturalHeight || img?.height || PROMO_SPEC.height,
+  }
+}
+
+function applyPromoFocalZoom(nextZoom, { focalX = PROMO_SPEC.width / 2, focalY = PROMO_SPEC.height / 2, snapToUnit = false, hudMessage = "" } = {}) {
+  const dims = currentPromoBgDimensions()
+  const transformed = computeFocalZoomTransform({
+    imgWidth: dims.width,
+    imgHeight: dims.height,
+    currentZoom: state.promo.bgZoom,
+    currentPanX: state.promo.bgPanX,
+    currentPanY: state.promo.bgPanY,
+    nextZoom,
+    focalX,
+    focalY,
+    snapToUnit,
+  })
+  state.promo.bgZoom = transformed.zoom
+  state.promo.bgPanX = transformed.panX
+  state.promo.bgPanY = transformed.panY
+  syncPromoControlsFromState()
+  redrawPromoStage()
+  flashPromoCanvasHud(hudMessage || `底图 ${formatPromoZoomPercent(transformed.zoom)}`)
+  scheduleWorkspacePersist()
+}
+
+function resetPromoBgFraming({ showHud = true } = {}) {
+  state.promo.bgZoom = 1
+  state.promo.bgPanX = 0
+  state.promo.bgPanY = 0
+  syncPromoControlsFromState()
+  redrawPromoStage()
+  if (showHud) {
+    flashPromoCanvasHud("底图已恢复 100% 铺满居中")
+  }
+  scheduleWorkspacePersist()
 }
 
 function syncPromoControlsFromState() {
@@ -5492,8 +5565,12 @@ function syncPromoControlsFromState() {
     refs.promoBgPromptInput.value = p.bgPrompt || ""
   }
   if (refs.promoCompositionSelect) refs.promoCompositionSelect.value = p.compositionHint || "left-copy"
-  if (refs.promoBgZoomInput) refs.promoBgZoomInput.value = String(p.bgZoom || 1)
-  if (refs.promoBgZoomValue) refs.promoBgZoomValue.textContent = `${Number(p.bgZoom || 1).toFixed(2)}x`
+  const safeZoom = clampBgZoom(p.bgZoom || 1)
+  const zoomLabel = formatPromoZoomPercent(safeZoom)
+  if (refs.promoBgZoomInput) refs.promoBgZoomInput.value = String(safeZoom)
+  if (refs.promoStageZoomRange) refs.promoStageZoomRange.value = String(safeZoom)
+  if (refs.promoBgZoomValue) refs.promoBgZoomValue.textContent = zoomLabel
+  if (refs.promoZoomResetButton) refs.promoZoomResetButton.textContent = zoomLabel
   if (refs.promoScrimSelect) refs.promoScrimSelect.value = p.scrimMode || "left"
   if (refs.promoTitleInput && document.activeElement !== refs.promoTitleInput) {
     refs.promoTitleInput.value = p.title.text
@@ -5535,14 +5612,35 @@ function syncPromoControlsFromState() {
   if (refs.promoLinkGroupCheckbox) refs.promoLinkGroupCheckbox.checked = Boolean(p.linkCopyGroup)
 }
 
-function syncPromoStateFromControls() {
+function syncPromoStateFromControls(event) {
   const p = state.promo
   p.bgPrompt = refs.promoBgPromptInput?.value || ""
   p.compositionHint = refs.promoCompositionSelect?.value || "left-copy"
-  p.bgZoom = clampNumber(refs.promoBgZoomInput?.value, 1, 2.2, 1)
-  if (refs.promoBgZoomValue) {
-    refs.promoBgZoomValue.textContent = `${p.bgZoom.toFixed(2)}x`
+  const zoomSource =
+    event?.target === refs.promoStageZoomRange
+      ? refs.promoStageZoomRange?.value
+      : refs.promoBgZoomInput?.value
+  const targetZoom = clampBgZoom(zoomSource ?? p.bgZoom)
+  if (Math.abs(targetZoom - p.bgZoom) > 0.0005) {
+    const dims = currentPromoBgDimensions()
+    const transformed = computeFocalZoomTransform({
+      imgWidth: dims.width,
+      imgHeight: dims.height,
+      currentZoom: p.bgZoom,
+      currentPanX: p.bgPanX,
+      currentPanY: p.bgPanY,
+      nextZoom: targetZoom,
+      snapToUnit: true,
+    })
+    p.bgZoom = transformed.zoom
+    p.bgPanX = transformed.panX
+    p.bgPanY = transformed.panY
   }
+  const zoomLabel = formatPromoZoomPercent(p.bgZoom)
+  if (refs.promoBgZoomInput) refs.promoBgZoomInput.value = String(p.bgZoom)
+  if (refs.promoStageZoomRange) refs.promoStageZoomRange.value = String(p.bgZoom)
+  if (refs.promoBgZoomValue) refs.promoBgZoomValue.textContent = zoomLabel
+  if (refs.promoZoomResetButton) refs.promoZoomResetButton.textContent = zoomLabel
   p.scrimMode = refs.promoScrimSelect?.value || "left"
   p.title.text = refs.promoTitleInput?.value ?? p.title.text
   p.title.fontSize = clampTitleFontSize(refs.promoTitleSizeNumber?.value ?? p.title.fontSize)
@@ -5801,6 +5899,7 @@ function bindPromoCanvasInteractions() {
   if (!canvas) {
     return
   }
+  const activePointers = new Map()
   const toCanvasPoint = (event) => {
     const rect = canvas.getBoundingClientRect()
     const scaleX = PROMO_SPEC.width / Math.max(1, rect.width)
@@ -5811,66 +5910,165 @@ function bindPromoCanvasInteractions() {
     }
   }
 
+  const startTwoPointerPinch = () => {
+    const pts = Array.from(activePointers.values())
+    if (pts.length < 2) {
+      return
+    }
+    const [p1, p2] = pts
+    const initDist = Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y))
+    const midX = (p1.x + p2.x) / 2
+    const midY = (p1.y + p2.y) / 2
+    state.promoDrag = {
+      mode: "pinch",
+      initDist,
+      initMidX: midX,
+      initMidY: midY,
+      initZoom: clampBgZoom(state.promo.bgZoom),
+      initPanX: state.promo.bgPanX,
+      initPanY: state.promo.bgPanY,
+    }
+    canvas.classList.add("is-dragging")
+  }
+
   canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== undefined && event.button !== 0) {
+      return
+    }
     const pt = toCanvasPoint(event)
-    const panBg = Boolean(event.altKey || refs.promoPanBgCheckbox?.checked)
-    if (panBg) {
-      if (state.promo.bgZoom <= 1.01) {
-        state.promo.bgZoom = 1.15
-        syncPromoControlsFromState()
-      }
-      state.promoDrag = {
-        mode: "bg",
-        pointerId: event.pointerId,
-        startX: pt.x,
-        startY: pt.y,
-        initPanX: state.promo.bgPanX,
-        initPanY: state.promo.bgPanY,
-      }
-      canvas.classList.add("is-dragging")
-      canvas.setPointerCapture?.(event.pointerId)
+    activePointers.set(event.pointerId, pt)
+    canvas.setPointerCapture?.(event.pointerId)
+
+    if (activePointers.size >= 2) {
+      startTwoPointerPinch()
       return
     }
 
-    const hitKey = hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)
-    if (!hitKey) {
-      state.promo.selectedLayer = null
+    const hitKey = event.altKey ? null : hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)
+    if (hitKey) {
+      state.promo.selectedLayer = hitKey
+      state.promoDrag = {
+        mode: "layer",
+        layerKey: hitKey,
+        pointerId: event.pointerId,
+        startX: pt.x,
+        startY: pt.y,
+        initPositions: {
+          title: { x: state.promoBoxes.title?.x ?? state.promo.title.x, y: state.promoBoxes.title?.y ?? state.promo.title.y },
+          subtitle: { x: state.promoBoxes.subtitle?.x ?? state.promo.subtitle.x, y: state.promoBoxes.subtitle?.y ?? state.promo.subtitle.y },
+          cta: { x: state.promoBoxes.cta?.x ?? state.promo.cta.x, y: state.promoBoxes.cta?.y ?? state.promo.cta.y },
+        },
+      }
+      canvas.classList.add("is-dragging")
+      canvas.focus({ preventScroll: true })
       redrawPromoStage()
       return
     }
-    state.promo.selectedLayer = hitKey
+
+    // Default behavior when pressing anywhere on the background photo (no checkbox needed!)
     state.promoDrag = {
-      mode: "layer",
-      layerKey: hitKey,
+      mode: "bg",
       pointerId: event.pointerId,
+      moved: false,
       startX: pt.x,
       startY: pt.y,
-      initPositions: {
-        title: { x: state.promoBoxes.title?.x ?? state.promo.title.x, y: state.promoBoxes.title?.y ?? state.promo.title.y },
-        subtitle: { x: state.promoBoxes.subtitle?.x ?? state.promo.subtitle.x, y: state.promoBoxes.subtitle?.y ?? state.promo.subtitle.y },
-        cta: { x: state.promoBoxes.cta?.x ?? state.promo.cta.x, y: state.promoBoxes.cta?.y ?? state.promo.cta.y },
-      },
+      initPanX: state.promo.bgPanX,
+      initPanY: state.promo.bgPanY,
     }
-    canvas.classList.add("is-dragging")
-    canvas.setPointerCapture?.(event.pointerId)
     canvas.focus({ preventScroll: true })
-    redrawPromoStage()
   })
 
   canvas.addEventListener("pointermove", (event) => {
     const pt = toCanvasPoint(event)
+    if (activePointers.has(event.pointerId)) {
+      activePointers.set(event.pointerId, pt)
+    }
+
     if (!state.promoDrag) {
-      const hoverKey = hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)
-      canvas.style.cursor = hoverKey || refs.promoPanBgCheckbox?.checked ? "grab" : "default"
+      const hoverKey = event.altKey ? null : hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)
+      canvas.style.cursor = hoverKey ? "move" : "grab"
       return
     }
+
+    if (state.promoDrag.mode === "pinch" && activePointers.size >= 2) {
+      const [p1, p2] = Array.from(activePointers.values())
+      const dist = Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y))
+      const midX = (p1.x + p2.x) / 2
+      const midY = (p1.y + p2.y) / 2
+      const dims = currentPromoBgDimensions()
+      const zoomed = computeFocalZoomTransform({
+        imgWidth: dims.width,
+        imgHeight: dims.height,
+        currentZoom: state.promoDrag.initZoom,
+        currentPanX: state.promoDrag.initPanX,
+        currentPanY: state.promoDrag.initPanY,
+        nextZoom: state.promoDrag.initZoom * (dist / state.promoDrag.initDist),
+        focalX: state.promoDrag.initMidX,
+        focalY: state.promoDrag.initMidY,
+      })
+      const panned = computePixelPanTransform({
+        imgWidth: dims.width,
+        imgHeight: dims.height,
+        zoom: zoomed.zoom,
+        initPanX: zoomed.panX,
+        initPanY: zoomed.panY,
+        deltaX: midX - state.promoDrag.initMidX,
+        deltaY: midY - state.promoDrag.initMidY,
+      })
+      state.promo.bgZoom = zoomed.zoom
+      state.promo.bgPanX = panned.panX
+      state.promo.bgPanY = panned.panY
+      syncPromoControlsFromState()
+      redrawPromoStage()
+      flashPromoCanvasHud(`底图 ${formatPromoZoomPercent(zoomed.zoom)}`)
+      return
+    }
+
     const dx = pt.x - state.promoDrag.startX
     const dy = pt.y - state.promoDrag.startY
 
     if (state.promoDrag.mode === "bg") {
-      state.promo.bgPanX = clampNumber(state.promoDrag.initPanX + dx / 280, -1, 1, 0)
-      state.promo.bgPanY = clampNumber(state.promoDrag.initPanY + dy / 180, -1, 1, 0)
+      if (!state.promoDrag.moved) {
+        if (Math.hypot(dx, dy) < 4) {
+          return
+        }
+        state.promoDrag.moved = true
+        state.promo.selectedLayer = null
+        canvas.classList.add("is-dragging")
+        const dims = currentPromoBgDimensions()
+        const curRect = computeCoverImageDrawRect(
+          dims.width,
+          dims.height,
+          state.promo.bgZoom,
+          state.promo.bgPanX,
+          state.promo.bgPanY,
+        )
+        // If an exact 16:9 background sits at 100% with 0px pan margin, unlock gentle 112% room on drag
+        if (curRect.maxOffsetX < 1 && curRect.maxOffsetY < 1) {
+          state.promo.bgZoom = 1.12
+          state.promo.bgPanX = 0
+          state.promo.bgPanY = 0
+          state.promoDrag.startX = pt.x
+          state.promoDrag.startY = pt.y
+          state.promoDrag.initPanX = 0
+          state.promoDrag.initPanY = 0
+          syncPromoControlsFromState()
+        }
+      }
+      const dims = currentPromoBgDimensions()
+      const nextPan = computePixelPanTransform({
+        imgWidth: dims.width,
+        imgHeight: dims.height,
+        zoom: state.promo.bgZoom,
+        initPanX: state.promoDrag.initPanX,
+        initPanY: state.promoDrag.initPanY,
+        deltaX: pt.x - state.promoDrag.startX,
+        deltaY: pt.y - state.promoDrag.startY,
+      })
+      state.promo.bgPanX = nextPan.panX
+      state.promo.bgPanY = nextPan.panY
       redrawPromoStage()
+      flashPromoCanvasHud(`拖动取景 · 底图 ${formatPromoZoomPercent(state.promo.bgZoom)}`)
       return
     }
 
@@ -5918,15 +6116,33 @@ function bindPromoCanvasInteractions() {
   })
 
   const endDrag = (event) => {
-    if (!state.promoDrag) {
-      return
-    }
     if (event?.pointerId !== undefined) {
+      activePointers.delete(event.pointerId)
       try {
         canvas.releasePointerCapture?.(event.pointerId)
       } catch {
         // Ignore if pointer already released
       }
+    }
+    if (!state.promoDrag) {
+      return
+    }
+    if (state.promoDrag.mode === "pinch" && activePointers.size === 1) {
+      const [remainingId, remainingPt] = Array.from(activePointers.entries())[0]
+      state.promoDrag = {
+        mode: "bg",
+        pointerId: remainingId,
+        moved: true,
+        startX: remainingPt.x,
+        startY: remainingPt.y,
+        initPanX: state.promo.bgPanX,
+        initPanY: state.promo.bgPanY,
+      }
+      return
+    }
+    if (state.promoDrag.mode === "bg" && !state.promoDrag.moved) {
+      // Simple tap/click on empty background deselects active text layer cleanly without altering zoom
+      state.promo.selectedLayer = null
     }
     state.promoDrag = null
     state.promoSnapGuides = []
@@ -5938,7 +6154,45 @@ function bindPromoCanvasInteractions() {
   canvas.addEventListener("pointerup", endDrag)
   canvas.addEventListener("pointercancel", endDrag)
 
+  // Smooth cursor-anchored mouse wheel & trackpad pinch zoom directly on the canvas
+  canvas.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault()
+      const pt = toCanvasPoint(event)
+      const sensitivity = event.ctrlKey ? 0.0085 : 0.0016
+      const factor = clampNumber(Math.exp(-event.deltaY * sensitivity), 0.8, 1.25, 1)
+      const nextZoom = clampBgZoom(state.promo.bgZoom * factor)
+      applyPromoFocalZoom(nextZoom, { focalX: pt.x, focalY: pt.y })
+    },
+    { passive: false },
+  )
+
+  // Double-click empty background area to reset zoom & pan to 100% full-bleed cover
+  canvas.addEventListener("dblclick", (event) => {
+    const pt = toCanvasPoint(event)
+    if (hitTestPromoLayer(state.promoBoxes, pt.x, pt.y)) {
+      return
+    }
+    resetPromoBgFraming({ showHud: true })
+  })
+
   canvas.addEventListener("keydown", (event) => {
+    if (event.key === "+" || event.key === "=") {
+      event.preventDefault()
+      applyPromoFocalZoom(state.promo.bgZoom + PROMO_BG_ZOOM.buttonStep, { snapToUnit: true })
+      return
+    }
+    if (event.key === "-" || event.key === "_") {
+      event.preventDefault()
+      applyPromoFocalZoom(state.promo.bgZoom - PROMO_BG_ZOOM.buttonStep, { snapToUnit: true })
+      return
+    }
+    if (event.key === "0") {
+      event.preventDefault()
+      resetPromoBgFraming({ showHud: true })
+      return
+    }
     const key = state.promo.selectedLayer
     const box = key ? state.promoBoxes?.[key] : null
     if (!box) {
@@ -14563,6 +14817,7 @@ function bindEvents() {
     refs.promoBgPromptInput,
     refs.promoCompositionSelect,
     refs.promoBgZoomInput,
+    refs.promoStageZoomRange,
     refs.promoScrimSelect,
     refs.promoTitleInput,
     refs.promoTitleSizeNumber,
@@ -14586,6 +14841,15 @@ function bindEvents() {
   ].forEach((el) => {
     el?.addEventListener("input", syncPromoStateFromControls)
     el?.addEventListener("change", syncPromoStateFromControls)
+  })
+  refs.promoZoomOutButton?.addEventListener("click", () => {
+    applyPromoFocalZoom(state.promo.bgZoom - PROMO_BG_ZOOM.buttonStep, { snapToUnit: true })
+  })
+  refs.promoZoomInButton?.addEventListener("click", () => {
+    applyPromoFocalZoom(state.promo.bgZoom + PROMO_BG_ZOOM.buttonStep, { snapToUnit: true })
+  })
+  refs.promoZoomResetButton?.addEventListener("click", () => {
+    resetPromoBgFraming({ showHud: true })
   })
   // Enforce hard clamp on change/blur so manual out-of-range values snap back immediately
   ;[
