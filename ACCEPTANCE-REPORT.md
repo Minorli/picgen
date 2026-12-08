@@ -590,3 +590,9 @@
 
 - **分级亮点弹窗与账号级多端已读同步**：`user_preferences` 新增 `last_seen_version` 列及 `PATCH /api/preferences/last-seen-version` 窄接口（兼容保留 `PUT /api/preferences` 既有字段），新增 `static/release-notes.mjs` 区分 `notable`（有感升级单次汇总弹窗 + 一键深链跳转功能页）与 `silent`（底层补丁静默标记已读），零历史新账号首登自动免打扰。
 - **常驻更新日志与长挂页面空闲提醒**：右上角账号下拉菜单新增常驻 `更新日志 v0.1.86` 入口；`GET /api/config` 暴露 `app_version`，空闲态前台可见性探测 `/api/ready` 发现新版本时于右下角展示非阻断刷新横幅 `#newVersionBanner`（`isBusy` 时自动避让）；通过全量 Pytest（含 `tests/test_release_notes.py`）、10 模块 `node --check` 及真实 Chrome 三视口（`1440×900` / `1120×800` / `375×812`）双模式 5 大场景像素命中验收。
+
+
+## 0.1.87 专业模式「封面首图」1200×1600 双母版图层合成工作台（2026-12-08）
+
+- **双入口底图与双母版固定规范合成**：在「推广图」左侧新增「封面首图」工作台（`src/picgen/cover.py` + `static/cover-composer.mjs`），支持 AI 生成纯净无字 3:4 底图（`POST /api/cover/generate-background`）与本地上传/粘贴、`50%–300%` 滚轮焦点缩放与空白直拖取景；锁定 `1200×1600` 画幅、左上带 `®` 标官方 Logo 与右上 `ID: xxxxxx`，同时内置「秘境杂志款」（宋刻大标题 + 1–4 行可增删小标题 + 描边胶囊与竖线亮点条）与「爆款商城款」（双拼胶囊卖点条 + 可选大字报价块 + 2–4 张并排白帽描边背书卡），支持高清 JPG / 无损 PNG 下载与 `POST /api/cover/save` 归档。
+- **全量门禁与三视口真机成图核验**：通过全量 724 项 Pytest（含 `tests/test_cover.py`）、28 源文件 Mypy、11 模块 `node --check`，以及真实 Chrome 三视口（`1440×900` / `1120×800` / `375×812`）五标签单行不折行校验、`v0.1.87` 更新弹窗一键跳转「封面首图」及双母版 `1200×1600` 导出成图逐像素验收。

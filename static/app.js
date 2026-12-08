@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.86"
+} from "./logo-placement.mjs?v=0.1.87"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.86"
+} from "./brand-designer.mjs?v=0.1.87"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.86"
+} from "./responses-settings.mjs?v=0.1.87"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.86"
+} from "./url-safety.mjs?v=0.1.87"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.86"
+} from "./simple-preview.mjs?v=0.1.87"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.86"
+} from "./admin-console.mjs?v=0.1.87"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,7 +48,7 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.86"
+} from "./global-templates.mjs?v=0.1.87"
 import {
   PROMO_BG_ZOOM,
   PROMO_LOGO_VARIANTS,
@@ -68,14 +68,35 @@ import {
   hitTestPromoLayer,
   measurePromoLayers,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.86"
+} from "./promo-composer.mjs?v=0.1.87"
+import {
+  COVER_BG_ZOOM,
+  COVER_SPEC,
+  applyCoverTemplatePreset,
+  clampCoverBgZoom,
+  clampCoverBoxToSafeArea,
+  clampCoverHighlightSize,
+  clampCoverSubtitleSize,
+  clampCoverTitleSize,
+  computeCoverBgDrawRect,
+  computeCoverFocalZoomTransform,
+  computeCoverPixelPanTransform,
+  computeCoverSnapPosition,
+  createDefaultCoverState,
+  exportCoverCanvasToJpeg,
+  exportCoverCanvasToPng,
+  formatCoverProductId,
+  hitTestCoverLayer,
+  measureCoverLayers,
+  renderCoverCanvas,
+} from "./cover-composer.mjs?v=0.1.87"
 import {
   CURRENT_CLIENT_VERSION,
   RELEASE_NOTES,
   detectNewerServerVersion,
   normalizeVersion,
   resolveUnreadReleasePlan,
-} from "./release-notes.mjs?v=0.1.86"
+} from "./release-notes.mjs?v=0.1.87"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -813,6 +834,14 @@ const state = {
   promoDrag: null,
   promoSnapGuides: [],
   promoEstimateTimer: null,
+  cover: createDefaultCoverState(),
+  coverSourceTab: "ai",
+  coverBackgroundAsset: null,
+  coverBoxes: {},
+  coverDrag: null,
+  coverSnapGuides: [],
+  coverEstimateTimer: null,
+  coverHudTimer: null,
 }
 
 const refs = {
@@ -975,10 +1004,84 @@ const refs = {
   simpleGalleryList: document.querySelector("#simpleGalleryList"),
   simpleGalleryEmpty: document.querySelector("#simpleGalleryEmpty"),
   generateTab: document.querySelector("#generateTab"),
+  coverTab: document.querySelector("#coverTab"),
   promoTab: document.querySelector("#promoTab"),
   editTab: document.querySelector("#editTab"),
   itineraryTab: document.querySelector("#itineraryTab"),
   generatePanel: document.querySelector("#generatePanel"),
+  coverPanel: document.querySelector("#coverPanel"),
+  coverStagePanel: document.querySelector("#coverStagePanel"),
+  coverEditorCanvas: document.querySelector("#coverEditorCanvas"),
+  coverPresetEditorialBtn: document.querySelector("#coverPresetEditorialBtn"),
+  coverPresetShowcaseBtn: document.querySelector("#coverPresetShowcaseBtn"),
+  coverSourceAiTab: document.querySelector("#coverSourceAiTab"),
+  coverSourceUploadTab: document.querySelector("#coverSourceUploadTab"),
+  coverSourceAiPane: document.querySelector("#coverSourceAiPane"),
+  coverSourceUploadPane: document.querySelector("#coverSourceUploadPane"),
+  coverBgPromptInput: document.querySelector("#coverBgPromptInput"),
+  coverChipButtons: Array.from(document.querySelectorAll("[data-cover-chip]")),
+  coverCompositionSelect: document.querySelector("#coverCompositionSelect"),
+  coverGenerateBgButton: document.querySelector("#coverGenerateBgButton"),
+  coverCancelBgButton: document.querySelector("#coverCancelBgButton"),
+  coverUploadDropzone: document.querySelector("#coverUploadDropzone"),
+  coverUploadInput: document.querySelector("#coverUploadInput"),
+  coverUploadTitle: document.querySelector("#coverUploadTitle"),
+  coverUploadMeta: document.querySelector("#coverUploadMeta"),
+  coverBgZoomInput: document.querySelector("#coverBgZoomInput"),
+  coverBgZoomValue: document.querySelector("#coverBgZoomValue"),
+  coverScrimSelect: document.querySelector("#coverScrimSelect"),
+  coverProductIdInput: document.querySelector("#coverProductIdInput"),
+  coverLogoVariantSelect: document.querySelector("#coverLogoVariantSelect"),
+  coverLogoPosSelect: document.querySelector("#coverLogoPosSelect"),
+  coverEyebrowEnabled: document.querySelector("#coverEyebrowEnabled"),
+  coverEyebrowInput: document.querySelector("#coverEyebrowInput"),
+  coverTitleInput: document.querySelector("#coverTitleInput"),
+  coverTitleSizeRange: document.querySelector("#coverTitleSizeRange"),
+  coverTitleSizeNumber: document.querySelector("#coverTitleSizeNumber"),
+  coverTitleFontSelect: document.querySelector("#coverTitleFontSelect"),
+  coverTitleColorSelect: document.querySelector("#coverTitleColorSelect"),
+  coverTitleAlignSelect: document.querySelector("#coverTitleAlignSelect"),
+  coverAddSubtitleButton: document.querySelector("#coverAddSubtitleButton"),
+  coverDualPillEnabled: document.querySelector("#coverDualPillEnabled"),
+  coverDualPillFields: document.querySelector("#coverDualPillFields"),
+  coverDualPillLeftInput: document.querySelector("#coverDualPillLeftInput"),
+  coverDualPillRightInput: document.querySelector("#coverDualPillRightInput"),
+  coverDualPillThemeSelect: document.querySelector("#coverDualPillThemeSelect"),
+  coverDualPillSizeNumber: document.querySelector("#coverDualPillSizeNumber"),
+  coverSubtitlesList: document.querySelector("#coverSubtitlesList"),
+  coverSubtitleFontSelect: document.querySelector("#coverSubtitleFontSelect"),
+  coverSubtitleGapNumber: document.querySelector("#coverSubtitleGapNumber"),
+  coverPriceEnabled: document.querySelector("#coverPriceEnabled"),
+  coverPriceFields: document.querySelector("#coverPriceFields"),
+  coverPriceAmountInput: document.querySelector("#coverPriceAmountInput"),
+  coverPriceUnitInput: document.querySelector("#coverPriceUnitInput"),
+  coverPriceSuffixInput: document.querySelector("#coverPriceSuffixInput"),
+  coverPriceSizeNumber: document.querySelector("#coverPriceSizeNumber"),
+  coverPriceTopTagInput: document.querySelector("#coverPriceTopTagInput"),
+  coverPriceBottomTagInput: document.querySelector("#coverPriceBottomTagInput"),
+  coverHighlightStyleSelect: document.querySelector("#coverHighlightStyleSelect"),
+  coverHighlightDividerPane: document.querySelector("#coverHighlightDividerPane"),
+  coverHighlightCardsPane: document.querySelector("#coverHighlightCardsPane"),
+  coverBadgeEnabled: document.querySelector("#coverBadgeEnabled"),
+  coverBadgeTextInput: document.querySelector("#coverBadgeTextInput"),
+  coverHighlightSizeNumber: document.querySelector("#coverHighlightSizeNumber"),
+  coverAddHighlightItemBtn: document.querySelector("#coverAddHighlightItemBtn"),
+  coverHighlightItemsList: document.querySelector("#coverHighlightItemsList"),
+  coverAddHighlightCardBtn: document.querySelector("#coverAddHighlightCardBtn"),
+  coverHighlightCardsList: document.querySelector("#coverHighlightCardsList"),
+  coverShowGuidesCheckbox: document.querySelector("#coverShowGuidesCheckbox"),
+  coverLinkGroupCheckbox: document.querySelector("#coverLinkGroupCheckbox"),
+  coverStageZoomRange: document.querySelector("#coverStageZoomRange"),
+  coverZoomOutButton: document.querySelector("#coverZoomOutButton"),
+  coverZoomInButton: document.querySelector("#coverZoomInButton"),
+  coverZoomResetButton: document.querySelector("#coverZoomResetButton"),
+  coverCenterAlignButton: document.querySelector("#coverCenterAlignButton"),
+  coverCanvasZoomHud: document.querySelector("#coverCanvasZoomHud"),
+  coverJpgSizeBadge: document.querySelector("#coverJpgSizeBadge"),
+  coverDownloadJpgButton: document.querySelector("#coverDownloadJpgButton"),
+  coverDownloadPngButton: document.querySelector("#coverDownloadPngButton"),
+  coverSaveGalleryButton: document.querySelector("#coverSaveGalleryButton"),
+  coverResetDefaultButton: document.querySelector("#coverResetDefaultButton"),
   promoPanel: document.querySelector("#promoPanel"),
   promoStagePanel: document.querySelector("#promoStagePanel"),
   promoEditorCanvas: document.querySelector("#promoEditorCanvas"),
@@ -4132,10 +4235,15 @@ function applyUiMode(mode, { persist = false, sync = false } = {}) {
   const toggleUse = refs.uiModeToggleButton?.querySelector("use")
   toggleUse?.setAttribute("href", simple ? "icons.svg#icon-settings" : "icons.svg#icon-list")
   const showPromoStage = !simple && state.activeMode === "promo"
+  const showCoverStage = !simple && state.activeMode === "cover"
   refs.promoStagePanel?.classList.toggle("hidden", !showPromoStage)
-  refs.resultPanel?.classList.toggle("hidden", showPromoStage)
+  refs.coverStagePanel?.classList.toggle("hidden", !showCoverStage)
+  refs.resultPanel?.classList.toggle("hidden", showPromoStage || showCoverStage)
   if (showPromoStage) {
     redrawPromoStage()
+  }
+  if (showCoverStage) {
+    redrawCoverStage()
   }
 
   if (simple) {
@@ -5466,6 +5574,9 @@ function ensurePromoLogoImagesLoaded() {
     if (state.activeMode === "promo") {
       redrawPromoStage()
     }
+    if (state.activeMode === "cover") {
+      redrawCoverStage()
+    }
   })
   return promoLogosLoadPromise
 }
@@ -6246,6 +6357,1066 @@ function bindPromoCanvasInteractions() {
     state.promo[key].x = clamped.x
     state.promo[key].y = clamped.y
     redrawPromoStage()
+  })
+}
+
+// ==================== Cover Hero 1200x1600 Workbench Controller ====================
+
+function switchCoverSourceTab(tabKey) {
+  const normalized = tabKey === "upload" ? "upload" : "ai"
+  state.coverSourceTab = normalized
+  refs.coverSourceAiTab?.classList.toggle("active", normalized === "ai")
+  refs.coverSourceUploadTab?.classList.toggle("active", normalized === "upload")
+  refs.coverSourceAiPane?.classList.toggle("hidden", normalized !== "ai")
+  refs.coverSourceUploadPane?.classList.toggle("hidden", normalized !== "upload")
+}
+
+function formatCoverZoomPercent(zoomValue) {
+  return `${Math.round(clampCoverBgZoom(zoomValue) * 100)}%`
+}
+
+function flashCoverCanvasHud(message) {
+  const hud = refs.coverCanvasZoomHud
+  if (!hud) {
+    return
+  }
+  hud.textContent = message
+  hud.classList.remove("hidden")
+  window.clearTimeout(state.coverHudTimer)
+  state.coverHudTimer = window.setTimeout(() => {
+    hud.classList.add("hidden")
+  }, 950)
+}
+
+function currentCoverBgDimensions() {
+  const img = state.coverBackgroundAsset?.imageEl
+  return {
+    width: img?.naturalWidth || img?.width || COVER_SPEC.width,
+    height: img?.naturalHeight || img?.height || COVER_SPEC.height,
+  }
+}
+
+function scheduleCoverJpgEstimate() {
+  window.clearTimeout(state.coverEstimateTimer)
+  state.coverEstimateTimer = window.setTimeout(async () => {
+    if (!refs.coverJpgSizeBadge || state.activeMode !== "cover") {
+      return
+    }
+    try {
+      const exported = await exportCoverCanvasToJpeg(state.cover, {
+        backgroundImage: state.coverBackgroundAsset?.imageEl || null,
+        logoImages: state.promoLogoImages,
+      })
+      const kb = (exported.bytes / 1024).toFixed(0)
+      refs.coverJpgSizeBadge.textContent = `JPG 约 ${kb} KB`
+      refs.coverJpgSizeBadge.className = "status-badge ok"
+    } catch {
+      refs.coverJpgSizeBadge.textContent = "高清封面 JPG"
+    }
+  }, 240)
+}
+
+function redrawCoverStage() {
+  const canvas = refs.coverEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const ctx = canvas.getContext("2d")
+  if (!ctx) {
+    return
+  }
+  state.coverBoxes = renderCoverCanvas(
+    ctx,
+    state.cover,
+    {
+      backgroundImage: state.coverBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    },
+    {
+      includeGuides: true,
+      snapGuides: state.coverSnapGuides,
+    },
+  )
+  const summarizeBox = (b) =>
+    b ? { x: b.x, y: b.y, width: b.width, height: b.height, fontSize: b.fontSize || null } : null
+  canvas.dataset.coverBoxes = JSON.stringify({
+    templateStyle: state.cover.templateStyle,
+    logo: state.coverBoxes.logo || null,
+    productId: state.coverBoxes.productId || null,
+    title: summarizeBox(state.coverBoxes.title),
+    dualPill: summarizeBox(state.coverBoxes.dualPill),
+    subtitles: summarizeBox(state.coverBoxes.subtitles),
+    price: summarizeBox(state.coverBoxes.price),
+    highlights: state.coverBoxes.highlights
+      ? {
+          style: state.coverBoxes.highlights.style,
+          x: state.coverBoxes.highlights.x,
+          y: state.coverBoxes.highlights.y,
+          width: state.coverBoxes.highlights.width,
+          height: state.coverBoxes.highlights.height,
+        }
+      : null,
+    bg: {
+      zoom: clampCoverBgZoom(state.cover.bgZoom),
+      panX: Number(state.cover.bgPanX || 0),
+      panY: Number(state.cover.bgPanY || 0),
+    },
+  })
+  scheduleCoverJpgEstimate()
+}
+
+function renderCoverDynamicLists() {
+  const c = state.cover
+
+  // 1. Dynamic Subtitles Rows (1 - 4 rows)
+  if (refs.coverSubtitlesList) {
+    refs.coverSubtitlesList.replaceChildren()
+    const rows = Array.isArray(c.subtitles.rows) ? c.subtitles.rows : []
+    rows.forEach((row, idx) => {
+      const wrap = document.createElement("div")
+      wrap.className = "cover-sub-row"
+
+      const textInput = document.createElement("input")
+      textInput.type = "text"
+      textInput.maxLength = 60
+      textInput.value = row.text || ""
+      textInput.placeholder = `小标题第 ${idx + 1} 行（留空或点 × 可移除）`
+      textInput.dataset.coverSubtitleIndex = String(idx)
+      textInput.addEventListener("input", () => {
+        c.subtitles.rows[idx].text = textInput.value
+        delete c.subtitles.x // Re-center dynamically when typing unless manually dragged later
+        redrawCoverStage()
+        scheduleWorkspacePersist()
+      })
+
+      const sizeInput = document.createElement("input")
+      sizeInput.type = "number"
+      sizeInput.min = "24"
+      sizeInput.max = "84"
+      sizeInput.step = "2"
+      sizeInput.value = String(clampCoverSubtitleSize(row.fontSize, idx === 0 ? 60 : 40))
+      sizeInput.title = "该行小标题字号 (px)"
+      sizeInput.setAttribute("aria-label", `小标题第 ${idx + 1} 行字号`)
+      sizeInput.addEventListener("input", () => {
+        c.subtitles.rows[idx].fontSize = clampCoverSubtitleSize(sizeInput.value, 40)
+        delete c.subtitles.x
+        redrawCoverStage()
+        scheduleWorkspacePersist()
+      })
+
+      const delBtn = document.createElement("button")
+      delBtn.type = "button"
+      delBtn.className = "cover-row-remove-btn"
+      delBtn.title = "删除该行小标题"
+      delBtn.setAttribute("aria-label", `删除第 ${idx + 1} 行小标题`)
+      delBtn.textContent = "×"
+      delBtn.addEventListener("click", () => {
+        if (c.subtitles.rows.length <= 1) {
+          c.subtitles.rows[0].text = ""
+        } else {
+          c.subtitles.rows.splice(idx, 1)
+        }
+        delete c.subtitles.x
+        renderCoverDynamicLists()
+        redrawCoverStage()
+        scheduleWorkspacePersist()
+      })
+
+      wrap.append(textInput, sizeInput, delBtn)
+      refs.coverSubtitlesList.append(wrap)
+    })
+    if (refs.coverAddSubtitleButton) {
+      refs.coverAddSubtitleButton.disabled = rows.length >= 4
+    }
+  }
+
+  // 2. Dynamic Bottom Divider Highlight Items (1 - 6 items)
+  if (refs.coverHighlightItemsList) {
+    refs.coverHighlightItemsList.replaceChildren()
+    const items = Array.isArray(c.highlights.items) ? c.highlights.items : []
+    items.forEach((itemText, idx) => {
+      const wrap = document.createElement("div")
+      wrap.className = "cover-highlight-item-row"
+
+      const input = document.createElement("input")
+      input.type = "text"
+      input.maxLength = 24
+      input.value = itemText || ""
+      input.placeholder = `亮点 ${idx + 1}（如：曼掌村傣文化体验）`
+      input.dataset.coverHighlightIndex = String(idx)
+      input.addEventListener("input", () => {
+        c.highlights.items[idx] = input.value
+        delete c.highlights.x
+        redrawCoverStage()
+        scheduleWorkspacePersist()
+      })
+
+      const delBtn = document.createElement("button")
+      delBtn.type = "button"
+      delBtn.className = "cover-row-remove-btn"
+      delBtn.title = "删除该条亮点"
+      delBtn.setAttribute("aria-label", `删除亮点 ${idx + 1}`)
+      delBtn.textContent = "×"
+      delBtn.addEventListener("click", () => {
+        if (c.highlights.items.length <= 1) {
+          c.highlights.items[0] = ""
+        } else {
+          c.highlights.items.splice(idx, 1)
+        }
+        delete c.highlights.x
+        renderCoverDynamicLists()
+        redrawCoverStage()
+        scheduleWorkspacePersist()
+      })
+
+      wrap.append(input, delBtn)
+      refs.coverHighlightItemsList.append(wrap)
+    })
+    if (refs.coverAddHighlightItemBtn) {
+      refs.coverAddHighlightItemBtn.disabled = items.length >= 6
+    }
+  }
+
+  // 3. Dynamic Bottom White-Cap Endorsement Cards (1 - 4 cards)
+  if (refs.coverHighlightCardsList) {
+    refs.coverHighlightCardsList.replaceChildren()
+    const cards = Array.isArray(c.highlights.cards) ? c.highlights.cards : []
+    cards.forEach((card, idx) => {
+      const wrap = document.createElement("div")
+      wrap.className = "cover-card-edit-row"
+
+      const titleIn = document.createElement("input")
+      titleIn.type = "text"
+      titleIn.maxLength = 22
+      titleIn.value = card.title || ""
+      titleIn.placeholder = `卡片${idx + 1}顶匾（如 200+名顾问团队）`
+      titleIn.dataset.coverCardTitleIndex = String(idx)
+      titleIn.addEventListener("input", () => {
+        c.highlights.cards[idx].title = titleIn.value
+        redrawCoverStage()
+        scheduleWorkspacePersist()
+      })
+
+      const descIn = document.createElement("input")
+      descIn.type = "text"
+      descIn.maxLength = 26
+      descIn.value = card.desc || ""
+      descIn.placeholder = `卡片${idx + 1}内文（如 全程0操心）`
+      descIn.dataset.coverCardDescIndex = String(idx)
+      descIn.addEventListener("input", () => {
+        c.highlights.cards[idx].desc = descIn.value
+        redrawCoverStage()
+        scheduleWorkspacePersist()
+      })
+
+      const delBtn = document.createElement("button")
+      delBtn.type = "button"
+      delBtn.className = "cover-row-remove-btn"
+      delBtn.title = "删除该张背书卡"
+      delBtn.setAttribute("aria-label", `删除卡片 ${idx + 1}`)
+      delBtn.textContent = "×"
+      delBtn.addEventListener("click", () => {
+        if (c.highlights.cards.length <= 1) {
+          c.highlights.cards[0] = { title: "", desc: "" }
+        } else {
+          c.highlights.cards.splice(idx, 1)
+        }
+        renderCoverDynamicLists()
+        redrawCoverStage()
+        scheduleWorkspacePersist()
+      })
+
+      wrap.append(titleIn, descIn, delBtn)
+      refs.coverHighlightCardsList.append(wrap)
+    })
+    if (refs.coverAddHighlightCardBtn) {
+      refs.coverAddHighlightCardBtn.disabled = cards.length >= 4
+    }
+  }
+}
+
+function parsePriceSuffixPair(raw) {
+  const cleaned = String(raw || "").trim()
+  if (!cleaned) {
+    return { top: "", bottom: "" }
+  }
+  const parts = cleaned.split(/[/／|｜\s]+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return { top: parts[0].slice(0, 4), bottom: parts[1].slice(0, 4) }
+  }
+  return { top: cleaned.slice(0, 4), bottom: "" }
+}
+
+function syncCoverControlsFromState({ rebuildLists = false } = {}) {
+  const c = state.cover
+  refs.coverPresetEditorialBtn?.classList.toggle("active", c.templateStyle !== "showcase")
+  refs.coverPresetShowcaseBtn?.classList.toggle("active", c.templateStyle === "showcase")
+
+  if (refs.coverBgPromptInput && document.activeElement !== refs.coverBgPromptInput) {
+    refs.coverBgPromptInput.value = c.bgPrompt || ""
+  }
+  if (refs.coverCompositionSelect) refs.coverCompositionSelect.value = c.compositionHint || "editorial-sandwich"
+  const safeZoom = clampCoverBgZoom(c.bgZoom || 1)
+  const zoomLabel = formatCoverZoomPercent(safeZoom)
+  if (refs.coverBgZoomInput) refs.coverBgZoomInput.value = String(safeZoom)
+  if (refs.coverStageZoomRange) refs.coverStageZoomRange.value = String(safeZoom)
+  if (refs.coverBgZoomValue) refs.coverBgZoomValue.textContent = zoomLabel
+  if (refs.coverZoomResetButton) refs.coverZoomResetButton.textContent = zoomLabel
+  if (refs.coverScrimSelect) refs.coverScrimSelect.value = c.scrimMode || "editorial"
+
+  if (refs.coverProductIdInput && document.activeElement !== refs.coverProductIdInput) {
+    refs.coverProductIdInput.value = c.productId.text || ""
+  }
+  if (refs.coverLogoVariantSelect) refs.coverLogoVariantSelect.value = c.logo.variant || "plain-white"
+  if (refs.coverLogoPosSelect) refs.coverLogoPosSelect.value = c.logo.position || "top-left"
+  if (refs.coverEyebrowEnabled) refs.coverEyebrowEnabled.checked = Boolean(c.eyebrow?.enabled)
+  if (refs.coverEyebrowInput && document.activeElement !== refs.coverEyebrowInput) {
+    refs.coverEyebrowInput.value = c.eyebrow?.text || ""
+  }
+
+  if (refs.coverTitleInput && document.activeElement !== refs.coverTitleInput) {
+    refs.coverTitleInput.value = c.title.text || ""
+  }
+  const tSize = clampCoverTitleSize(c.title.fontSize)
+  if (refs.coverTitleSizeRange) refs.coverTitleSizeRange.value = String(tSize)
+  if (refs.coverTitleSizeNumber && document.activeElement !== refs.coverTitleSizeNumber) {
+    refs.coverTitleSizeNumber.value = String(tSize)
+  }
+  if (refs.coverTitleFontSelect) refs.coverTitleFontSelect.value = c.title.fontFamily || "serif"
+  if (refs.coverTitleColorSelect) refs.coverTitleColorSelect.value = c.title.color || "#FAF4E4"
+  if (refs.coverTitleAlignSelect) refs.coverTitleAlignSelect.value = c.title.align || "center"
+
+  if (refs.coverDualPillEnabled) refs.coverDualPillEnabled.checked = Boolean(c.dualPill?.enabled)
+  refs.coverDualPillFields?.classList.toggle("hidden", !c.dualPill?.enabled)
+  if (refs.coverDualPillLeftInput && document.activeElement !== refs.coverDualPillLeftInput) {
+    refs.coverDualPillLeftInput.value = c.dualPill?.leftText || ""
+  }
+  if (refs.coverDualPillRightInput && document.activeElement !== refs.coverDualPillRightInput) {
+    refs.coverDualPillRightInput.value = c.dualPill?.rightText || ""
+  }
+  if (refs.coverDualPillThemeSelect) refs.coverDualPillThemeSelect.value = c.dualPill?.theme || "bronze"
+  if (refs.coverDualPillSizeNumber && document.activeElement !== refs.coverDualPillSizeNumber) {
+    refs.coverDualPillSizeNumber.value = String(c.dualPill?.fontSize || 36)
+  }
+
+  if (refs.coverSubtitleFontSelect) refs.coverSubtitleFontSelect.value = c.subtitles.fontFamily || "serif"
+  if (refs.coverSubtitleGapNumber && document.activeElement !== refs.coverSubtitleGapNumber) {
+    refs.coverSubtitleGapNumber.value = String(c.subtitles.gap ?? 20)
+  }
+
+  if (refs.coverPriceEnabled) refs.coverPriceEnabled.checked = Boolean(c.price?.enabled)
+  refs.coverPriceFields?.classList.toggle("hidden", !c.price?.enabled)
+  if (refs.coverPriceAmountInput && document.activeElement !== refs.coverPriceAmountInput) {
+    refs.coverPriceAmountInput.value = c.price?.amount || ""
+  }
+  if (refs.coverPriceUnitInput && document.activeElement !== refs.coverPriceUnitInput) {
+    refs.coverPriceUnitInput.value = c.price?.unit || "元"
+  }
+  if (refs.coverPriceSuffixInput && document.activeElement !== refs.coverPriceSuffixInput) {
+    const suf = [c.price?.suffixTop, c.price?.suffixBottom].filter(Boolean).join("/")
+    refs.coverPriceSuffixInput.value = suf
+  }
+  if (refs.coverPriceSizeNumber && document.activeElement !== refs.coverPriceSizeNumber) {
+    refs.coverPriceSizeNumber.value = String(c.price?.fontSize || 132)
+  }
+  if (refs.coverPriceTopTagInput && document.activeElement !== refs.coverPriceTopTagInput) {
+    refs.coverPriceTopTagInput.value = c.price?.topTag || ""
+  }
+  if (refs.coverPriceBottomTagInput && document.activeElement !== refs.coverPriceBottomTagInput) {
+    refs.coverPriceBottomTagInput.value = c.price?.bottomTag || ""
+  }
+
+  const hStyle = c.highlights.style === "cards" ? "cards" : "divider"
+  if (refs.coverHighlightStyleSelect) refs.coverHighlightStyleSelect.value = hStyle
+  refs.coverHighlightDividerPane?.classList.toggle("hidden", hStyle !== "divider")
+  refs.coverHighlightCardsPane?.classList.toggle("hidden", hStyle !== "cards")
+  if (refs.coverBadgeEnabled) refs.coverBadgeEnabled.checked = c.highlights.badgeEnabled !== false
+  if (refs.coverBadgeTextInput && document.activeElement !== refs.coverBadgeTextInput) {
+    refs.coverBadgeTextInput.value = c.highlights.badgeText || ""
+  }
+  if (refs.coverHighlightSizeNumber && document.activeElement !== refs.coverHighlightSizeNumber) {
+    refs.coverHighlightSizeNumber.value = String(clampCoverHighlightSize(c.highlights.fontSize))
+  }
+
+  if (refs.coverShowGuidesCheckbox) refs.coverShowGuidesCheckbox.checked = c.showGuides !== false
+  if (refs.coverLinkGroupCheckbox) refs.coverLinkGroupCheckbox.checked = Boolean(c.linkTitleGroup)
+
+  if (rebuildLists || !refs.coverSubtitlesList?.childElementCount) {
+    renderCoverDynamicLists()
+  }
+}
+
+function syncCoverStateFromControls(event) {
+  const c = state.cover
+  c.bgPrompt = refs.coverBgPromptInput?.value || ""
+  c.compositionHint = refs.coverCompositionSelect?.value || "editorial-sandwich"
+
+  const zoomSource =
+    event?.target === refs.coverStageZoomRange
+      ? refs.coverStageZoomRange?.value
+      : refs.coverBgZoomInput?.value
+  const targetZoom = clampCoverBgZoom(zoomSource ?? c.bgZoom)
+  if (Math.abs(targetZoom - c.bgZoom) > 0.0005) {
+    const dims = currentCoverBgDimensions()
+    const transformed = computeCoverFocalZoomTransform({
+      imgWidth: dims.width,
+      imgHeight: dims.height,
+      currentZoom: c.bgZoom,
+      currentPanX: c.bgPanX,
+      currentPanY: c.bgPanY,
+      nextZoom: targetZoom,
+      snapToUnit: true,
+    })
+    c.bgZoom = transformed.zoom
+    c.bgPanX = transformed.panX
+    c.bgPanY = transformed.panY
+  }
+  const zoomLabel = formatCoverZoomPercent(c.bgZoom)
+  if (refs.coverBgZoomInput) refs.coverBgZoomInput.value = String(c.bgZoom)
+  if (refs.coverStageZoomRange) refs.coverStageZoomRange.value = String(c.bgZoom)
+  if (refs.coverBgZoomValue) refs.coverBgZoomValue.textContent = zoomLabel
+  if (refs.coverZoomResetButton) refs.coverZoomResetButton.textContent = zoomLabel
+  c.scrimMode = refs.coverScrimSelect?.value || "editorial"
+
+  c.productId.text = refs.coverProductIdInput?.value ?? c.productId.text
+  c.logo.variant = refs.coverLogoVariantSelect?.value || "plain-white"
+  c.logo.position = refs.coverLogoPosSelect?.value === "top-right" ? "top-right" : "top-left"
+  c.eyebrow.enabled = Boolean(refs.coverEyebrowEnabled?.checked)
+  c.eyebrow.text = refs.coverEyebrowInput?.value ?? ""
+
+  const prevTitle = c.title.text
+  const prevTitleSize = c.title.fontSize
+  c.title.text = refs.coverTitleInput?.value ?? c.title.text
+  c.title.fontSize = clampCoverTitleSize(refs.coverTitleSizeNumber?.value ?? c.title.fontSize)
+  if (refs.coverTitleSizeRange) refs.coverTitleSizeRange.value = String(c.title.fontSize)
+  c.title.fontFamily = refs.coverTitleFontSelect?.value === "sans" ? "sans" : "serif"
+  c.title.color = refs.coverTitleColorSelect?.value || "#FAF4E4"
+  c.title.align = refs.coverTitleAlignSelect?.value || "center"
+  if (c.title.align === "center" && (c.title.text !== prevTitle || c.title.fontSize !== prevTitleSize)) {
+    delete c.title.x
+  }
+
+  c.dualPill.enabled = Boolean(refs.coverDualPillEnabled?.checked)
+  refs.coverDualPillFields?.classList.toggle("hidden", !c.dualPill.enabled)
+  c.dualPill.leftText = refs.coverDualPillLeftInput?.value ?? ""
+  c.dualPill.rightText = refs.coverDualPillRightInput?.value ?? ""
+  c.dualPill.theme = refs.coverDualPillThemeSelect?.value || "bronze"
+  c.dualPill.fontSize = Math.round(clampNumber(refs.coverDualPillSizeNumber?.value, 24, 52, 36))
+  if (event?.target === refs.coverDualPillLeftInput || event?.target === refs.coverDualPillRightInput) {
+    delete c.dualPill.x
+  }
+
+  c.subtitles.fontFamily = refs.coverSubtitleFontSelect?.value === "sans" ? "sans" : "serif"
+  c.subtitles.color = c.title.color === "#1D2129" ? "#1D2129" : c.title.color
+  c.subtitles.align = c.title.align
+  c.subtitles.gap = Math.round(clampNumber(refs.coverSubtitleGapNumber?.value, 8, 48, 20))
+
+  c.price.enabled = Boolean(refs.coverPriceEnabled?.checked)
+  refs.coverPriceFields?.classList.toggle("hidden", !c.price.enabled)
+  c.price.amount = refs.coverPriceAmountInput?.value ?? ""
+  c.price.unit = refs.coverPriceUnitInput?.value ?? "元"
+  const parsedSuf = parsePriceSuffixPair(refs.coverPriceSuffixInput?.value)
+  c.price.suffixTop = parsedSuf.top
+  c.price.suffixBottom = parsedSuf.bottom
+  c.price.fontSize = Math.round(clampNumber(refs.coverPriceSizeNumber?.value, 72, 168, 132))
+  c.price.topTag = refs.coverPriceTopTagInput?.value ?? ""
+  c.price.bottomTag = refs.coverPriceBottomTagInput?.value ?? ""
+
+  c.highlights.style = refs.coverHighlightStyleSelect?.value === "cards" ? "cards" : "divider"
+  refs.coverHighlightDividerPane?.classList.toggle("hidden", c.highlights.style !== "divider")
+  refs.coverHighlightCardsPane?.classList.toggle("hidden", c.highlights.style !== "cards")
+  c.highlights.badgeEnabled = refs.coverBadgeEnabled?.checked !== false
+  c.highlights.badgeText = refs.coverBadgeTextInput?.value ?? ""
+  c.highlights.fontSize = clampCoverHighlightSize(refs.coverHighlightSizeNumber?.value ?? c.highlights.fontSize)
+  c.highlights.fontFamily = c.title.fontFamily
+  c.highlights.color = c.title.color === "#1D2129" ? "#1D2129" : "#FAF4E4"
+  if (event?.target === refs.coverBadgeTextInput || event?.target === refs.coverHighlightSizeNumber) {
+    delete c.highlights.x
+  }
+
+  c.showGuides = refs.coverShowGuidesCheckbox?.checked !== false
+  c.linkTitleGroup = Boolean(refs.coverLinkGroupCheckbox?.checked)
+  redrawCoverStage()
+  scheduleWorkspacePersist()
+}
+
+function applyCoverFocalZoom(
+  nextZoom,
+  { focalX = COVER_SPEC.width / 2, focalY = COVER_SPEC.height / 2, snapToUnit = false, hudMessage = "" } = {},
+) {
+  const dims = currentCoverBgDimensions()
+  const transformed = computeCoverFocalZoomTransform({
+    imgWidth: dims.width,
+    imgHeight: dims.height,
+    currentZoom: state.cover.bgZoom,
+    currentPanX: state.cover.bgPanX,
+    currentPanY: state.cover.bgPanY,
+    nextZoom,
+    focalX,
+    focalY,
+    snapToUnit,
+  })
+  state.cover.bgZoom = transformed.zoom
+  state.cover.bgPanX = transformed.panX
+  state.cover.bgPanY = transformed.panY
+  syncCoverControlsFromState()
+  redrawCoverStage()
+  flashCoverCanvasHud(hudMessage || `底图 ${formatCoverZoomPercent(transformed.zoom)}`)
+  scheduleWorkspacePersist()
+}
+
+function resetCoverBgFraming({ showHud = true } = {}) {
+  state.cover.bgZoom = 1
+  state.cover.bgPanX = 0
+  state.cover.bgPanY = 0
+  syncCoverControlsFromState()
+  redrawCoverStage()
+  if (showHud) {
+    flashCoverCanvasHud("底图已恢复 100% 铺满居中")
+  }
+  scheduleWorkspacePersist()
+}
+
+function centerAlignAllCoverLayers() {
+  const canvas = refs.coverEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const ctx = canvas.getContext("2d")
+  state.cover.title.align = "center"
+  state.cover.subtitles.align = "center"
+  const m = measureCoverLayers(ctx, state.cover)
+  for (const key of ["title", "dualPill", "subtitles", "price", "highlights"]) {
+    if (m[key] && state.cover[key]) {
+      state.cover[key].x = Math.round((COVER_SPEC.width - m[key].width) / 2)
+    }
+  }
+  syncCoverControlsFromState()
+  redrawCoverStage()
+  flashCoverCanvasHud("全部图层已水平居中对齐")
+}
+
+function loadCoverBackgroundFromSrc(src, { name = "cover-bg.png", generatedImageId = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = "anonymous"
+    img.onload = () => {
+      state.coverBackgroundAsset = {
+        name,
+        src,
+        imageEl: img,
+        generatedImageId,
+      }
+      state.cover.bgPanX = 0
+      state.cover.bgPanY = 0
+      state.cover.bgZoom = 1
+      if (refs.coverUploadTitle) {
+        refs.coverUploadTitle.textContent = `已载入底图：${name}`
+      }
+      if (refs.coverUploadMeta) {
+        refs.coverUploadMeta.textContent = `原图尺寸 ${img.naturalWidth}×${img.naturalHeight}，已智能铺满 1200×1600 画布`
+      }
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      resolve(img)
+    }
+    img.onerror = () => reject(new Error("无法加载封面首图底图图片"))
+    img.src = src
+  })
+}
+
+async function useCoverUploadedFile(file) {
+  if (!file || !String(file.type || "").startsWith("image/")) {
+    setError("请选择有效的图片文件（PNG / JPG / WebP）。")
+    return
+  }
+  const reader = new FileReader()
+  const dataUrl = await new Promise((resolve, reject) => {
+    reader.onload = () => resolve(String(reader.result || ""))
+    reader.onerror = () => reject(new Error("读取本地图片失败"))
+    reader.readAsDataURL(file)
+  })
+  await loadCoverBackgroundFromSrc(dataUrl, { name: file.name || "uploaded-cover.jpg" })
+  setError("")
+  setStatusMessage(`已加载封面底图「${file.name}」，可直接在右侧 1200×1600 画布拖放调整文案与取景。`)
+}
+
+async function submitCoverGenerateBackground() {
+  if (state.isBusy) {
+    return
+  }
+  const userContextEpoch = state.userContextEpoch
+  const prompt = refs.coverBgPromptInput?.value.trim() || ""
+  if (!prompt) {
+    setError("请先输入封面首图底图画面描述，例如：西双版纳原始雨林溪谷与苔藓巨木。")
+    refs.coverBgPromptInput?.focus()
+    return
+  }
+  try {
+    setError("")
+    const settings = getSettings()
+    const canOverrideExecution = canManageExecutionSettings()
+    const imageModel =
+      refs.generateModelInput?.value.trim() || state.serverConfig?.default_model || "gpt-image-2.6-sunburst"
+    setBusy(true, "正在生成封面底图", {
+      progressLabel: "正在生成 3:4 纯净无字封面摄影底图",
+      expectedCount: 1,
+      estimatedSecondsPerImage: 24,
+    })
+    const result = await postJSON(
+      "api/cover/generate-background",
+      {
+        prompt,
+        composition_hint: refs.coverCompositionSelect?.value || "editorial-sandwich",
+        api_key: canOverrideExecution ? settings.apiKey || undefined : undefined,
+        model: canOverrideExecution ? imageModel : undefined,
+      },
+      {
+        mode: "cover",
+        progressLabel: "生成 3:4 纯净封面底图",
+        waitingLabel: "正在渲染 1200×1600 底图",
+        userContextEpoch,
+      },
+    )
+    ensureUserContextCurrent(userContextEpoch)
+    const imgSrc =
+      result.saved_image_url ||
+      result.image_data_url ||
+      result.images?.[0]?.saved_image_url ||
+      result.images?.[0]?.image_data_url
+    if (!imgSrc) {
+      throw new Error("未获取到生成的封面底图。")
+    }
+    await loadCoverBackgroundFromSrc(imgSrc, {
+      name: `${prompt.slice(0, 18)}.png`,
+      generatedImageId: result.generated_image_id || null,
+    })
+    await refreshGallery()
+    await refreshGenerationJobs()
+    setStatusMessage("1200×1600 纯净封面底图已载入画布！可自由编辑或拖放标题与底部亮点后下载/保存。")
+  } catch (error) {
+    if (!userContextIsCurrent(userContextEpoch)) {
+      return
+    }
+    setError(error.cancelled ? "已中断封面底图生成。" : error.message, error.details)
+  } finally {
+    if (userContextIsCurrent(userContextEpoch)) {
+      setBusy(false, "空闲", { cancelled: state.activeRequestCancelled })
+      state.activeRequestCancelled = false
+    }
+  }
+}
+
+async function downloadCoverImage(format = "jpeg") {
+  try {
+    await ensurePromoLogoImagesLoaded()
+    const assets = {
+      backgroundImage: state.coverBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    }
+    const exported =
+      format === "png"
+        ? await exportCoverCanvasToPng(state.cover, assets)
+        : await exportCoverCanvasToJpeg(state.cover, assets)
+    const ext = format === "png" ? "png" : "jpg"
+    const url = URL.createObjectURL(exported.blob)
+    const a = document.createElement("a")
+    const slug =
+      (state.cover.title.text.split(/\r?\n/)[0] || "6renyou-cover")
+        .replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]+/g, "")
+        .slice(0, 20) || "cover"
+    const idPart = state.cover.productId?.text ? `-${state.cover.productId.text.replace(/[^a-zA-Z0-9_-]/g, "")}` : ""
+    a.href = url
+    a.download = `${slug}${idPart}-1200x1600.${ext}`
+    document.body.append(a)
+    a.click()
+    a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    const kb = (exported.bytes / 1024).toFixed(1)
+    setStatusMessage(`封面首图下载成功：1200×1600 ${ext.toUpperCase()}（${kb} KB）。`)
+  } catch (error) {
+    setError(error.message || "导出封面首图失败。")
+  }
+}
+
+function summarizeCoverPayload() {
+  const c = state.cover
+  const subs = []
+  if (c.dualPill?.enabled) {
+    subs.push([c.dualPill.leftText, c.dualPill.rightText].filter(Boolean).join(" | "))
+  }
+  ;(c.subtitles?.rows || []).forEach((r) => {
+    if (r?.text?.trim()) subs.push(r.text.trim())
+  })
+  const highlightsSummary =
+    c.highlights?.style === "cards"
+      ? (c.highlights.cards || [])
+          .map((card) => [card.title, card.desc].filter(Boolean).join(":"))
+          .filter(Boolean)
+          .join(" | ")
+      : (c.highlights?.items || []).filter(Boolean).join(" | ")
+  const priceText =
+    c.price?.enabled && c.price?.amount
+      ? `${c.price.amount}${c.price.unit || "元"}${c.price.suffixTop || ""}${c.price.suffixBottom ? "/" + c.price.suffixBottom : ""}`
+      : ""
+  return {
+    subtitle_summary: subs.join(" · ").slice(0, 400),
+    highlights_summary: highlightsSummary.slice(0, 500),
+    price_text: priceText.slice(0, 120),
+  }
+}
+
+async function saveCoverToGallery() {
+  if (state.isBusy) {
+    return
+  }
+  try {
+    setError("")
+    if (refs.coverSaveGalleryButton) {
+      refs.coverSaveGalleryButton.disabled = true
+      refs.coverSaveGalleryButton.textContent = "⊕ 正在保存..."
+    }
+    await ensurePromoLogoImagesLoaded()
+    const exported = await exportCoverCanvasToJpeg(state.cover, {
+      backgroundImage: state.coverBackgroundAsset?.imageEl || null,
+      logoImages: state.promoLogoImages,
+    })
+    const summary = summarizeCoverPayload()
+    const result = await postJSON("api/cover/save", {
+      image_data_url: exported.dataUrl,
+      product_id: state.cover.productId?.text || "",
+      title: state.cover.title.text,
+      subtitle_summary: summary.subtitle_summary,
+      highlights_summary: summary.highlights_summary,
+      price_text: summary.price_text,
+      template_style: state.cover.templateStyle === "showcase" ? "showcase" : "editorial",
+      source_generated_image_id: state.coverBackgroundAsset?.generatedImageId || undefined,
+    })
+    const savedKb = ((result.saved_image_bytes || exported.bytes) / 1024).toFixed(1)
+    await refreshGallery()
+    await refreshGenerationJobs()
+    setStatusMessage(`封面首图已保存至作品库（1200×1600 JPG · ${savedKb} KB）。`)
+  } catch (error) {
+    setError(error.message || "保存封面首图至作品库失败。", error.details)
+  } finally {
+    if (refs.coverSaveGalleryButton) {
+      refs.coverSaveGalleryButton.disabled = false
+      refs.coverSaveGalleryButton.textContent = "⊕ 保存至作品库"
+    }
+  }
+}
+
+function bindCoverCanvasInteractions() {
+  const canvas = refs.coverEditorCanvas
+  if (!canvas) {
+    return
+  }
+  const activePointers = new Map()
+  const toCanvasPoint = (event) => {
+    const rect = canvas.getBoundingClientRect()
+    const scaleX = COVER_SPEC.width / Math.max(1, rect.width)
+    const scaleY = COVER_SPEC.height / Math.max(1, rect.height)
+    return {
+      x: (event.clientX - rect.left) * scaleX,
+      y: (event.clientY - rect.top) * scaleY,
+    }
+  }
+
+  const startTwoPointerPinch = () => {
+    const pts = Array.from(activePointers.values())
+    if (pts.length < 2) {
+      return
+    }
+    const [p1, p2] = pts
+    const initDist = Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y))
+    state.coverDrag = {
+      mode: "pinch",
+      initDist,
+      initMidX: (p1.x + p2.x) / 2,
+      initMidY: (p1.y + p2.y) / 2,
+      initZoom: clampCoverBgZoom(state.cover.bgZoom),
+      initPanX: state.cover.bgPanX,
+      initPanY: state.cover.bgPanY,
+    }
+    canvas.classList.add("is-dragging")
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== undefined && event.button !== 0) {
+      return
+    }
+    const pt = toCanvasPoint(event)
+    activePointers.set(event.pointerId, pt)
+    canvas.setPointerCapture?.(event.pointerId)
+
+    if (activePointers.size >= 2) {
+      startTwoPointerPinch()
+      return
+    }
+
+    const hitKey = event.altKey ? null : hitTestCoverLayer(state.coverBoxes, pt.x, pt.y)
+    if (hitKey) {
+      state.cover.selectedLayer = hitKey
+      const initPositions = {}
+      for (const k of ["title", "dualPill", "subtitles", "price", "highlights"]) {
+        if (state.coverBoxes?.[k]) {
+          initPositions[k] = { x: state.coverBoxes[k].x, y: state.coverBoxes[k].y }
+        }
+      }
+      state.coverDrag = {
+        mode: "layer",
+        layerKey: hitKey,
+        pointerId: event.pointerId,
+        startX: pt.x,
+        startY: pt.y,
+        initPositions,
+      }
+      canvas.classList.add("is-dragging")
+      canvas.focus({ preventScroll: true })
+      redrawCoverStage()
+      return
+    }
+
+    state.coverDrag = {
+      mode: "bg",
+      pointerId: event.pointerId,
+      moved: false,
+      startX: pt.x,
+      startY: pt.y,
+      initPanX: state.cover.bgPanX,
+      initPanY: state.cover.bgPanY,
+    }
+    canvas.focus({ preventScroll: true })
+  })
+
+  canvas.addEventListener("pointermove", (event) => {
+    const pt = toCanvasPoint(event)
+    if (activePointers.has(event.pointerId)) {
+      activePointers.set(event.pointerId, pt)
+    }
+
+    if (!state.coverDrag) {
+      const hoverKey = event.altKey ? null : hitTestCoverLayer(state.coverBoxes, pt.x, pt.y)
+      canvas.style.cursor = hoverKey ? "move" : "grab"
+      return
+    }
+
+    if (state.coverDrag.mode === "pinch" && activePointers.size >= 2) {
+      const [p1, p2] = Array.from(activePointers.values())
+      const dist = Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y))
+      const midX = (p1.x + p2.x) / 2
+      const midY = (p1.y + p2.y) / 2
+      const dims = currentCoverBgDimensions()
+      const zoomed = computeCoverFocalZoomTransform({
+        imgWidth: dims.width,
+        imgHeight: dims.height,
+        currentZoom: state.coverDrag.initZoom,
+        currentPanX: state.coverDrag.initPanX,
+        currentPanY: state.coverDrag.initPanY,
+        nextZoom: state.coverDrag.initZoom * (dist / state.coverDrag.initDist),
+        focalX: state.coverDrag.initMidX,
+        focalY: state.coverDrag.initMidY,
+      })
+      const panned = computeCoverPixelPanTransform({
+        imgWidth: dims.width,
+        imgHeight: dims.height,
+        zoom: zoomed.zoom,
+        initPanX: zoomed.panX,
+        initPanY: zoomed.panY,
+        deltaX: midX - state.coverDrag.initMidX,
+        deltaY: midY - state.coverDrag.initMidY,
+      })
+      state.cover.bgZoom = zoomed.zoom
+      state.cover.bgPanX = panned.panX
+      state.cover.bgPanY = panned.panY
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      flashCoverCanvasHud(`底图 ${formatCoverZoomPercent(zoomed.zoom)}`)
+      return
+    }
+
+    const dx = pt.x - state.coverDrag.startX
+    const dy = pt.y - state.coverDrag.startY
+
+    if (state.coverDrag.mode === "bg") {
+      if (!state.coverDrag.moved) {
+        if (Math.hypot(dx, dy) < 4) {
+          return
+        }
+        state.coverDrag.moved = true
+        state.cover.selectedLayer = null
+        canvas.classList.add("is-dragging")
+        const dims = currentCoverBgDimensions()
+        const curRect = computeCoverBgDrawRect(
+          dims.width,
+          dims.height,
+          state.cover.bgZoom,
+          state.cover.bgPanX,
+          state.cover.bgPanY,
+        )
+        if (curRect.maxOffsetX < 1 && curRect.maxOffsetY < 1) {
+          state.cover.bgZoom = 1.12
+          state.cover.bgPanX = 0
+          state.cover.bgPanY = 0
+          state.coverDrag.startX = pt.x
+          state.coverDrag.startY = pt.y
+          state.coverDrag.initPanX = 0
+          state.coverDrag.initPanY = 0
+          syncCoverControlsFromState()
+        }
+      }
+      const dims = currentCoverBgDimensions()
+      const nextPan = computeCoverPixelPanTransform({
+        imgWidth: dims.width,
+        imgHeight: dims.height,
+        zoom: state.cover.bgZoom,
+        initPanX: state.coverDrag.initPanX,
+        initPanY: state.coverDrag.initPanY,
+        deltaX: pt.x - state.coverDrag.startX,
+        deltaY: pt.y - state.coverDrag.startY,
+      })
+      state.cover.bgPanX = nextPan.panX
+      state.cover.bgPanY = nextPan.panY
+      redrawCoverStage()
+      flashCoverCanvasHud(`拖动取景 · 底图 ${formatCoverZoomPercent(state.cover.bgZoom)}`)
+      return
+    }
+
+    const activeKey = state.coverDrag.layerKey
+    const activeBox = state.coverBoxes?.[activeKey]
+    if (!activeBox) {
+      return
+    }
+
+    const titleGroupKeys = ["title", "dualPill", "subtitles"].filter((k) => state.coverBoxes?.[k])
+    if (state.cover.linkTitleGroup && titleGroupKeys.includes(activeKey)) {
+      let minDx = -Infinity
+      let maxDx = Infinity
+      let minDy = -Infinity
+      let maxDy = Infinity
+      titleGroupKeys.forEach((k) => {
+        const b = state.coverBoxes[k]
+        const initP = state.coverDrag.initPositions[k]
+        minDx = Math.max(minDx, COVER_SPEC.safeBox.x0 - initP.x)
+        maxDx = Math.min(maxDx, COVER_SPEC.safeBox.x1 - b.width - initP.x)
+        minDy = Math.max(minDy, COVER_SPEC.safeBox.y0 - initP.y)
+        maxDy = Math.min(maxDy, COVER_SPEC.safeBox.y1 - b.height - initP.y)
+      })
+      const clampedDx = Math.round(clampNumber(dx, minDx, Math.max(minDx, maxDx), 0))
+      const clampedDy = Math.round(clampNumber(dy, minDy, Math.max(minDy, maxDy), 0))
+      titleGroupKeys.forEach((k) => {
+        state.cover[k].x = state.coverDrag.initPositions[k].x + clampedDx
+        state.cover[k].y = state.coverDrag.initPositions[k].y + clampedDy
+      })
+      state.coverSnapGuides = []
+    } else {
+      const initPos = state.coverDrag.initPositions[activeKey]
+      const snapped = computeCoverSnapPosition(initPos.x + dx, initPos.y + dy, activeBox.width, activeBox.height)
+      if (activeKey === "highlights" && state.cover.highlights.style === "cards") {
+        // 3-column full-width card bar stays horizontally locked to safeBox.x0, moves vertically
+        state.cover.highlights.x = COVER_SPEC.safeBox.x0
+      } else {
+        state.cover[activeKey].x = snapped.x
+      }
+      state.cover[activeKey].y = snapped.y
+      state.coverSnapGuides = snapped.guides
+    }
+    redrawCoverStage()
+  })
+
+  const endDrag = (event) => {
+    if (event?.pointerId !== undefined) {
+      activePointers.delete(event.pointerId)
+      try {
+        canvas.releasePointerCapture?.(event.pointerId)
+      } catch {
+        // Ignore
+      }
+    }
+    if (!state.coverDrag) {
+      return
+    }
+    if (state.coverDrag.mode === "pinch" && activePointers.size === 1) {
+      const [remainingId, remainingPt] = Array.from(activePointers.entries())[0]
+      state.coverDrag = {
+        mode: "bg",
+        pointerId: remainingId,
+        moved: true,
+        startX: remainingPt.x,
+        startY: remainingPt.y,
+        initPanX: state.cover.bgPanX,
+        initPanY: state.cover.bgPanY,
+      }
+      return
+    }
+    if (state.coverDrag.mode === "bg" && !state.coverDrag.moved) {
+      state.cover.selectedLayer = null
+    }
+    state.coverDrag = null
+    state.coverSnapGuides = []
+    canvas.classList.remove("is-dragging")
+    redrawCoverStage()
+    scheduleWorkspacePersist()
+  }
+
+  canvas.addEventListener("pointerup", endDrag)
+  canvas.addEventListener("pointercancel", endDrag)
+
+  canvas.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault()
+      const pt = toCanvasPoint(event)
+      const sensitivity = event.ctrlKey ? 0.0085 : 0.0016
+      const factor = clampNumber(Math.exp(-event.deltaY * sensitivity), 0.8, 1.25, 1)
+      const nextZoom = clampCoverBgZoom(state.cover.bgZoom * factor)
+      applyCoverFocalZoom(nextZoom, { focalX: pt.x, focalY: pt.y })
+    },
+    { passive: false },
+  )
+
+  canvas.addEventListener("dblclick", (event) => {
+    const pt = toCanvasPoint(event)
+    if (hitTestCoverLayer(state.coverBoxes, pt.x, pt.y)) {
+      return
+    }
+    resetCoverBgFraming({ showHud: true })
+  })
+
+  canvas.addEventListener("keydown", (event) => {
+    if (event.key === "+" || event.key === "=") {
+      event.preventDefault()
+      applyCoverFocalZoom(state.cover.bgZoom + COVER_BG_ZOOM.buttonStep, { snapToUnit: true })
+      return
+    }
+    if (event.key === "-" || event.key === "_") {
+      event.preventDefault()
+      applyCoverFocalZoom(state.cover.bgZoom - COVER_BG_ZOOM.buttonStep, { snapToUnit: true })
+      return
+    }
+    if (event.key === "0") {
+      event.preventDefault()
+      resetCoverBgFraming({ showHud: true })
+      return
+    }
+    const key = state.cover.selectedLayer
+    const box = key ? state.coverBoxes?.[key] : null
+    if (!box || !state.cover[key]) {
+      return
+    }
+    const step = event.shiftKey ? 10 : 2
+    let nx = box.x
+    let ny = box.y
+    if (event.key === "ArrowLeft") nx -= step
+    else if (event.key === "ArrowRight") nx += step
+    else if (event.key === "ArrowUp") ny -= step
+    else if (event.key === "ArrowDown") ny += step
+    else return
+    event.preventDefault()
+    const clamped = clampCoverBoxToSafeArea(nx, ny, box.width, box.height)
+    state.cover[key].x = clamped.x
+    state.cover[key].y = clamped.y
+    redrawCoverStage()
   })
 }
 
@@ -11054,7 +12225,7 @@ function setBusy(isBusy, label, options = {}) {
     if (refs.overlayCancelButton) {
       refs.overlayCancelButton.textContent = "中断生成"
     }
-    ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton, refs.promoCancelBgButton].forEach((btn) => {
+    ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton, refs.promoCancelBgButton, refs.coverCancelBgButton].forEach((btn) => {
       if (btn) btn.textContent = "中断生成"
     })
   }
@@ -11062,11 +12233,17 @@ function setBusy(isBusy, label, options = {}) {
   if (refs.promoGenerateBgButton) {
     refs.promoGenerateBgButton.disabled = isBusy
   }
+  if (refs.coverGenerateBgButton) {
+    refs.coverGenerateBgButton.disabled = isBusy
+  }
   if (refs.simpleTplSubmitButton) {
     refs.simpleTplSubmitButton.disabled = isBusy
   }
   refs.editButton.disabled = isBusy
   refs.generateTab.disabled = isBusy
+  if (refs.coverTab) {
+    refs.coverTab.disabled = isBusy
+  }
   if (refs.promoTab) {
     refs.promoTab.disabled = isBusy
   }
@@ -11117,6 +12294,7 @@ function setBusy(isBusy, label, options = {}) {
     refs.editCancelButton,
     refs.itineraryCancelButton,
     refs.promoCancelBgButton,
+    refs.coverCancelBgButton,
   ].forEach((btn) => {
     btn?.classList.toggle("hidden", !isBusy)
     if (btn) {
@@ -11678,6 +12856,7 @@ function setMode(mode, options = {}) {
   state.activeMode = mode
 
   refs.generateTab.classList.toggle("active", mode === "generate")
+  refs.coverTab?.classList.toggle("active", mode === "cover")
   refs.promoTab?.classList.toggle("active", mode === "promo")
   refs.editTab.classList.toggle("active", mode === "edit")
   refs.itineraryTab?.classList.toggle("active", mode === "itinerary")
@@ -11685,16 +12864,24 @@ function setMode(mode, options = {}) {
     button.classList.toggle("active", button.dataset.mode === mode)
   })
   refs.generatePanel.classList.toggle("hidden", mode !== "generate")
+  refs.coverPanel?.classList.toggle("hidden", mode !== "cover")
   refs.promoPanel?.classList.toggle("hidden", mode !== "promo")
   refs.editPanel.classList.toggle("hidden", mode !== "edit")
   refs.itineraryPanel?.classList.toggle("hidden", mode !== "itinerary")
   const showPromoStage = state.uiMode !== "simple" && mode === "promo"
+  const showCoverStage = state.uiMode !== "simple" && mode === "cover"
   refs.promoStagePanel?.classList.toggle("hidden", !showPromoStage)
-  refs.resultPanel?.classList.toggle("hidden", showPromoStage)
+  refs.coverStagePanel?.classList.toggle("hidden", !showCoverStage)
+  refs.resultPanel?.classList.toggle("hidden", showPromoStage || showCoverStage)
   if (mode === "promo") {
     void ensurePromoLogoImagesLoaded()
     syncPromoControlsFromState()
     redrawPromoStage()
+  }
+  if (mode === "cover") {
+    void ensurePromoLogoImagesLoaded()
+    syncCoverControlsFromState({ rebuildLists: true })
+    redrawCoverStage()
   }
   refs.sourcePreviewCard.classList.toggle("subtle", mode !== "edit")
 
@@ -14720,7 +15907,7 @@ async function handleClipboardPaste(event) {
   }
 
   const simplePaste = state.uiMode === "simple"
-  if (!simplePaste && !["edit", "generate", "promo"].includes(state.activeMode)) {
+  if (!simplePaste && !["edit", "generate", "promo", "cover"].includes(state.activeMode)) {
     return
   }
 
@@ -14759,6 +15946,10 @@ async function handleClipboardPaste(event) {
   event.preventDefault()
   if (state.activeMode === "promo") {
     await usePromoUploadedFile(file)
+    return
+  }
+  if (state.activeMode === "cover") {
+    await useCoverUploadedFile(file)
     return
   }
   if (state.activeMode === "generate") {
@@ -15038,6 +16229,7 @@ function bindEvents() {
   })
 
   refs.generateTab.addEventListener("click", () => setMode("generate"))
+  refs.coverTab?.addEventListener("click", () => setMode("cover"))
   refs.promoTab?.addEventListener("click", () => setMode("promo"))
   refs.editTab.addEventListener("click", () => setMode("edit"))
   refs.itineraryTab?.addEventListener("click", () => setMode("itinerary"))
@@ -15063,6 +16255,10 @@ function bindEvents() {
         refs.editPromptInput.focus()
       } else if (button.dataset.mode === "itinerary") {
         refs.itineraryDescriptionInput?.focus()
+      } else if (button.dataset.mode === "cover") {
+        refs.coverBgPromptInput?.focus()
+      } else if (button.dataset.mode === "promo") {
+        refs.promoBgPromptInput?.focus()
       } else {
         refs.generatePromptInput.focus()
       }
@@ -15105,7 +16301,7 @@ function bindEvents() {
       refs.shareRecipientSearchInput?.focus()
     }
   })
-  ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton, refs.promoCancelBgButton].forEach((btn) => {
+  ;[refs.simpleCancelButton, refs.simpleTplCancelButton, refs.editCancelButton, refs.itineraryCancelButton, refs.promoCancelBgButton, refs.coverCancelBgButton].forEach((btn) => {
     btn?.addEventListener("click", cancelActiveRequest)
   })
 
@@ -15227,6 +16423,154 @@ function bindEvents() {
     redrawPromoStage()
   })
   bindPromoCanvasInteractions()
+
+  // Cover Hero 1200x1600 Interactive Composer Bindings
+  ;[refs.coverPresetEditorialBtn, refs.coverPresetShowcaseBtn].forEach((btn) => {
+    btn?.addEventListener("click", () => {
+      applyCoverTemplatePreset(state.cover, btn.dataset.coverPreset || "editorial")
+      syncCoverControlsFromState({ rebuildLists: true })
+      redrawCoverStage()
+      scheduleWorkspacePersist()
+    })
+  })
+  refs.coverSourceAiTab?.addEventListener("click", () => switchCoverSourceTab("ai"))
+  refs.coverSourceUploadTab?.addEventListener("click", () => switchCoverSourceTab("upload"))
+  refs.coverChipButtons?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (refs.coverBgPromptInput) {
+        refs.coverBgPromptInput.value = btn.dataset.coverChip || ""
+      }
+      syncCoverStateFromControls()
+    })
+  })
+  refs.coverGenerateBgButton?.addEventListener("click", () => {
+    void submitCoverGenerateBackground()
+  })
+  refs.coverUploadDropzone?.addEventListener("click", () => refs.coverUploadInput?.click())
+  refs.coverUploadDropzone?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault()
+      refs.coverUploadInput?.click()
+    }
+  })
+  ;["dragenter", "dragover"].forEach((evName) => {
+    refs.coverUploadDropzone?.addEventListener(evName, (event) => {
+      event.preventDefault()
+      refs.coverUploadDropzone.classList.add("dragging")
+    })
+  })
+  ;["dragleave", "dragend", "drop"].forEach((evName) => {
+    refs.coverUploadDropzone?.addEventListener(evName, (event) => {
+      event.preventDefault()
+      refs.coverUploadDropzone.classList.remove("dragging")
+      if (evName === "drop") {
+        const f = event.dataTransfer?.files?.[0]
+        if (f) void useCoverUploadedFile(f)
+      }
+    })
+  })
+  refs.coverUploadInput?.addEventListener("change", () => {
+    const f = refs.coverUploadInput.files?.[0]
+    refs.coverUploadInput.value = ""
+    if (f) void useCoverUploadedFile(f)
+  })
+  refs.coverTitleSizeRange?.addEventListener("input", () => {
+    if (refs.coverTitleSizeNumber) refs.coverTitleSizeNumber.value = refs.coverTitleSizeRange.value
+    syncCoverStateFromControls()
+  })
+  refs.coverAddSubtitleButton?.addEventListener("click", () => {
+    if (state.cover.subtitles.rows.length < 4) {
+      state.cover.subtitles.rows.push({ text: "", fontSize: 38 })
+      renderCoverDynamicLists()
+      const inputs = refs.coverSubtitlesList?.querySelectorAll("input[type='text']")
+      inputs?.[inputs.length - 1]?.focus()
+    }
+  })
+  refs.coverAddHighlightItemBtn?.addEventListener("click", () => {
+    if (state.cover.highlights.items.length < 6) {
+      state.cover.highlights.items.push("")
+      renderCoverDynamicLists()
+      const inputs = refs.coverHighlightItemsList?.querySelectorAll("input[type='text']")
+      inputs?.[inputs.length - 1]?.focus()
+    }
+  })
+  refs.coverAddHighlightCardBtn?.addEventListener("click", () => {
+    if (state.cover.highlights.cards.length < 4) {
+      state.cover.highlights.cards.push({ title: "", desc: "" })
+      renderCoverDynamicLists()
+      const inputs = refs.coverHighlightCardsList?.querySelectorAll("input[data-cover-card-title-index]")
+      inputs?.[inputs.length - 1]?.focus()
+    }
+  })
+  ;[
+    refs.coverBgPromptInput,
+    refs.coverCompositionSelect,
+    refs.coverBgZoomInput,
+    refs.coverStageZoomRange,
+    refs.coverScrimSelect,
+    refs.coverProductIdInput,
+    refs.coverLogoVariantSelect,
+    refs.coverLogoPosSelect,
+    refs.coverEyebrowEnabled,
+    refs.coverEyebrowInput,
+    refs.coverTitleInput,
+    refs.coverTitleSizeNumber,
+    refs.coverTitleFontSelect,
+    refs.coverTitleColorSelect,
+    refs.coverTitleAlignSelect,
+    refs.coverDualPillEnabled,
+    refs.coverDualPillLeftInput,
+    refs.coverDualPillRightInput,
+    refs.coverDualPillThemeSelect,
+    refs.coverDualPillSizeNumber,
+    refs.coverSubtitleFontSelect,
+    refs.coverSubtitleGapNumber,
+    refs.coverPriceEnabled,
+    refs.coverPriceAmountInput,
+    refs.coverPriceUnitInput,
+    refs.coverPriceSuffixInput,
+    refs.coverPriceSizeNumber,
+    refs.coverPriceTopTagInput,
+    refs.coverPriceBottomTagInput,
+    refs.coverHighlightStyleSelect,
+    refs.coverBadgeEnabled,
+    refs.coverBadgeTextInput,
+    refs.coverHighlightSizeNumber,
+    refs.coverShowGuidesCheckbox,
+    refs.coverLinkGroupCheckbox,
+  ].forEach((el) => {
+    el?.addEventListener("input", syncCoverStateFromControls)
+    el?.addEventListener("change", syncCoverStateFromControls)
+  })
+  refs.coverZoomOutButton?.addEventListener("click", () => {
+    applyCoverFocalZoom(state.cover.bgZoom - COVER_BG_ZOOM.buttonStep, { snapToUnit: true })
+  })
+  refs.coverZoomInButton?.addEventListener("click", () => {
+    applyCoverFocalZoom(state.cover.bgZoom + COVER_BG_ZOOM.buttonStep, { snapToUnit: true })
+  })
+  refs.coverZoomResetButton?.addEventListener("click", () => {
+    resetCoverBgFraming({ showHud: true })
+  })
+  refs.coverCenterAlignButton?.addEventListener("click", centerAlignAllCoverLayers)
+  refs.coverDownloadJpgButton?.addEventListener("click", () => {
+    void downloadCoverImage("jpeg")
+  })
+  refs.coverDownloadPngButton?.addEventListener("click", () => {
+    void downloadCoverImage("png")
+  })
+  refs.coverSaveGalleryButton?.addEventListener("click", () => {
+    void saveCoverToGallery()
+  })
+  refs.coverResetDefaultButton?.addEventListener("click", () => {
+    const prevBg = state.coverBackgroundAsset
+    const currentPreset = state.cover.templateStyle
+    state.cover = createDefaultCoverState(currentPreset)
+    state.coverBackgroundAsset = prevBg
+    syncCoverControlsFromState({ rebuildLists: true })
+    redrawCoverStage()
+  })
+  renderCoverDynamicLists()
+  bindCoverCanvasInteractions()
   refs.closeVersionHistoryButton?.addEventListener("click", () => {
     refs.versionHistoryPanel?.classList.add("hidden")
   })

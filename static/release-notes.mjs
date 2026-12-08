@@ -1,8 +1,8 @@
-export const CURRENT_CLIENT_VERSION = "0.1.86"
+export const CURRENT_CLIENT_VERSION = "0.1.87"
 
 // Existing active users upgrading from versions before `last_seen_version` was tracked
-// receive a single consolidated summary starting after 0.1.83 (i.e. the 0.1.84–0.1.86 upgrades).
-export const LEGACY_EXISTING_USER_BASELINE = "0.1.83"
+// receive a single consolidated summary starting after 0.1.84 (i.e. the 0.1.85–0.1.87 upgrades).
+export const LEGACY_EXISTING_USER_BASELINE = "0.1.84"
 
 /**
  * Curated user-facing release notes written in plain consultant language.
@@ -11,6 +11,28 @@ export const LEGACY_EXISTING_USER_BASELINE = "0.1.83"
  *   but remains browsable anytime in the Account Menu's "更新日志".
  */
 export const RELEASE_NOTES = Object.freeze([
+  Object.freeze({
+    version: "0.1.87",
+    date: "2026-12-08",
+    notable: true,
+    badge: "重磅新功能",
+    title: "专业模式新增「封面首图」1200×1600 工作台",
+    cta: Object.freeze({
+      label: "去试试封面首图 →",
+      uiMode: "professional",
+      mode: "cover",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "双母版内置",
+        text: "位于「推广图」左侧：支持 AI 生图或上传本地照片，一键切换「秘境杂志款（宋刻大字+竖线亮点）」与「爆款商城款（双拼卖点胶囊+大字报价+三联背书卡）」。",
+      }),
+      Object.freeze({
+        tag: "灵活可编可拖",
+        text: "自动排好左上角 6人游® Logo 与右上角 ID: xxxxxx；大标题、多行可增删小标题、价格块与底部亮点均可自由编辑并拖放磁吸，底图支持 50%–300% 滚轮缩放。",
+      }),
+    ]),
+  }),
   Object.freeze({
     version: "0.1.86",
     date: "2026-12-07",

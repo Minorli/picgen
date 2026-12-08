@@ -1,6 +1,6 @@
 # PicGen Console
 
-> **当前版本：`v0.1.86`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
+> **当前版本：`v0.1.87`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
 
 **PicGen Console** 是一套面向企业与高定旅行视觉创作团队的本地/私有云 AI 图像工作台与可观测网关。它将 OpenAI 兼容的 `/v1/images/generations`、`/v1/images/edits`、`/v1/responses`（含 `image_generation` 工具）与 `/v1/files` 接口封装为具备**账号组织权限、防许愿提示词编译、品牌规范自动叠标、1280×720 推广图实时图层合成、真 GIS 行程路线地图重绘、AI 版权/文字双检、部门群协作与全链路审计**的生产级平台。
 
@@ -32,7 +32,7 @@
 ### 1.1 双模式渐进式交互架构（简洁模式 vs 专业模式）
 
 - **简洁模式（`ui-simple-mode`）**：面向一线旅行顾问的 **「1 选场景 → 2 填内容 → 3 出成品」** 零门槛工作流。内置产品营销海报、行程概览图、对客用车介绍图、A1 双卡产品对比图、榜单清单图、局部改图与自由创作场景卡；表单底部实时展示画面文字核对卡片，免拦截弹窗一键直出，主页直接集成「收到分享」与「最近作品」。
-- **专业模式（`ui-professional-mode`）**：面向资深顾问与设计师的四标签全功能工作台（**`海报生成` ｜ `推广图` ｜ `行程路线` ｜ `编辑图像`**），左栏拓宽至 `430–496px` 以承载精细参数，左轨集成「作品库 / 记录 / 分享」，底部收纳折叠式「任务队列、参数摘要与运行诊断」抽屉；普通用户无需接触底层 API Key、模型或通道参数。
+- **专业模式（`ui-professional-mode`）**：面向资深顾问与设计师的五标签全功能工作台（**`海报生成` ｜ `封面首图` ｜ `推广图` ｜ `行程路线` ｜ `编辑图像`**），左栏拓宽至 `430–496px` 以承载精细参数，左轨集成「作品库 / 记录 / 分享」，底部收纳折叠式「任务队列、参数摘要与运行诊断」抽屉；普通用户无需接触底层 API Key、模型或通道参数。
 
 ### 1.2 海报生成引擎（品牌设计规范 `v1.9.2` + 20 套全球母版 + 防许愿护栏）
 
@@ -42,9 +42,12 @@
 - **全球 20 套高定大片组合引擎（`global-templates.mjs`）**：覆盖极地邮轮、日本东方四时、丝路古文明、非洲荒野游猎、欧洲雪山庄园、海岛顶奢酒店、名校亲子澳新及秘境山居等 8 大业务板块，支持实时切换 **5 种下半部信息版式 × 6 档大师摄影光影 × 5 种主标题美术字**，提供“↻ 换灵感”与“清空填新词”防旧示范词残留保护。
 - **前后端双重“防许愿式一句话出图”护栏**：自动识别过短、缺少画面支点的许愿式输入，支持前端一键展开导演级构图提示词或匹配目的地样板；后端在严禁编造虚假天数、酒店与报价的前提下，自动补齐前中远三层景深、自然黄金光影与杂志留白结构。
 
-### 1.3 推广图 `1280×720` 图层合成工作台（`promo.py` + `promo-composer.mjs`）
+### 1.3 封面首图 `1200×1600` 与推广图 `1280×720` 双图层合成工作台（`cover.py` / `cover-composer.mjs` + `promo.py` / `promo-composer.mjs`）
 
-专为标准化 `16:9`（`1280×720px`）横版投放与宣发物料打造的前后端协同图层合成器：
+- **封面首图 `1200×1600`（`3:4` 标准竖版产品首图，位于「推广图」左侧）**：
+  - **双入口底图与自由取景**：支持一句话生成纯净无字 `3:4` 摄影底图（`POST /api/cover/generate-background`）或本地上传/拖拽/`Ctrl+V` 粘贴，默认点击空白处 1:1 直拖平移、滚轮/双指 `50%–300%` 焦点缩放（缩小自动配高斯模糊氛围衬底）。
+  - **一键双母版 + 模块化自由编排**：内置 **「秘境杂志款」**（宋刻大字 + 1–4 行动态增删小标题 + 底部描边胶囊与竖线分隔亮点条）与 **「爆款商城款」**（双拼胶囊卖点条 `[1v1定制 | 核心卖点]` + 可选大字价格块 `不含机票/4人出行 · 31800元 起/人` + 底部 2–4 张并排白帽描边背书卡）；左上角自动落位带 `®` 标官方 6人游 Logo，右上角自动对齐规范化 `ID: xxxxxx`（留空自动隐藏），所有文案/价格/亮点块均支持安全区内鼠标拖放与中轴磁吸，一键下载高清 JPG / 无损 PNG 或归档入库（`POST /api/cover/save`）。
+- **推广图 `1280×720`（`16:9` 标准化横版投放物料）**：
 
 - **双底图入口**：
   1. **一句话提示词生底图**（`POST /api/promo/generate-background`）：顾问只需输入简短画面主题（如“挪威极光与冰原海岸”），系统自动编译为最高优先级**零文字纯摄影底图**，并按所选排版注入**左文右景 / 右文左景 / 全景通透**负空间构图，Lanczos 无损拟合为精确 `1280×720`。
@@ -116,6 +119,7 @@ flowchart LR
 | `src/picgen/middleware.py` | `X-Request-ID` 注入、安全响应头、请求体大小限制、读写分级滑动窗口限流、代理 Token 鉴权 |
 | `src/picgen/routes.py` / `schemas.py` | 60+ REST 接口编排、Pydantic v2 中文错误翻译、服务端参数托管与尺寸自适应归一化 |
 | `src/picgen/brand_rules.py` / `recipes.py` | 6人游海报设计规范 `v1.9.2` 编译、防许愿构图增强护栏、简洁模式场景配方定义 |
+| `src/picgen/cover.py` | 封面首图 `1200×1600`（`3:4`）无字摄影底图负空间提示词编译、Lanczos 拟合、产品 ID 规范化与 `4:4:4` 高清 JPG 编码 |
 | `src/picgen/promo.py` | 推广图 `1280×720` 无字摄影底图负空间提示词编译、Lanczos 拟合与 `<500KB` `4:4:4` JPG 编码器 |
 | `src/picgen/itinerary_v2.py` / `gazetteer.py` | 行程路线 2.0 离线全球旅游坐标/地标库、驻点智能归并、Web Mercator 真实地形蓝图与手绘重绘指令 |
 | `src/picgen/itinerary_map.py` | 经典 SVG/PNG 矢量路线图投影、字体按需子集化与跨日界线航线解缠 |
@@ -124,6 +128,7 @@ flowchart LR
 | `src/picgen/upstream/` | `httpx.AsyncClient` 封装、增量 SSE 解析、`/v1/files` 连接隔离、非幂等计费请求前置建连恢复 |
 | `src/picgen/notifications.py` / `redaction.py` | Telegram 分级通知、阿里云/企业邮箱 SMTP 自助重置密码、企业微信/Server酱 Webhook 与全链路敏感字段脱敏 |
 | `static/app.js` / `index.html` / `styles.css` | 零构建双模式前端主控、Arco Design `--ux-*` 设计令牌体系与三视口响应式布局 |
+| `static/cover-composer.mjs` | `1200×1600` 封面首图实时 Canvas 合成引擎（秘境杂志款 / 爆款商城款双母版、多行小标题、双拼卖点胶囊、大字报价与双版式底部亮点） |
 | `static/promo-composer.mjs` | `1280×720` 推广图实时 Canvas 合成引擎、四周红框防越界钳制、磁吸辅助线与浏览器 `<500KB` JPG 导出 |
 | `static/global-templates.mjs` / `brand-designer.mjs` | 全球 20 套高定大片母版库（三轴组合编译）与海报排版规则前端编译辅助 |
 | `static/logo-placement.mjs` | 四变体官方透明 Logo 区域复杂度评分、重采样已有 Logo 像素匹配识别与防重贴 |
@@ -189,14 +194,14 @@ docker compose up -d
 或使用单容器运行：
 
 ```bash
-docker build -t minorli/picgen:0.1.86 .
+docker build -t minorli/picgen:0.1.87 .
 docker run -d --name picgen \
   -p 8000:8000 \
   -e PICGEN_ADMIN_PASSWORD="your-strong-admin-password" \
   -e PICGEN_DEFAULT_API_KEY="sk-your-upstream-key" \
   -v picgen-data:/app/data \
   --restart unless-stopped \
-  minorli/picgen:0.1.86
+  minorli/picgen:0.1.87
 ```
 
 构建并推送多标签镜像到镜像仓库：
@@ -204,7 +209,7 @@ docker run -d --name picgen \
 ```bash
 ./scripts/docker-build-push.sh --tag minorli/picgen:latest
 # 或覆盖参数：
-IMAGE=minorli/picgen VERSION=0.1.86 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
+IMAGE=minorli/picgen VERSION=0.1.87 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
 ```
 
 容器镜像设计要点：
@@ -374,6 +379,8 @@ IMAGE=minorli/picgen VERSION=0.1.86 PLATFORM=linux/amd64 ./scripts/docker-build-
 | --- | --- | --- |
 | `POST` | `/api/image-jobs` | **统一图像创作主入口**（支持 `generate` / `reference` / `edit` / `variant`） |
 | `POST` | `/api/final-images` | 保存前端叠加官方透明 Logo 与右上角 `ID:xxxx` 后的最终交付成品图，并关联原生成记录 |
+| `POST` | `/api/cover/generate-background` | **封面首图工作台**：一句话生成 `1200×1600` 纯净无字负空间 3:4 竖版摄影底图 |
+| `POST` | `/api/cover/save` | **封面首图工作台**：将合成好的 `1200×1600` 封面首图编码为 `4:4:4` 高清 JPG 并存入作品库 |
 | `POST` | `/api/promo/generate-background` | **推广图工作台**：一句话生成 `1280×720` 纯净无字负空间 16:9 摄影底图 |
 | `POST` | `/api/promo/save` | **推广图工作台**：将合成好的 `1280×720` 推广图编码为 `< 500KB` `4:4:4` JPG 并存入作品库 |
 | `POST` | `/api/itinerary-map/v2/preview` | **行程路线 2.0**：2 秒免费解析行程文本、归并驻点并渲染真实 Web Mercator GIS 海岸线蓝图 |
@@ -465,7 +472,7 @@ data/
 
 ### 8.1 提交前必测门禁
 
-每次提交代码或发版前必须完整通过以下静态、类型、前端模块与单测门禁（当前包含 **27 个后端源码文件 Mypy 严格类型检查、10 个前端 JS/MJS 模块 `node --check` 语法检查与 719+ 项 Pytest 自动化测试**）：
+每次提交代码或发版前必须完整通过以下静态、类型、前端模块与单测门禁（当前包含 **28 个后端源码文件 Mypy 严格类型检查、11 个前端 JS/MJS 模块 `node --check` 语法检查与 724+ 项 Pytest 自动化测试**）：
 
 ```bash
 ./scripts/check.sh && uv lock --check && git diff --check
@@ -501,6 +508,7 @@ data/
 
 ### 近期核心里程碑
 
+- **`v0.1.87`**：在专业模式「推广图」左侧上线 **「封面首图」`1200×1600`（`3:4`）图层合成工作台**——支持 AI 无字摄影底图生成与本地上传/粘贴、`50%–300%` 滚轮焦点缩放与默认 1:1 直拖取景；内置 **「秘境杂志款」**（宋刻大字 + 多行动态增删小标题 + 底部描边胶囊与竖线分隔亮点）与 **「爆款商城款」**（双拼胶囊卖点条 + 可选大字报价块 + 底部并排白帽描边背书卡）双母版，自动锁定左上角 6人游® Logo 与右上角 `ID: xxxxxx`。
 - **`v0.1.86`**：上线 **智能版本更新亮点通知、多端已读同步与常驻「更新日志」**——仅对有感知的新功能升级（`notable: true`）向老用户弹出一次精简汇总卡并一键直达新功能（底层小修静默已读、零历史新账号首登免打扰）；`user_preferences.last_seen_version` 随账号多设备同步；右上角账号菜单新增常驻「更新日志」入口，长挂未刷新的旧标签页在空闲态提供非阻断右下角温和刷新横幅。
 - **`v0.1.85`**：推广图画布交互体验升级——移除“拖动底图”勾选开关，改为**空白背景默认 1:1 直拖平移**；新增**鼠标滚轮 / 触控板与移动端双指焦点中心缩放（`50%–300%`）**、画布上方快捷缩放胶囊条（`− / 滑杆 / ＋ / 100%`）、缩小 `<100%` 时的同源高斯模糊无黑边氛围衬底，以及双击空白一键复位。
 - **`v0.1.84`**：专业模式上线 **「推广图」`1280×720` 图层合成工作台**（左栏拓宽至 `430–496px`、双入口底图、官方带 `®` 标四变体矢量提取 Logo、四周红框安全区硬钳制拖放、思源黑体/思源宋体切换、25px 固定思源黑体合规亮证、双端严格 `< 500KB` `4:4:4` 高清 JPG 导出与入库）。
@@ -512,7 +520,7 @@ data/
 
 ### 项目文档导航
 
-- 📜 **完整版本演进历史（`0.1.55` – `0.1.86`）**：[`CHANGELOG.md`](CHANGELOG.md)
+- 📜 **完整版本演进历史（`0.1.55` – `0.1.87`）**：[`CHANGELOG.md`](CHANGELOG.md)
 - ✅ **历次双模式实测与工程验收记录**：[`ACCEPTANCE-REPORT.md`](ACCEPTANCE-REPORT.md)
 - 🎨 **Arco Design 设计令牌与视觉规范映射说明**：[`ARCO-STYLE-NOTES.md`](ARCO-STYLE-NOTES.md)
 - 🛡️ **仓库常驻工程纪律与生产运维守则**：[`AGENTS.md`](AGENTS.md)
