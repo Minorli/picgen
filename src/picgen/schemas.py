@@ -708,6 +708,52 @@ class PromoSaveRequest(BaseModel):
         return value.strip()
 
 
+class CoverBackgroundGenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    prompt: str = Field(default="", max_length=4000)
+    composition_hint: Literal["editorial-sandwich", "top-open", "center-hero"] = "editorial-sandwich"
+    endpoint_url: str = Field(default="", max_length=512)
+    api_key: str = Field(default="", max_length=4096)
+    model: str = Field(default="", max_length=128)
+
+    @field_validator("prompt", mode="after")
+    @classmethod
+    def _validate_cover_prompt(cls, value: str) -> str:
+        return _require_prompt(value, empty_message="封面底图提示词不能为空")
+
+    @field_validator("endpoint_url", "api_key", "model", mode="after")
+    @classmethod
+    def _strip_cover_bg_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class CoverSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    image_data_url: str = Field(min_length=32, max_length=16_000_000)
+    product_id: str = Field(default="", max_length=64)
+    title: str = Field(default="6人游定制封面首图", max_length=240)
+    subtitle_summary: str = Field(default="", max_length=400)
+    highlights_summary: str = Field(default="", max_length=500)
+    price_text: str = Field(default="", max_length=120)
+    template_style: Literal["editorial", "showcase"] = "editorial"
+    source_generated_image_id: int | None = Field(default=None, ge=1, le=_SQLITE_MAX_INT)
+
+    @field_validator(
+        "image_data_url",
+        "product_id",
+        "title",
+        "subtitle_summary",
+        "highlights_summary",
+        "price_text",
+        mode="after",
+    )
+    @classmethod
+    def _strip_cover_save_text(cls, value: str) -> str:
+        return value.strip()
+
+
 class UserPreferencesRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

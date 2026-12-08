@@ -44,6 +44,14 @@ from .config import (
     RESPONSES_REASONING_EFFORTS,
     Settings,
 )
+from .cover import (
+    COVER_CANVAS_SIZE,
+    COVER_UPSTREAM_SIZE,
+    build_cover_background_prompt,
+    encode_cover_jpeg,
+    normalize_cover_background_png,
+    normalize_cover_product_id,
+)
 from .errors import NO_IMAGE_ERROR_MESSAGES, APIError
 from .itinerary_map import (
     apply_itinerary_coordinate_estimates,
@@ -104,6 +112,8 @@ from .schemas import (
     ChangePasswordRequest,
     ConfigResponse,
     CopyrightRiskRequest,
+    CoverBackgroundGenerateRequest,
+    CoverSaveRequest,
     EditRequest,
     FeedbackRequest,
     FilePayload,
@@ -2543,6 +2553,185 @@ async def handle_promo_save(
     return saved
 
 
+async def handle_cover_generate_background(
+    body: Any,
+    settings: Settings,
+    client: UpstreamClient,
+    user: AuthUser | None = None,
+) -> dict[str, Any]:
+    if settings.auth_enabled and user is None:
+        raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+    payload = _server_managed_execution_payload(_ensure_dict(body), user, settings)
+    parsed = _validate_request(CoverBackgroundGenerateRequest, payload)
+    _ensure_no_restricted_destination_text(parsed.prompt)
+
+    endpoint_url = validate_url(
+        parsed.endpoint_url or settings.default_generate_url,
+        "生成接口 URL",
+    )
+    model = (parsed.model or settings.default_model).strip() or settings.default_model
+    api_key = _resolve_execution_api_key(
+        requested_key=parsed.api_key,
+        endpoint_url=endpoint_url,
+        default_endpoint_url=settings.default_generate_url,
+        default_api_key=settings.default_api_key,
+    )
+    if not api_key:
+        raise APIError(HTTPStatus.BAD_REQUEST, "缺少 API Key", code="bad_request")
+
+    upstream_prompt = build_cover_background_prompt(
+        parsed.prompt,
+        composition_hint=parsed.composition_hint,
+    )
+    image_options = _highest_quality_image_options(openai_image_options(payload))
+    upstream_payload: dict[str, Any] = {
+        "model": model,
+        "prompt": upstream_prompt,
+        "size": COVER_UPSTREAM_SIZE,
+        **image_options,
+    }
+
+    async def _run_cover_bg_upstream() -> dict[str, Any]:
+        return await _run_json_candidates(
+            client=client,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            payload=upstream_payload,
+            user_agent=settings.upstream_user_agent,
+            sample_count=1,
+        )
+
+    def _transform_to_1200x1600(raw_bytes: bytes, _mime: str, _index: int) -> tuple[bytes, str, dict[str, object]]:
+        return normalize_cover_background_png(raw_bytes)
+
+    return await _finalize_with_size_retry(
+        run_upstream=_run_cover_bg_upstream,
+        sample_count=1,
+        settings=settings,
+        client=client,
+        save_context={
+            "mode": "cover",
+            "prompt": parsed.prompt,
+            "original_prompt": parsed.prompt,
+            "effective_prompt": upstream_prompt,
+            "model": model,
+            "endpoint_url": endpoint_url,
+            "transport": "images-generate",
+            "size": COVER_CANVAS_SIZE,
+            "requested_size": COVER_CANVAS_SIZE,
+            "strict_size": False,
+            "sample_count": 1,
+            "logo_requested": False,
+            "cover_stage": "background",
+            "composition_hint": parsed.composition_hint,
+            **_user_metadata(user),
+        },
+        extra={
+            "mode": "cover",
+            "prompt": parsed.prompt,
+            "original_prompt": parsed.prompt,
+            "model": model,
+            "transport": "images-generate",
+            "size": COVER_CANVAS_SIZE,
+            "requested_size": COVER_CANVAS_SIZE,
+            "logo_requested": False,
+            "cover_stage": "background",
+            "composition_hint": parsed.composition_hint,
+            "endpoint_url": endpoint_url,
+            **({"user": user.public_dict()} if user else {}),
+        },
+        image_transform=_transform_to_1200x1600,
+    )
+
+
+async def handle_cover_save(
+    body: Any,
+    settings: Settings,
+    client: UpstreamClient,
+    user: AuthUser | None = None,
+) -> dict[str, Any]:
+    if settings.auth_enabled and user is None:
+        raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
+    payload = _ensure_dict(body)
+    parsed = _validate_request(CoverSaveRequest, payload)
+    _ensure_no_restricted_destination_text(
+        parsed.title,
+        parsed.subtitle_summary,
+        parsed.highlights_summary,
+        parsed.price_text,
+    )
+
+    raw_bytes = decode_base64_blob(parsed.image_data_url)
+    try:
+        jpg_bytes, jpg_meta = await anyio.to_thread.run_sync(lambda: encode_cover_jpeg(raw_bytes))
+    except Exception as exc:
+        raise APIError(
+            HTTPStatus.BAD_REQUEST,
+            "封面首图图像数据无效，无法编码为 1200x1600 JPG",
+            code="invalid_image",
+        ) from exc
+
+    formatted_id = normalize_cover_product_id(parsed.product_id)
+    summary_parts = [
+        part
+        for part in (
+            parsed.title.replace("\n", " "),
+            parsed.subtitle_summary.replace("\n", " "),
+            formatted_id,
+        )
+        if part.strip()
+    ]
+    summary_title = " · ".join(summary_parts)[:180] or "6人游定制封面首图"
+
+    synthetic_upstream = {"data": [{"b64_json": base64.b64encode(jpg_bytes).decode("ascii")}]}
+
+    def _keep_exact_cover_jpg(_bytes: bytes, _mime: str, _idx: int) -> tuple[bytes, str, dict[str, object]]:
+        return jpg_bytes, "image/jpeg", jpg_meta
+
+    saved = await _finalize_image_response(
+        upstream_response=synthetic_upstream,
+        settings=settings,
+        client=client,
+        save_context={
+            "mode": "cover",
+            "prompt": summary_title,
+            "original_prompt": summary_title,
+            "model": "cover-composer-1200x1600",
+            "transport": "cover-composer",
+            "size": COVER_CANVAS_SIZE,
+            "requested_size": COVER_CANVAS_SIZE,
+            "strict_size": False,
+            "sample_count": 1,
+            "logo_requested": True,
+            "logo_overlay_applied": True,
+            "cover_stage": "final_composed",
+            "cover_product_id": formatted_id,
+            "cover_title": parsed.title,
+            "cover_subtitle_summary": parsed.subtitle_summary,
+            "cover_highlights_summary": parsed.highlights_summary,
+            "cover_price_text": parsed.price_text,
+            "cover_template_style": parsed.template_style,
+            **_user_metadata(user),
+        },
+        extra={
+            "mode": "cover",
+            "prompt": summary_title,
+            "model": "cover-composer-1200x1600",
+            "transport": "cover-composer",
+            "size": COVER_CANVAS_SIZE,
+            "requested_size": COVER_CANVAS_SIZE,
+            "logo_requested": True,
+            "logo_overlay_applied": True,
+            "cover_stage": "final_composed",
+            "cover_product_id": formatted_id,
+            **jpg_meta,
+            **({"user": user.public_dict()} if user else {}),
+        },
+        image_transform=_keep_exact_cover_jpg,
+    )
+    return saved
+
+
 def create_router() -> APIRouter:
     router = APIRouter()
 
@@ -3992,6 +4181,50 @@ def create_router() -> APIRouter:
             )
         )
 
+    @router.post("/api/cover/generate-background")
+    async def cover_generate_background(
+        request: Request,
+        body: Any = JSON_BODY,
+        settings: Settings = Depends(get_settings),
+        client: UpstreamClient = Depends(get_client),
+        auth_store: AuthStore = Depends(get_auth_store),
+        user: AuthUser | None = Depends(require_current_user),
+    ) -> JSONResponse:
+        return JSONResponse(
+            await _with_timing(
+                "/api/cover/generate-background",
+                handle_cover_generate_background,
+                body,
+                settings,
+                client,
+                auth_store,
+                user,
+                request,
+            )
+        )
+
+    @router.post("/api/cover/save")
+    async def cover_save(
+        request: Request,
+        body: Any = JSON_BODY,
+        settings: Settings = Depends(get_settings),
+        client: UpstreamClient = Depends(get_client),
+        auth_store: AuthStore = Depends(get_auth_store),
+        user: AuthUser | None = Depends(require_current_user),
+    ) -> JSONResponse:
+        return JSONResponse(
+            await _with_timing(
+                "/api/cover/save",
+                handle_cover_save,
+                body,
+                settings,
+                client,
+                auth_store,
+                user,
+                request,
+            )
+        )
+
     @router.post("/api/generate")
     async def generate(
         request: Request,
@@ -4789,6 +5022,8 @@ def _should_track_generation_job(path: str) -> bool:
         "/api/itinerary-map/v2/generate",
         "/api/promo/generate-background",
         "/api/promo/save",
+        "/api/cover/generate-background",
+        "/api/cover/save",
     }
 
 
@@ -4864,6 +5099,8 @@ def _job_mode(path: str, payload: dict[str, Any]) -> str:
         return "itinerary"
     if path in {"/api/promo/generate-background", "/api/promo/save"}:
         return "promo"
+    if path in {"/api/cover/generate-background", "/api/cover/save"}:
+        return "cover"
     if path == "/api/generate":
         return _generate_mode(payload.get("mode"))
     if path == "/api/image-jobs":
@@ -4886,6 +5123,8 @@ def _job_transport(path: str) -> str:
         "/api/itinerary-map/v2/generate": "images-edit",
         "/api/promo/generate-background": "images-generate",
         "/api/promo/save": "promo-composer",
+        "/api/cover/generate-background": "images-generate",
+        "/api/cover/save": "cover-composer",
     }.get(path, "")
 
 
@@ -4928,6 +5167,8 @@ def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> d
         "/api/itinerary-map/v2/generate": settings.default_model,
         "/api/promo/generate-background": settings.default_model,
         "/api/promo/save": "promo-composer-1280x720",
+        "/api/cover/generate-background": settings.default_model,
+        "/api/cover/save": "cover-composer-1200x1600",
     }.get(path, "")
     requested_model = str(execution_payload.get("model") or default_model)
     effective_model = (
@@ -4954,6 +5195,8 @@ def _job_metadata(path: str, body: Any, user: AuthUser, settings: Settings) -> d
         "/api/itinerary-map/v2/generate": "auto",
         "/api/promo/generate-background": PROMO_CANVAS_SIZE,
         "/api/promo/save": PROMO_CANVAS_SIZE,
+        "/api/cover/generate-background": COVER_CANVAS_SIZE,
+        "/api/cover/save": COVER_CANVAS_SIZE,
     }.get(path, "")
     return {
         "request_id": get_request_id(),

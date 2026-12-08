@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.86">
+    <link rel="stylesheet" href="styles.css?v=0.1.87">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -117,7 +117,7 @@
               <button id="openReleaseNotesButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-history"></use></svg>
                 <span>更新日志</span>
-                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.86</span>
+                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.87</span>
               </button>
               <button id="bugReportButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-exclamation-circle"></use></svg>
@@ -142,6 +142,7 @@
           <button id="newTaskButton" class="new-task-button" type="button">＋ 新建任务</button>
           <nav class="side-nav" aria-label="主导航">
             <button class="nav-link active" type="button" data-mode="generate">海报生成</button>
+            <button class="nav-link" type="button" data-mode="cover">封面首图</button>
             <button class="nav-link" type="button" data-mode="promo">推广图</button>
             <button class="nav-link" type="button" data-mode="itinerary">行程路线</button>
             <button class="nav-link" type="button" data-mode="edit">编辑</button>
@@ -418,6 +419,7 @@
           <section class="control-panel">
             <div class="mode-tabs" aria-label="模式切换">
               <button id="generateTab" class="mode-tab active" type="button" data-mode="generate">海报生成</button>
+              <button id="coverTab" class="mode-tab" type="button" data-mode="cover">封面首图</button>
               <button id="promoTab" class="mode-tab" type="button" data-mode="promo">推广图</button>
               <button id="itineraryTab" class="mode-tab" type="button" data-mode="itinerary">行程路线</button>
               <button id="editTab" class="mode-tab" type="button" data-mode="edit">编辑图像</button>
@@ -786,6 +788,289 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
               </div>
             </section>
 
+            <section id="coverPanel" class="studio-card command-card promo-panel cover-panel hidden">
+              <div class="section-title">
+                <h2>封面首图</h2>
+                <span class="soft-label">1200×1600 · 3:4 竖版封面</span>
+              </div>
+
+              <div class="cover-preset-bar" role="group" aria-label="封面首图版式母版">
+                <button id="coverPresetEditorialBtn" class="cover-preset-btn active" type="button" data-cover-preset="editorial">
+                  <strong>✦ 秘境杂志款</strong>
+                  <small>宋刻大字 + 多行小标题 + 竖线亮点</small>
+                </button>
+                <button id="coverPresetShowcaseBtn" class="cover-preset-btn" type="button" data-cover-preset="showcase">
+                  <strong>★ 爆款商城款</strong>
+                  <small>双拼胶囊卖点 + 大字报价 + 三联卡</small>
+                </button>
+              </div>
+
+              <div class="promo-source-tabs" role="tablist" aria-label="封面首图底图来源">
+                <button id="coverSourceAiTab" class="promo-source-tab active" type="button" data-cover-source="ai">✦ 提示词生成底图</button>
+                <button id="coverSourceUploadTab" class="promo-source-tab" type="button" data-cover-source="upload">▣ 上传本地底图</button>
+              </div>
+
+              <div id="coverSourceAiPane" class="promo-source-pane">
+                <label class="prompt-field">
+                  <span>一句话画面描述（自动生成纯净无字 3:4 竖版摄影底图）</span>
+                  <textarea id="coverBgPromptInput" rows="2" maxlength="2000" placeholder="例如：西双版纳热带雨林溪谷苔藓巨木、晴朗蓝天下的意大利比萨斜塔与草坪...">西双版纳原始热带雨林溪谷，阳光穿透树冠洒在苔藓巨木上，自然秘境探险氛围</textarea>
+                </label>
+                <div class="promo-quick-chips" aria-label="封面底图灵感示例">
+                  <button class="ghost-button promo-chip" type="button" data-cover-chip="西双版纳原始热带雨林溪谷，阳光穿透树冠洒在苔藓巨木上，自然秘境探险氛围">版纳雨林</button>
+                  <button class="ghost-button promo-chip" type="button" data-cover-chip="晴朗蓝天下的意大利比萨斜塔与绿茵草坪，阳光明媚通透，旅行度假大片">意大利比萨</button>
+                  <button class="ghost-button promo-chip" type="button" data-cover-chip="瑞士采尔马特阿尔卑斯雪山草甸与清晨薄雾木屋，视野开阔通透">瑞士雪山</button>
+                  <button class="ghost-button promo-chip" type="button" data-cover-chip="京都岚山深秋红叶古刹与静谧青苔石阶，东方美学自然光影">京都红叶</button>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>构图留白预设</span>
+                    <select id="coverCompositionSelect">
+                      <option value="editorial-sandwich" selected>上下留白 · 中下主体（推荐）</option>
+                      <option value="top-open">顶部开阔天空/远景留白</option>
+                      <option value="center-hero">中心纵深大片构图</option>
+                    </select>
+                  </label>
+                  <div class="promo-ai-btn-wrap">
+                    <button id="coverGenerateBgButton" class="primary-button" type="button">▶ 生成底图</button>
+                    <button id="coverCancelBgButton" class="cancel-request-button hidden" type="button">中断</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="coverSourceUploadPane" class="promo-source-pane hidden">
+                <div id="coverUploadDropzone" class="dropzone compact-dropzone promo-upload-dropzone" tabindex="0" role="button" aria-label="上传或拖拽封面首图底图">
+                  <input id="coverUploadInput" type="file" accept="image/*" hidden>
+                  <div class="upload-icon" aria-hidden="true">▣</div>
+                  <div>
+                    <strong id="coverUploadTitle">点击选择或拖拽底图到这里（支持 Ctrl+V 粘贴）</strong>
+                    <p id="coverUploadMeta" class="helper-text">非 3:4 图片将自动无损智能裁切铺满 1200×1600，可直接拖移与滚轮缩放。</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="promo-grid-2 promo-bg-adjust-row">
+                <label>
+                  <span>底图缩放 (<output id="coverBgZoomValue">100%</output>)</span>
+                  <input id="coverBgZoomInput" type="range" min="0.5" max="3" step="0.02" value="1">
+                </label>
+                <label>
+                  <span>文字衬底暗角</span>
+                  <select id="coverScrimSelect">
+                    <option value="editorial" selected>上下双段柔光暗角（推荐）</option>
+                    <option value="top">仅上部标题柔光暗角</option>
+                    <option value="bottom">仅底部亮点柔光暗角</option>
+                    <option value="none">无暗角（原片直出）</option>
+                  </select>
+                </label>
+              </div>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <strong>① 顶部品牌栏：6人游® Logo 与产品 ID</strong>
+                  <span class="promo-lock-tag">固定规范位</span>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>右上角产品 ID（留空隐藏）</span>
+                    <input id="coverProductIdInput" type="text" maxlength="32" value="232945" placeholder="例如 232945">
+                  </label>
+                  <label>
+                    <span>Logo 显色款式</span>
+                    <select id="coverLogoVariantSelect">
+                      <option value="plain-white" selected>透明图标 · 白字（样图默认）</option>
+                      <option value="auto">智能随背景明暗切换</option>
+                      <option value="plain-dark">透明图标 · 深色字</option>
+                      <option value="badge-white">白底圆角框 · 白字</option>
+                      <option value="badge-dark">白底圆角框 · 深色字</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>Logo 位置（ID 自动居对角）</span>
+                    <select id="coverLogoPosSelect">
+                      <option value="top-left" selected>左上角 Logo + 右上 ID（默认）</option>
+                      <option value="top-right">右上角 Logo + 左上 ID</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="cover-inline-label-check">
+                      <input id="coverEyebrowEnabled" type="checkbox">
+                      <span>英文目的地装饰眉标</span>
+                    </span>
+                    <input id="coverEyebrowInput" type="text" maxlength="28" value="Italy" placeholder="如 Italy / Yunnan">
+                  </label>
+                </div>
+              </section>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <strong>② 大标题（56px – 148px）</strong>
+                  <span class="promo-safe-tag">可拖放居中磁吸</span>
+                </div>
+                <textarea id="coverTitleInput" rows="2" maxlength="60" placeholder="输入1-2行封面大标题">傣族风情 边境探秘</textarea>
+                <div class="promo-grid-3">
+                  <label>
+                    <span>字号 (px)</span>
+                    <div class="promo-num-pair">
+                      <input id="coverTitleSizeRange" type="range" min="56" max="148" step="1" value="104">
+                      <input id="coverTitleSizeNumber" type="number" min="56" max="148" step="1" value="104">
+                    </div>
+                  </label>
+                  <label>
+                    <span>字体</span>
+                    <select id="coverTitleFontSelect">
+                      <option value="serif" selected>思源宋体</option>
+                      <option value="sans">思源黑体</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>字色 / 对齐</span>
+                    <div class="promo-inline-selects">
+                      <select id="coverTitleColorSelect" aria-label="封面大标题颜色">
+                        <option value="#FAF4E4" selected>暖象牙白</option>
+                        <option value="#FFFFFF">纯白</option>
+                        <option value="#F3D59B">流金暖金</option>
+                        <option value="#1D2129">深炭黑</option>
+                      </select>
+                      <select id="coverTitleAlignSelect" aria-label="封面大标题对齐">
+                        <option value="center" selected>居中</option>
+                        <option value="left">居左</option>
+                        <option value="right">居右</option>
+                      </select>
+                    </div>
+                  </label>
+                </div>
+              </section>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <strong>③ 小标题组（支持多行增删 + 双拼卖点条）</strong>
+                  <button id="coverAddSubtitleButton" class="ghost-button small-button" type="button">＋ 添加小标题</button>
+                </div>
+
+                <div class="cover-sub-pill-box">
+                  <label class="promo-inline-check">
+                    <input id="coverDualPillEnabled" type="checkbox">
+                    <span>启用爆款双拼胶囊卖点条（如：1v1定制 ｜ 0鸡肋此生必去）</span>
+                  </label>
+                  <div id="coverDualPillFields" class="cover-dual-pill-fields hidden">
+                    <div class="cover-dual-pill-inputs">
+                      <input id="coverDualPillLeftInput" type="text" maxlength="16" value="1v1定制" placeholder="左白底短签">
+                      <input id="coverDualPillRightInput" type="text" maxlength="42" value="0鸡肋都是此生必去！第1次去必选经典" placeholder="右侧核心卖点长句">
+                    </div>
+                    <div class="promo-grid-2">
+                      <label>
+                        <span>卖点条配色</span>
+                        <select id="coverDualPillThemeSelect">
+                          <option value="bronze" selected>暖棕金（爆款默认）</option>
+                          <option value="forest">秘境森绿</option>
+                          <option value="dark">磨砂暗夜黑</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>胶囊字号 (px)</span>
+                        <input id="coverDualPillSizeNumber" type="number" min="24" max="52" step="1" value="36">
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="coverSubtitlesList" class="cover-dynamic-list" aria-label="多行小标题列表"></div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>小标题字体</span>
+                    <select id="coverSubtitleFontSelect">
+                      <option value="serif" selected>思源宋体</option>
+                      <option value="sans">思源黑体</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>行距 (px)</span>
+                    <input id="coverSubtitleGapNumber" type="number" min="8" max="48" step="2" value="20">
+                  </label>
+                </div>
+              </section>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <label class="promo-inline-check">
+                    <input id="coverPriceEnabled" type="checkbox">
+                    <strong>④ 可选价格展示块（商城投放款）</strong>
+                  </label>
+                  <span class="promo-safe-tag">可自由拖放</span>
+                </div>
+                <div id="coverPriceFields" class="cover-price-fields hidden">
+                  <div class="promo-grid-3">
+                    <label>
+                      <span>价格数字</span>
+                      <input id="coverPriceAmountInput" type="text" maxlength="12" value="31800" placeholder="31800">
+                    </label>
+                    <label>
+                      <span>单位 / 斜线后缀</span>
+                      <div class="promo-inline-selects">
+                        <input id="coverPriceUnitInput" type="text" maxlength="4" value="元" aria-label="价格单位">
+                        <input id="coverPriceSuffixInput" type="text" maxlength="8" value="起/人" aria-label="斜线角标" placeholder="起/人">
+                      </div>
+                    </label>
+                    <label>
+                      <span>主字号 (px)</span>
+                      <input id="coverPriceSizeNumber" type="number" min="72" max="168" step="2" value="132">
+                    </label>
+                  </div>
+                  <div class="promo-grid-2">
+                    <label>
+                      <span>左上小字说明</span>
+                      <input id="coverPriceTopTagInput" type="text" maxlength="14" value="不含机票" placeholder="如 不含机票">
+                    </label>
+                    <label>
+                      <span>左下深底标签</span>
+                      <input id="coverPriceBottomTagInput" type="text" maxlength="14" value="4人出行" placeholder="如 4人出行">
+                    </label>
+                  </div>
+                </div>
+              </section>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <strong>⑤ 底部亮点内容（支持两种版式）</strong>
+                  <select id="coverHighlightStyleSelect" class="cover-highlight-style-select" aria-label="底部亮点版式">
+                    <option value="divider" selected>描边胶囊 + 竖线亮点条</option>
+                    <option value="cards">并排白帽描边背书卡</option>
+                  </select>
+                </div>
+
+                <div id="coverHighlightDividerPane" class="cover-highlight-pane">
+                  <div class="promo-grid-2">
+                    <label>
+                      <span class="cover-inline-label-check">
+                        <input id="coverBadgeEnabled" type="checkbox" checked>
+                        <span>顶部描边胶囊标题</span>
+                      </span>
+                      <input id="coverBadgeTextInput" type="text" maxlength="18" value="特别体验" placeholder="如 特别体验 / 行程亮点">
+                    </label>
+                    <label>
+                      <span>亮点字号 (px)</span>
+                      <input id="coverHighlightSizeNumber" type="number" min="22" max="46" step="1" value="34">
+                    </label>
+                  </div>
+                  <div class="cover-list-header">
+                    <span>亮点条目（自动以竖线 | 分隔，超宽自动折两行）</span>
+                    <button id="coverAddHighlightItemBtn" class="ghost-button small-button" type="button">＋ 添加亮点</button>
+                  </div>
+                  <div id="coverHighlightItemsList" class="cover-dynamic-list"></div>
+                </div>
+
+                <div id="coverHighlightCardsPane" class="cover-highlight-pane hidden">
+                  <div class="cover-list-header">
+                    <span>并排白帽卡片（支持 2–4 张自动等分宽度）</span>
+                    <button id="coverAddHighlightCardBtn" class="ghost-button small-button" type="button">＋ 添加卡片</button>
+                  </div>
+                  <div id="coverHighlightCardsList" class="cover-dynamic-list"></div>
+                </div>
+              </section>
+            </section>
+
             <section id="promoPanel" class="studio-card command-card promo-panel hidden">
               <div class="section-title">
                 <h2>推广图</h2>
@@ -1001,6 +1286,61 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
           </section>
 
           <section class="canvas-area">
+            <section id="coverStagePanel" class="studio-card result-panel promo-stage-panel cover-stage-panel hidden">
+              <div class="canvas-header promo-stage-header">
+                <div>
+                  <h2>封面首图图层合成画布</h2>
+                  <p>拖动标题/亮点/价格块调位置（中轴自动磁吸），直接拖空白背景移取景，滚轮或缩放条可 50%–300% 缩放底图</p>
+                </div>
+                <div class="canvas-actions promo-stage-badges">
+                  <span class="soft-label">1200 × 1600 (3:4)</span>
+                  <span id="coverJpgSizeBadge" class="status-badge idle">高清封面 JPG</span>
+                </div>
+              </div>
+
+              <div class="promo-stage-toolbar">
+                <div class="promo-toolbar-checks">
+                  <label class="promo-toolbar-check">
+                    <input id="coverShowGuidesCheckbox" type="checkbox" checked>
+                    <span>显示安全边距参考线 (导出自动隐藏)</span>
+                  </label>
+                  <label class="promo-toolbar-check">
+                    <input id="coverLinkGroupCheckbox" type="checkbox">
+                    <span>标题与小标题联动拖放</span>
+                  </label>
+                </div>
+                <div id="coverStageZoomBar" class="promo-stage-zoom-pill" role="group" aria-label="封面底图缩放控制">
+                  <span class="promo-zoom-label">底图</span>
+                  <button id="coverZoomOutButton" class="promo-zoom-step-btn" type="button" title="缩小底图 (快捷键 -)" aria-label="缩小封面底图">−</button>
+                  <input id="coverStageZoomRange" class="promo-stage-zoom-range" type="range" min="0.5" max="3" step="0.02" value="1" aria-label="封面底图缩放滑杆">
+                  <button id="coverZoomInButton" class="promo-zoom-step-btn" type="button" title="放大底图 (快捷键 +)" aria-label="放大封面底图">＋</button>
+                  <button id="coverZoomResetButton" class="promo-zoom-reset-btn" type="button" title="点击恢复 100% 铺满居中">100%</button>
+                </div>
+                <div class="promo-layout-presets">
+                  <button id="coverCenterAlignButton" class="ghost-button small-button" type="button">一键水平居中对齐</button>
+                </div>
+              </div>
+
+              <div class="cover-stage-viewport">
+                <div id="coverCanvasWrap" class="promo-canvas-wrap cover-canvas-wrap">
+                  <canvas id="coverEditorCanvas" width="1200" height="1600" tabindex="0" aria-label="1200x1600 封面首图交互合成画布"></canvas>
+                  <div id="coverCanvasZoomHud" class="promo-canvas-zoom-hud hidden" aria-hidden="true">底图 100%</div>
+                </div>
+              </div>
+
+              <div class="promo-export-bar">
+                <div class="promo-export-hint">
+                  <span>导出规格：<strong>1200 × 1600 px（3:4 标准首图）</strong> · 自动剥离参考线并嵌入官方 Logo 与产品 ID</span>
+                </div>
+                <div class="promo-export-actions">
+                  <button id="coverDownloadJpgButton" class="primary-button" type="button">⬇ 下载高清 JPG</button>
+                  <button id="coverDownloadPngButton" class="ghost-button" type="button">下载无损 PNG</button>
+                  <button id="coverSaveGalleryButton" class="ghost-button promo-save-gallery-btn" type="button">⊕ 保存至作品库</button>
+                  <button id="coverResetDefaultButton" class="ghost-button" type="button">重置排版</button>
+                </div>
+              </div>
+            </section>
+
             <section id="promoStagePanel" class="studio-card result-panel promo-stage-panel hidden">
               <div class="canvas-header promo-stage-header">
                 <div>
@@ -1665,7 +2005,7 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
           <div>
             <div class="release-notes-eyebrow-row">
               <span id="releaseNotesKicker" class="release-notes-kicker">新版本已就绪</span>
-              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.86</span>
+              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.87</span>
             </div>
             <h2 id="releaseNotesTitle">本次更新亮点</h2>
             <p id="releaseNotesSubtitle" class="helper-text">仅在上线实用新功能时提醒一次，随时可在右上角账号菜单回看。</p>
@@ -1923,6 +2263,6 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.86" type="module"></script>
+    <script src="app.js?v=0.1.87" type="module"></script>
   </body>
 </html>

@@ -105,13 +105,13 @@ const planSecondDevice = m.resolveUnreadReleasePlan({
 
 // 6. Silent maintenance patch (notable: false) -> NO popup, marks read silently
 const customCatalog = [
-  { version: '0.1.87', date: '2026-12-08', notable: false, title: '底层安全小修', highlights: [] },
+  { version: '0.1.88', date: '2026-12-09', notable: false, title: '底层安全小修', highlights: [] },
   ...m.RELEASE_NOTES,
 ];
 const planSilentPatch = m.resolveUnreadReleasePlan({
-  currentVersion: '0.1.87',
-  serverLastSeen: '0.1.86',
-  localLastSeen: '0.1.86',
+  currentVersion: '0.1.88',
+  serverLastSeen: '0.1.87',
+  localLastSeen: '0.1.87',
   isFirstRunNewUser: false,
   catalog: customCatalog,
 });
@@ -153,13 +153,13 @@ console.log(JSON.stringify({
     assert res["planNewUser"]["markSilentlyAs"] == "0.1.86"
 
     assert res["legacyShouldOpen"] is True
-    assert res["legacyCount"] == 3
+    assert res["legacyCount"] == 2
 
     assert res["singleVersions"] == ["0.1.86"]
     assert res["secondDeviceOpen"] is False
 
     assert res["silentOpen"] is False
-    assert res["silentMark"] == "0.1.87"
+    assert res["silentMark"] == "0.1.88"
 
     assert res["newerTrue"] is True
     assert res["newerSame"] is False
