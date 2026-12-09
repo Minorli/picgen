@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.87"
+} from "./logo-placement.mjs?v=0.1.88"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.87"
+} from "./brand-designer.mjs?v=0.1.88"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.87"
+} from "./responses-settings.mjs?v=0.1.88"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.87"
+} from "./url-safety.mjs?v=0.1.88"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.87"
+} from "./simple-preview.mjs?v=0.1.88"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.87"
+} from "./admin-console.mjs?v=0.1.88"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,7 +48,15 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.87"
+} from "./global-templates.mjs?v=0.1.88"
+import {
+  DESIGNER_TEXT_SWATCHES,
+  applyFoolproofTonePreset,
+  createDefaultImageAdjustments,
+  isDarkTextColor,
+  normalizeHexColor,
+  recommendSmartTextColorForRegion,
+} from "./canvas-effects.mjs?v=0.1.88"
 import {
   PROMO_BG_ZOOM,
   PROMO_LOGO_VARIANTS,
@@ -68,7 +76,7 @@ import {
   hitTestPromoLayer,
   measurePromoLayers,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.87"
+} from "./promo-composer.mjs?v=0.1.88"
 import {
   COVER_BG_ZOOM,
   COVER_SPEC,
@@ -89,14 +97,14 @@ import {
   hitTestCoverLayer,
   measureCoverLayers,
   renderCoverCanvas,
-} from "./cover-composer.mjs?v=0.1.87"
+} from "./cover-composer.mjs?v=0.1.88"
 import {
   CURRENT_CLIENT_VERSION,
   RELEASE_NOTES,
   detectNewerServerVersion,
   normalizeVersion,
   resolveUnreadReleasePlan,
-} from "./release-notes.mjs?v=0.1.87"
+} from "./release-notes.mjs?v=0.1.88"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -1029,18 +1037,43 @@ const refs = {
   coverUploadMeta: document.querySelector("#coverUploadMeta"),
   coverBgZoomInput: document.querySelector("#coverBgZoomInput"),
   coverBgZoomValue: document.querySelector("#coverBgZoomValue"),
+  coverToneResetBtn: document.querySelector("#coverToneResetBtn"),
+  coverTonePresetBtns: Array.from(document.querySelectorAll("[data-cover-tone-preset]")),
+  coverBrightnessRange: document.querySelector("#coverBrightnessRange"),
+  coverBrightnessVal: document.querySelector("#coverBrightnessVal"),
+  coverContrastRange: document.querySelector("#coverContrastRange"),
+  coverContrastVal: document.querySelector("#coverContrastVal"),
+  coverSaturationRange: document.querySelector("#coverSaturationRange"),
+  coverSaturationVal: document.querySelector("#coverSaturationVal"),
   coverScrimSelect: document.querySelector("#coverScrimSelect"),
+  coverMaskToneSelect: document.querySelector("#coverMaskToneSelect"),
+  coverMaskCustomColorInput: document.querySelector("#coverMaskCustomColorInput"),
+  coverMaskPrimaryLabel: document.querySelector("#coverMaskPrimaryLabel"),
+  coverMaskStrengthRange: document.querySelector("#coverMaskStrengthRange"),
+  coverMaskStrengthVal: document.querySelector("#coverMaskStrengthVal"),
+  coverMaskSecondaryWrap: document.querySelector("#coverMaskSecondaryWrap"),
+  coverMaskSecondaryRange: document.querySelector("#coverMaskSecondaryRange"),
+  coverMaskSecondaryVal: document.querySelector("#coverMaskSecondaryVal"),
+  coverMaskReachRange: document.querySelector("#coverMaskReachRange"),
+  coverMaskReachVal: document.querySelector("#coverMaskReachVal"),
+  coverVignetteRange: document.querySelector("#coverVignetteRange"),
+  coverVignetteVal: document.querySelector("#coverVignetteVal"),
   coverProductIdInput: document.querySelector("#coverProductIdInput"),
   coverLogoVariantSelect: document.querySelector("#coverLogoVariantSelect"),
   coverLogoPosSelect: document.querySelector("#coverLogoPosSelect"),
   coverEyebrowEnabled: document.querySelector("#coverEyebrowEnabled"),
   coverEyebrowInput: document.querySelector("#coverEyebrowInput"),
+  coverSmartColorBtn: document.querySelector("#coverSmartColorBtn"),
   coverTitleInput: document.querySelector("#coverTitleInput"),
+  coverTitleSwatchBar: document.querySelector("#coverTitleSwatchBar"),
+  coverTitleColorPicker: document.querySelector("#coverTitleColorPicker"),
+  coverTitleColorHex: document.querySelector("#coverTitleColorHex"),
   coverTitleSizeRange: document.querySelector("#coverTitleSizeRange"),
   coverTitleSizeNumber: document.querySelector("#coverTitleSizeNumber"),
   coverTitleFontSelect: document.querySelector("#coverTitleFontSelect"),
-  coverTitleColorSelect: document.querySelector("#coverTitleColorSelect"),
   coverTitleAlignSelect: document.querySelector("#coverTitleAlignSelect"),
+  coverTitleEffectSelect: document.querySelector("#coverTitleEffectSelect"),
+  coverTitleSpacingSelect: document.querySelector("#coverTitleSpacingSelect"),
   coverAddSubtitleButton: document.querySelector("#coverAddSubtitleButton"),
   coverDualPillEnabled: document.querySelector("#coverDualPillEnabled"),
   coverDualPillFields: document.querySelector("#coverDualPillFields"),
@@ -1049,6 +1082,9 @@ const refs = {
   coverDualPillThemeSelect: document.querySelector("#coverDualPillThemeSelect"),
   coverDualPillSizeNumber: document.querySelector("#coverDualPillSizeNumber"),
   coverSubtitlesList: document.querySelector("#coverSubtitlesList"),
+  coverSubtitleSwatchBar: document.querySelector("#coverSubtitleSwatchBar"),
+  coverSubtitleColorPicker: document.querySelector("#coverSubtitleColorPicker"),
+  coverSubtitleColorHex: document.querySelector("#coverSubtitleColorHex"),
   coverSubtitleFontSelect: document.querySelector("#coverSubtitleFontSelect"),
   coverSubtitleGapNumber: document.querySelector("#coverSubtitleGapNumber"),
   coverPriceEnabled: document.querySelector("#coverPriceEnabled"),
@@ -1059,6 +1095,7 @@ const refs = {
   coverPriceSizeNumber: document.querySelector("#coverPriceSizeNumber"),
   coverPriceTopTagInput: document.querySelector("#coverPriceTopTagInput"),
   coverPriceBottomTagInput: document.querySelector("#coverPriceBottomTagInput"),
+  coverPriceColorPicker: document.querySelector("#coverPriceColorPicker"),
   coverHighlightStyleSelect: document.querySelector("#coverHighlightStyleSelect"),
   coverHighlightDividerPane: document.querySelector("#coverHighlightDividerPane"),
   coverHighlightCardsPane: document.querySelector("#coverHighlightCardsPane"),
@@ -1100,18 +1137,47 @@ const refs = {
   promoUploadMeta: document.querySelector("#promoUploadMeta"),
   promoBgZoomInput: document.querySelector("#promoBgZoomInput"),
   promoBgZoomValue: document.querySelector("#promoBgZoomValue"),
+  promoToneResetBtn: document.querySelector("#promoToneResetBtn"),
+  promoTonePresetBtns: Array.from(document.querySelectorAll("[data-promo-tone-preset]")),
+  promoBrightnessRange: document.querySelector("#promoBrightnessRange"),
+  promoBrightnessVal: document.querySelector("#promoBrightnessVal"),
+  promoContrastRange: document.querySelector("#promoContrastRange"),
+  promoContrastVal: document.querySelector("#promoContrastVal"),
+  promoSaturationRange: document.querySelector("#promoSaturationRange"),
+  promoSaturationVal: document.querySelector("#promoSaturationVal"),
   promoScrimSelect: document.querySelector("#promoScrimSelect"),
+  promoMaskToneSelect: document.querySelector("#promoMaskToneSelect"),
+  promoMaskCustomColorInput: document.querySelector("#promoMaskCustomColorInput"),
+  promoMaskPrimaryLabel: document.querySelector("#promoMaskPrimaryLabel"),
+  promoMaskStrengthRange: document.querySelector("#promoMaskStrengthRange"),
+  promoMaskStrengthVal: document.querySelector("#promoMaskStrengthVal"),
+  promoMaskSecondaryWrap: document.querySelector("#promoMaskSecondaryWrap"),
+  promoMaskSecondaryRange: document.querySelector("#promoMaskSecondaryRange"),
+  promoMaskSecondaryVal: document.querySelector("#promoMaskSecondaryVal"),
+  promoMaskReachRange: document.querySelector("#promoMaskReachRange"),
+  promoMaskReachVal: document.querySelector("#promoMaskReachVal"),
+  promoVignetteRange: document.querySelector("#promoVignetteRange"),
+  promoVignetteVal: document.querySelector("#promoVignetteVal"),
+  promoSmartColorBtn: document.querySelector("#promoSmartColorBtn"),
   promoTitleInput: document.querySelector("#promoTitleInput"),
+  promoTitleSwatchBar: document.querySelector("#promoTitleSwatchBar"),
+  promoTitleColorPicker: document.querySelector("#promoTitleColorPicker"),
+  promoTitleColorHex: document.querySelector("#promoTitleColorHex"),
   promoTitleSizeRange: document.querySelector("#promoTitleSizeRange"),
   promoTitleSizeNumber: document.querySelector("#promoTitleSizeNumber"),
   promoTitleFontSelect: document.querySelector("#promoTitleFontSelect"),
-  promoTitleColorSelect: document.querySelector("#promoTitleColorSelect"),
   promoTitleAlignSelect: document.querySelector("#promoTitleAlignSelect"),
+  promoTitleEffectSelect: document.querySelector("#promoTitleEffectSelect"),
+  promoTitleSpacingSelect: document.querySelector("#promoTitleSpacingSelect"),
   promoSubtitleInput: document.querySelector("#promoSubtitleInput"),
+  promoSubtitleSwatchBar: document.querySelector("#promoSubtitleSwatchBar"),
+  promoSubtitleColorPicker: document.querySelector("#promoSubtitleColorPicker"),
+  promoSubtitleColorHex: document.querySelector("#promoSubtitleColorHex"),
   promoSubtitleSizeRange: document.querySelector("#promoSubtitleSizeRange"),
   promoSubtitleSizeNumber: document.querySelector("#promoSubtitleSizeNumber"),
   promoSubtitleFontSelect: document.querySelector("#promoSubtitleFontSelect"),
   promoCtaEnabled: document.querySelector("#promoCtaEnabled"),
+  promoCtaBgColorPicker: document.querySelector("#promoCtaBgColorPicker"),
   promoCtaTextInput: document.querySelector("#promoCtaTextInput"),
   promoCtaStyleSelect: document.querySelector("#promoCtaStyleSelect"),
   promoCtaSizeNumber: document.querySelector("#promoCtaSizeNumber"),
@@ -5705,8 +5771,131 @@ function resetPromoBgFraming({ showHud = true } = {}) {
   scheduleWorkspacePersist()
 }
 
+function formatSignedPercent(val) {
+  const n = Math.round(Number(val) || 0)
+  return n > 0 ? `+${n}%` : `${n}%`
+}
+
+function renderColorSwatchStrip(
+  container,
+  activeHex,
+  {
+    allowFollowTitle = false,
+    isFollowing = false,
+    onSelectHex = () => {},
+    onSelectFollow = () => {},
+  } = {},
+) {
+  if (!container) {
+    return
+  }
+  const cleanActive = normalizeHexColor(activeHex, "#FFFFFF")
+  container.replaceChildren()
+  if (allowFollowTitle) {
+    const followBtn = document.createElement("button")
+    followBtn.type = "button"
+    followBtn.className = `ps-swatch-follow-btn${isFollowing ? " active" : ""}`
+    followBtn.textContent = "同主色"
+    followBtn.title = "自动跟随大标题颜色"
+    followBtn.addEventListener("click", () => onSelectFollow())
+    container.append(followBtn)
+  }
+  DESIGNER_TEXT_SWATCHES.forEach((swatch) => {
+    const btn = document.createElement("button")
+    btn.type = "button"
+    const isSel = !isFollowing && cleanActive === swatch.hex
+    btn.className = `ps-color-swatch${isSel ? " active" : ""}`
+    btn.style.background = swatch.hex
+    btn.dataset.swatchHex = swatch.hex
+    btn.title = `${swatch.label} (${swatch.hex})`
+    btn.setAttribute("aria-label", `${swatch.label} ${swatch.hex}`)
+    btn.addEventListener("click", () => onSelectHex(swatch.hex))
+    container.append(btn)
+  })
+}
+
+function runSmartTextColorRescue(targetKind) {
+  if (targetKind === "cover") {
+    const off = document.createElement("canvas")
+    off.width = COVER_SPEC.width
+    off.height = COVER_SPEC.height
+    const offCtx = off.getContext("2d")
+    // Render background + tone + gradient mask WITHOUT title text so we measure true photo brightness!
+    const bgOnlyState = {
+      ...state.cover,
+      title: { ...state.cover.title, text: "" },
+      dualPill: { ...state.cover.dualPill, enabled: false },
+      subtitles: { ...state.cover.subtitles, rows: [] },
+      price: { ...state.cover.price, enabled: false },
+      highlights: { ...state.cover.highlights, items: [], cards: [], badgeEnabled: false },
+    }
+    renderCoverCanvas(
+      offCtx,
+      bgOnlyState,
+      { backgroundImage: state.coverBackgroundAsset?.imageEl || null, logoImages: {} },
+      { includeGuides: false },
+    )
+    const rec = recommendSmartTextColorForRegion(
+      offCtx,
+      COVER_SPEC.width,
+      COVER_SPEC.height,
+      state.coverBoxes?.title || { x: 140, y: 240, width: 920, height: 220 },
+    )
+    state.cover.title.color = rec.titleColor
+    state.cover.title.effect = rec.effect
+    state.cover.subtitles.followTitleColor = false
+    state.cover.subtitles.color = rec.subColor
+    state.cover.subtitles.effect = rec.effect
+    state.cover.highlights.color = rec.titleColor
+    syncCoverControlsFromState()
+    redrawCoverStage()
+    flashCoverCanvasHud("✦ 已智能匹配高对比字色与护字特效")
+    setStatusMessage(rec.summary)
+    scheduleWorkspacePersist()
+    return
+  }
+
+  // Promo 1280x720 smart text color rescue
+  const off = document.createElement("canvas")
+  off.width = PROMO_SPEC.width
+  off.height = PROMO_SPEC.height
+  const offCtx = off.getContext("2d")
+  const bgOnlyPromo = {
+    ...state.promo,
+    title: { ...state.promo.title, text: "" },
+    subtitle: { ...state.promo.subtitle, text: "" },
+    cta: { ...state.promo.cta, enabled: false },
+  }
+  renderPromoCanvas(
+    offCtx,
+    bgOnlyPromo,
+    { backgroundImage: state.promoBackgroundAsset?.imageEl || null, logoImages: {} },
+    { includeGuides: false },
+  )
+  const rec = recommendSmartTextColorForRegion(
+    offCtx,
+    PROMO_SPEC.width,
+    PROMO_SPEC.height,
+    state.promoBoxes?.title || { x: 88, y: 180, width: 640, height: 220 },
+  )
+  state.promo.title.color = rec.titleColor
+  state.promo.title.effect = rec.effect
+  state.promo.subtitle.followTitleColor = false
+  state.promo.subtitle.color = rec.subColor
+  state.promo.subtitle.effect = rec.effect
+  syncPromoControlsFromState()
+  redrawPromoStage()
+  flashPromoCanvasHud("✦ 已智能匹配高对比字色与护字特效")
+  setStatusMessage(rec.summary)
+  scheduleWorkspacePersist()
+}
+
 function syncPromoControlsFromState() {
   const p = state.promo
+  if (!p.adjustments) {
+    p.adjustments = createDefaultImageAdjustments({ defaultMaskMode: p.scrimMode || "left" })
+  }
+  const adj = p.adjustments
   if (refs.promoBgPromptInput && document.activeElement !== refs.promoBgPromptInput) {
     refs.promoBgPromptInput.value = p.bgPrompt || ""
   }
@@ -5717,7 +5906,39 @@ function syncPromoControlsFromState() {
   if (refs.promoStageZoomRange) refs.promoStageZoomRange.value = String(safeZoom)
   if (refs.promoBgZoomValue) refs.promoBgZoomValue.textContent = zoomLabel
   if (refs.promoZoomResetButton) refs.promoZoomResetButton.textContent = zoomLabel
-  if (refs.promoScrimSelect) refs.promoScrimSelect.value = p.scrimMode || "left"
+
+  // Photo tone & local gradient controls
+  refs.promoTonePresetBtns?.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.promoTonePreset === (adj.preset || "original"))
+  })
+  if (refs.promoBrightnessRange) refs.promoBrightnessRange.value = String(adj.brightness ?? 0)
+  if (refs.promoBrightnessVal) refs.promoBrightnessVal.textContent = formatSignedPercent(adj.brightness)
+  if (refs.promoContrastRange) refs.promoContrastRange.value = String(adj.contrast ?? 0)
+  if (refs.promoContrastVal) refs.promoContrastVal.textContent = formatSignedPercent(adj.contrast)
+  if (refs.promoSaturationRange) refs.promoSaturationRange.value = String(adj.saturation ?? 0)
+  if (refs.promoSaturationVal) refs.promoSaturationVal.textContent = formatSignedPercent(adj.saturation)
+  if (refs.promoScrimSelect) refs.promoScrimSelect.value = adj.maskMode || "left"
+  if (refs.promoMaskToneSelect) refs.promoMaskToneSelect.value = adj.maskTone || "dark"
+  if (refs.promoMaskCustomColorInput) {
+    refs.promoMaskCustomColorInput.value = normalizeHexColor(adj.maskCustomColor, "#0F241D")
+    refs.promoMaskCustomColorInput.classList.toggle("hidden", adj.maskTone !== "custom")
+  }
+  const isDualMask = adj.maskMode === "dual-vertical"
+  if (refs.promoMaskPrimaryLabel) {
+    refs.promoMaskPrimaryLabel.textContent = isDualMask ? "顶部深浅" : "局部深浅"
+  }
+  refs.promoMaskSecondaryWrap?.classList.toggle("hidden", !isDualMask)
+  if (refs.promoMaskStrengthRange) refs.promoMaskStrengthRange.value = String(adj.maskStrength ?? 42)
+  if (refs.promoMaskStrengthVal) refs.promoMaskStrengthVal.textContent = `${Math.round(adj.maskStrength ?? 42)}%`
+  if (refs.promoMaskSecondaryRange) refs.promoMaskSecondaryRange.value = String(adj.maskSecondaryStrength ?? 44)
+  if (refs.promoMaskSecondaryVal) {
+    refs.promoMaskSecondaryVal.textContent = `${Math.round(adj.maskSecondaryStrength ?? 44)}%`
+  }
+  if (refs.promoMaskReachRange) refs.promoMaskReachRange.value = String(adj.maskReach ?? 62)
+  if (refs.promoMaskReachVal) refs.promoMaskReachVal.textContent = `${Math.round(adj.maskReach ?? 62)}%`
+  if (refs.promoVignetteRange) refs.promoVignetteRange.value = String(adj.vignette ?? 0)
+  if (refs.promoVignetteVal) refs.promoVignetteVal.textContent = `${Math.round(adj.vignette ?? 0)}%`
+
   if (refs.promoTitleInput && document.activeElement !== refs.promoTitleInput) {
     refs.promoTitleInput.value = p.title.text
   }
@@ -5727,8 +5948,24 @@ function syncPromoControlsFromState() {
     refs.promoTitleSizeNumber.value = String(tSize)
   }
   if (refs.promoTitleFontSelect) refs.promoTitleFontSelect.value = p.title.fontFamily
-  if (refs.promoTitleColorSelect) refs.promoTitleColorSelect.value = p.title.color
   if (refs.promoTitleAlignSelect) refs.promoTitleAlignSelect.value = p.title.align
+  if (refs.promoTitleEffectSelect) refs.promoTitleEffectSelect.value = p.title.effect || "soft-shadow"
+  if (refs.promoTitleSpacingSelect) refs.promoTitleSpacingSelect.value = p.title.letterSpacing || "normal"
+
+  const tHex = normalizeHexColor(p.title.color, "#FFFFFF")
+  if (refs.promoTitleColorPicker) refs.promoTitleColorPicker.value = tHex
+  if (refs.promoTitleColorHex) refs.promoTitleColorHex.textContent = tHex
+  renderColorSwatchStrip(refs.promoTitleSwatchBar, tHex, {
+    onSelectHex: (hex) => {
+      p.title.color = hex
+      if (p.subtitle.followTitleColor !== false) {
+        p.subtitle.color = hex
+      }
+      syncPromoControlsFromState()
+      redrawPromoStage()
+      scheduleWorkspacePersist()
+    },
+  })
 
   if (refs.promoSubtitleInput && document.activeElement !== refs.promoSubtitleInput) {
     refs.promoSubtitleInput.value = p.subtitle.text
@@ -5739,8 +5976,33 @@ function syncPromoControlsFromState() {
     refs.promoSubtitleSizeNumber.value = String(sSize)
   }
   if (refs.promoSubtitleFontSelect) refs.promoSubtitleFontSelect.value = p.subtitle.fontFamily
+  const sHex = normalizeHexColor(p.subtitle.color, tHex)
+  const subFollow = p.subtitle.followTitleColor !== false
+  if (refs.promoSubtitleColorPicker) refs.promoSubtitleColorPicker.value = sHex
+  if (refs.promoSubtitleColorHex) refs.promoSubtitleColorHex.textContent = subFollow ? "同主标题" : sHex
+  renderColorSwatchStrip(refs.promoSubtitleSwatchBar, sHex, {
+    allowFollowTitle: true,
+    isFollowing: subFollow,
+    onSelectFollow: () => {
+      p.subtitle.followTitleColor = true
+      p.subtitle.color = p.title.color
+      syncPromoControlsFromState()
+      redrawPromoStage()
+      scheduleWorkspacePersist()
+    },
+    onSelectHex: (hex) => {
+      p.subtitle.followTitleColor = false
+      p.subtitle.color = hex
+      syncPromoControlsFromState()
+      redrawPromoStage()
+      scheduleWorkspacePersist()
+    },
+  })
 
   if (refs.promoCtaEnabled) refs.promoCtaEnabled.checked = p.cta.enabled !== false
+  if (refs.promoCtaBgColorPicker) {
+    refs.promoCtaBgColorPicker.value = normalizeHexColor(p.cta.bgColor, "#E64106")
+  }
   if (refs.promoCtaTextInput && document.activeElement !== refs.promoCtaTextInput) {
     refs.promoCtaTextInput.value = p.cta.text
   }
@@ -5760,6 +6022,10 @@ function syncPromoControlsFromState() {
 
 function syncPromoStateFromControls(event) {
   const p = state.promo
+  if (!p.adjustments) {
+    p.adjustments = createDefaultImageAdjustments({ defaultMaskMode: p.scrimMode || "left" })
+  }
+  const adj = p.adjustments
   p.bgPrompt = refs.promoBgPromptInput?.value || ""
   p.compositionHint = refs.promoCompositionSelect?.value || "left-copy"
   const zoomSource =
@@ -5787,26 +6053,70 @@ function syncPromoStateFromControls(event) {
   if (refs.promoStageZoomRange) refs.promoStageZoomRange.value = String(p.bgZoom)
   if (refs.promoBgZoomValue) refs.promoBgZoomValue.textContent = zoomLabel
   if (refs.promoZoomResetButton) refs.promoZoomResetButton.textContent = zoomLabel
-  p.scrimMode = refs.promoScrimSelect?.value || "left"
+
+  // Sync tone & local gradient controls
+  adj.brightness = Math.round(clampNumber(refs.promoBrightnessRange?.value, -50, 50, 0))
+  adj.contrast = Math.round(clampNumber(refs.promoContrastRange?.value, -40, 40, 0))
+  adj.saturation = Math.round(clampNumber(refs.promoSaturationRange?.value, -50, 40, 0))
+  adj.maskMode = refs.promoScrimSelect?.value || "left"
+  p.scrimMode = adj.maskMode
+  adj.maskTone = refs.promoMaskToneSelect?.value || "dark"
+  if (refs.promoMaskCustomColorInput) {
+    adj.maskCustomColor = normalizeHexColor(refs.promoMaskCustomColorInput.value, "#0F241D")
+    refs.promoMaskCustomColorInput.classList.toggle("hidden", adj.maskTone !== "custom")
+  }
+  adj.maskStrength = Math.round(clampNumber(refs.promoMaskStrengthRange?.value, 0, 95, 42))
+  adj.maskSecondaryStrength = Math.round(clampNumber(refs.promoMaskSecondaryRange?.value, 0, 95, 44))
+  adj.maskReach = Math.round(clampNumber(refs.promoMaskReachRange?.value, 15, 90, 62))
+  adj.vignette = Math.round(clampNumber(refs.promoVignetteRange?.value, 0, 80, 0))
+  if (
+    [
+      refs.promoBrightnessRange,
+      refs.promoContrastRange,
+      refs.promoSaturationRange,
+      refs.promoMaskToneSelect,
+      refs.promoMaskStrengthRange,
+      refs.promoMaskSecondaryRange,
+      refs.promoMaskReachRange,
+      refs.promoVignetteRange,
+    ].includes(event?.target)
+  ) {
+    adj.preset = "custom"
+  }
+
   p.title.text = refs.promoTitleInput?.value ?? p.title.text
   p.title.fontSize = clampTitleFontSize(refs.promoTitleSizeNumber?.value ?? p.title.fontSize)
   if (refs.promoTitleSizeRange) refs.promoTitleSizeRange.value = String(p.title.fontSize)
   p.title.fontFamily = refs.promoTitleFontSelect?.value === "serif" ? "serif" : "sans"
-  p.title.color = refs.promoTitleColorSelect?.value || "#FFFFFF"
+  if (event?.target === refs.promoTitleColorPicker) {
+    p.title.color = normalizeHexColor(refs.promoTitleColorPicker.value, "#FFFFFF")
+  }
   p.title.align = refs.promoTitleAlignSelect?.value || "left"
+  p.title.effect = refs.promoTitleEffectSelect?.value || "soft-shadow"
+  p.title.letterSpacing = refs.promoTitleSpacingSelect?.value || "normal"
 
   p.subtitle.text = refs.promoSubtitleInput?.value ?? ""
   p.subtitle.fontSize = clampSubtitleFontSize(refs.promoSubtitleSizeNumber?.value ?? p.subtitle.fontSize)
   if (refs.promoSubtitleSizeRange) refs.promoSubtitleSizeRange.value = String(p.subtitle.fontSize)
   p.subtitle.fontFamily = refs.promoSubtitleFontSelect?.value === "serif" ? "serif" : "sans"
-  p.subtitle.color = p.title.color === "#1D2129" ? "#1D2129" : "#FFFFFF"
+  if (event?.target === refs.promoSubtitleColorPicker) {
+    p.subtitle.followTitleColor = false
+    p.subtitle.color = normalizeHexColor(refs.promoSubtitleColorPicker.value, "#FFFFFF")
+  } else if (p.subtitle.followTitleColor !== false) {
+    p.subtitle.color = p.title.color
+  }
   p.subtitle.align = p.title.align
+  p.subtitle.effect = p.title.effect
 
   p.cta.enabled = refs.promoCtaEnabled?.checked !== false
   p.cta.text = refs.promoCtaTextInput?.value ?? ""
   p.cta.style = refs.promoCtaStyleSelect?.value || "pill"
   p.cta.fontSize = clampCtaFontSize(refs.promoCtaSizeNumber?.value ?? p.cta.fontSize)
   p.cta.fontFamily = refs.promoCtaFontSelect?.value === "serif" ? "serif" : "sans"
+  if (event?.target === refs.promoCtaBgColorPicker) {
+    p.cta.bgColor = normalizeHexColor(refs.promoCtaBgColorPicker.value, "#E64106")
+    p.cta.textColor = isDarkTextColor(p.cta.bgColor) ? "#FFFFFF" : "#181C22"
+  }
 
   p.logo.position = refs.promoLogoPosSelect?.value || "top-left"
   p.logo.variant = refs.promoLogoVariantSelect?.value || "badge-white"
@@ -5814,7 +6124,9 @@ function syncPromoStateFromControls(event) {
   p.license.tone = refs.promoLicenseToneSelect?.value || "light"
   p.showGuides = refs.promoShowGuidesCheckbox?.checked !== false
   p.linkCopyGroup = Boolean(refs.promoLinkGroupCheckbox?.checked)
+  syncPromoControlsFromState()
   redrawPromoStage()
+  scheduleWorkspacePersist()
 }
 
 function applyPromoLayoutPreset(preset) {
@@ -5829,6 +6141,7 @@ function applyPromoLayoutPreset(preset) {
     p.subtitle.align = "center"
     p.logo.position = "top-center"
     p.scrimMode = "bottom"
+    if (p.adjustments) p.adjustments.maskMode = "bottom"
     const m = measurePromoLayers(ctx, p)
     p.title.x = Math.round((PROMO_SPEC.width - (m.title?.width || 600)) / 2)
     p.title.y = 212
@@ -5845,6 +6158,7 @@ function applyPromoLayoutPreset(preset) {
     p.subtitle.align = "right"
     p.logo.position = "top-right"
     p.scrimMode = "right"
+    if (p.adjustments) p.adjustments.maskMode = "right"
     const m = measurePromoLayers(ctx, p)
     p.title.x = PROMO_SPEC.safeBox.x1 - 28 - (m.title?.width || 600)
     p.title.y = 208
@@ -5861,6 +6175,7 @@ function applyPromoLayoutPreset(preset) {
     p.subtitle.align = "left"
     p.logo.position = "top-left"
     p.scrimMode = "left"
+    if (p.adjustments) p.adjustments.maskMode = "left"
     const m = measurePromoLayers(ctx, p)
     p.title.x = 88
     p.title.y = 208
@@ -6649,6 +6964,15 @@ function parsePriceSuffixPair(raw) {
 
 function syncCoverControlsFromState({ rebuildLists = false } = {}) {
   const c = state.cover
+  if (!c.adjustments) {
+    c.adjustments = createDefaultImageAdjustments({
+      defaultMaskMode: "dual-vertical",
+      defaultStrength: 38,
+      defaultSecondaryStrength: 48,
+      defaultReach: 50,
+    })
+  }
+  const adj = c.adjustments
   refs.coverPresetEditorialBtn?.classList.toggle("active", c.templateStyle !== "showcase")
   refs.coverPresetShowcaseBtn?.classList.toggle("active", c.templateStyle === "showcase")
 
@@ -6662,7 +6986,38 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
   if (refs.coverStageZoomRange) refs.coverStageZoomRange.value = String(safeZoom)
   if (refs.coverBgZoomValue) refs.coverBgZoomValue.textContent = zoomLabel
   if (refs.coverZoomResetButton) refs.coverZoomResetButton.textContent = zoomLabel
-  if (refs.coverScrimSelect) refs.coverScrimSelect.value = c.scrimMode || "editorial"
+
+  // Photo tone & local gradient controls
+  refs.coverTonePresetBtns?.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.coverTonePreset === (adj.preset || "original"))
+  })
+  if (refs.coverBrightnessRange) refs.coverBrightnessRange.value = String(adj.brightness ?? 0)
+  if (refs.coverBrightnessVal) refs.coverBrightnessVal.textContent = formatSignedPercent(adj.brightness)
+  if (refs.coverContrastRange) refs.coverContrastRange.value = String(adj.contrast ?? 0)
+  if (refs.coverContrastVal) refs.coverContrastVal.textContent = formatSignedPercent(adj.contrast)
+  if (refs.coverSaturationRange) refs.coverSaturationRange.value = String(adj.saturation ?? 0)
+  if (refs.coverSaturationVal) refs.coverSaturationVal.textContent = formatSignedPercent(adj.saturation)
+  if (refs.coverScrimSelect) refs.coverScrimSelect.value = adj.maskMode || "dual-vertical"
+  if (refs.coverMaskToneSelect) refs.coverMaskToneSelect.value = adj.maskTone || "dark"
+  if (refs.coverMaskCustomColorInput) {
+    refs.coverMaskCustomColorInput.value = normalizeHexColor(adj.maskCustomColor, "#0F241D")
+    refs.coverMaskCustomColorInput.classList.toggle("hidden", adj.maskTone !== "custom")
+  }
+  const isDual = adj.maskMode === "dual-vertical"
+  if (refs.coverMaskPrimaryLabel) {
+    refs.coverMaskPrimaryLabel.textContent = isDual ? "顶部深浅" : "局部深浅"
+  }
+  refs.coverMaskSecondaryWrap?.classList.toggle("hidden", !isDual)
+  if (refs.coverMaskStrengthRange) refs.coverMaskStrengthRange.value = String(adj.maskStrength ?? 38)
+  if (refs.coverMaskStrengthVal) refs.coverMaskStrengthVal.textContent = `${Math.round(adj.maskStrength ?? 38)}%`
+  if (refs.coverMaskSecondaryRange) refs.coverMaskSecondaryRange.value = String(adj.maskSecondaryStrength ?? 48)
+  if (refs.coverMaskSecondaryVal) {
+    refs.coverMaskSecondaryVal.textContent = `${Math.round(adj.maskSecondaryStrength ?? 48)}%`
+  }
+  if (refs.coverMaskReachRange) refs.coverMaskReachRange.value = String(adj.maskReach ?? 50)
+  if (refs.coverMaskReachVal) refs.coverMaskReachVal.textContent = `${Math.round(adj.maskReach ?? 50)}%`
+  if (refs.coverVignetteRange) refs.coverVignetteRange.value = String(adj.vignette ?? 0)
+  if (refs.coverVignetteVal) refs.coverVignetteVal.textContent = `${Math.round(adj.vignette ?? 0)}%`
 
   if (refs.coverProductIdInput && document.activeElement !== refs.coverProductIdInput) {
     refs.coverProductIdInput.value = c.productId.text || ""
@@ -6683,8 +7038,25 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
     refs.coverTitleSizeNumber.value = String(tSize)
   }
   if (refs.coverTitleFontSelect) refs.coverTitleFontSelect.value = c.title.fontFamily || "serif"
-  if (refs.coverTitleColorSelect) refs.coverTitleColorSelect.value = c.title.color || "#FAF4E4"
   if (refs.coverTitleAlignSelect) refs.coverTitleAlignSelect.value = c.title.align || "center"
+  if (refs.coverTitleEffectSelect) refs.coverTitleEffectSelect.value = c.title.effect || "soft-shadow"
+  if (refs.coverTitleSpacingSelect) refs.coverTitleSpacingSelect.value = c.title.letterSpacing || "normal"
+
+  const tHex = normalizeHexColor(c.title.color, "#FAF4E4")
+  if (refs.coverTitleColorPicker) refs.coverTitleColorPicker.value = tHex
+  if (refs.coverTitleColorHex) refs.coverTitleColorHex.textContent = tHex
+  renderColorSwatchStrip(refs.coverTitleSwatchBar, tHex, {
+    onSelectHex: (hex) => {
+      c.title.color = hex
+      if (c.subtitles.followTitleColor !== false) {
+        c.subtitles.color = hex
+      }
+      c.highlights.color = hex
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      scheduleWorkspacePersist()
+    },
+  })
 
   if (refs.coverDualPillEnabled) refs.coverDualPillEnabled.checked = Boolean(c.dualPill?.enabled)
   refs.coverDualPillFields?.classList.toggle("hidden", !c.dualPill?.enabled)
@@ -6698,6 +7070,29 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
   if (refs.coverDualPillSizeNumber && document.activeElement !== refs.coverDualPillSizeNumber) {
     refs.coverDualPillSizeNumber.value = String(c.dualPill?.fontSize || 36)
   }
+
+  const sHex = normalizeHexColor(c.subtitles.color, tHex)
+  const subFollow = c.subtitles.followTitleColor !== false
+  if (refs.coverSubtitleColorPicker) refs.coverSubtitleColorPicker.value = sHex
+  if (refs.coverSubtitleColorHex) refs.coverSubtitleColorHex.textContent = subFollow ? "同主标题" : sHex
+  renderColorSwatchStrip(refs.coverSubtitleSwatchBar, sHex, {
+    allowFollowTitle: true,
+    isFollowing: subFollow,
+    onSelectFollow: () => {
+      c.subtitles.followTitleColor = true
+      c.subtitles.color = c.title.color
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      scheduleWorkspacePersist()
+    },
+    onSelectHex: (hex) => {
+      c.subtitles.followTitleColor = false
+      c.subtitles.color = hex
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      scheduleWorkspacePersist()
+    },
+  })
 
   if (refs.coverSubtitleFontSelect) refs.coverSubtitleFontSelect.value = c.subtitles.fontFamily || "serif"
   if (refs.coverSubtitleGapNumber && document.activeElement !== refs.coverSubtitleGapNumber) {
@@ -6725,6 +7120,9 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
   if (refs.coverPriceBottomTagInput && document.activeElement !== refs.coverPriceBottomTagInput) {
     refs.coverPriceBottomTagInput.value = c.price?.bottomTag || ""
   }
+  if (refs.coverPriceColorPicker) {
+    refs.coverPriceColorPicker.value = normalizeHexColor(c.price?.color, "#FFFFFF")
+  }
 
   const hStyle = c.highlights.style === "cards" ? "cards" : "divider"
   if (refs.coverHighlightStyleSelect) refs.coverHighlightStyleSelect.value = hStyle
@@ -6748,6 +7146,15 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
 
 function syncCoverStateFromControls(event) {
   const c = state.cover
+  if (!c.adjustments) {
+    c.adjustments = createDefaultImageAdjustments({
+      defaultMaskMode: "dual-vertical",
+      defaultStrength: 38,
+      defaultSecondaryStrength: 48,
+      defaultReach: 50,
+    })
+  }
+  const adj = c.adjustments
   c.bgPrompt = refs.coverBgPromptInput?.value || ""
   c.compositionHint = refs.coverCompositionSelect?.value || "editorial-sandwich"
 
@@ -6776,7 +7183,36 @@ function syncCoverStateFromControls(event) {
   if (refs.coverStageZoomRange) refs.coverStageZoomRange.value = String(c.bgZoom)
   if (refs.coverBgZoomValue) refs.coverBgZoomValue.textContent = zoomLabel
   if (refs.coverZoomResetButton) refs.coverZoomResetButton.textContent = zoomLabel
-  c.scrimMode = refs.coverScrimSelect?.value || "editorial"
+
+  // Sync tone & local gradient controls
+  adj.brightness = Math.round(clampNumber(refs.coverBrightnessRange?.value, -50, 50, 0))
+  adj.contrast = Math.round(clampNumber(refs.coverContrastRange?.value, -40, 40, 0))
+  adj.saturation = Math.round(clampNumber(refs.coverSaturationRange?.value, -50, 40, 0))
+  adj.maskMode = refs.coverScrimSelect?.value || "dual-vertical"
+  c.scrimMode = adj.maskMode
+  adj.maskTone = refs.coverMaskToneSelect?.value || "dark"
+  if (refs.coverMaskCustomColorInput) {
+    adj.maskCustomColor = normalizeHexColor(refs.coverMaskCustomColorInput.value, "#0F241D")
+    refs.coverMaskCustomColorInput.classList.toggle("hidden", adj.maskTone !== "custom")
+  }
+  adj.maskStrength = Math.round(clampNumber(refs.coverMaskStrengthRange?.value, 0, 95, 38))
+  adj.maskSecondaryStrength = Math.round(clampNumber(refs.coverMaskSecondaryRange?.value, 0, 95, 48))
+  adj.maskReach = Math.round(clampNumber(refs.coverMaskReachRange?.value, 15, 90, 50))
+  adj.vignette = Math.round(clampNumber(refs.coverVignetteRange?.value, 0, 80, 0))
+  if (
+    [
+      refs.coverBrightnessRange,
+      refs.coverContrastRange,
+      refs.coverSaturationRange,
+      refs.coverMaskToneSelect,
+      refs.coverMaskStrengthRange,
+      refs.coverMaskSecondaryRange,
+      refs.coverMaskReachRange,
+      refs.coverVignetteRange,
+    ].includes(event?.target)
+  ) {
+    adj.preset = "custom"
+  }
 
   c.productId.text = refs.coverProductIdInput?.value ?? c.productId.text
   c.logo.variant = refs.coverLogoVariantSelect?.value || "plain-white"
@@ -6786,13 +7222,21 @@ function syncCoverStateFromControls(event) {
 
   const prevTitle = c.title.text
   const prevTitleSize = c.title.fontSize
+  const prevSpacing = c.title.letterSpacing
   c.title.text = refs.coverTitleInput?.value ?? c.title.text
   c.title.fontSize = clampCoverTitleSize(refs.coverTitleSizeNumber?.value ?? c.title.fontSize)
   if (refs.coverTitleSizeRange) refs.coverTitleSizeRange.value = String(c.title.fontSize)
   c.title.fontFamily = refs.coverTitleFontSelect?.value === "sans" ? "sans" : "serif"
-  c.title.color = refs.coverTitleColorSelect?.value || "#FAF4E4"
+  if (event?.target === refs.coverTitleColorPicker) {
+    c.title.color = normalizeHexColor(refs.coverTitleColorPicker.value, "#FAF4E4")
+  }
   c.title.align = refs.coverTitleAlignSelect?.value || "center"
-  if (c.title.align === "center" && (c.title.text !== prevTitle || c.title.fontSize !== prevTitleSize)) {
+  c.title.effect = refs.coverTitleEffectSelect?.value || "soft-shadow"
+  c.title.letterSpacing = refs.coverTitleSpacingSelect?.value || "normal"
+  if (
+    c.title.align === "center" &&
+    (c.title.text !== prevTitle || c.title.fontSize !== prevTitleSize || c.title.letterSpacing !== prevSpacing)
+  ) {
     delete c.title.x
   }
 
@@ -6807,8 +7251,14 @@ function syncCoverStateFromControls(event) {
   }
 
   c.subtitles.fontFamily = refs.coverSubtitleFontSelect?.value === "sans" ? "sans" : "serif"
-  c.subtitles.color = c.title.color === "#1D2129" ? "#1D2129" : c.title.color
+  if (event?.target === refs.coverSubtitleColorPicker) {
+    c.subtitles.followTitleColor = false
+    c.subtitles.color = normalizeHexColor(refs.coverSubtitleColorPicker.value, "#FAF4E4")
+  } else if (c.subtitles.followTitleColor !== false) {
+    c.subtitles.color = c.title.color
+  }
   c.subtitles.align = c.title.align
+  c.subtitles.effect = c.title.effect
   c.subtitles.gap = Math.round(clampNumber(refs.coverSubtitleGapNumber?.value, 8, 48, 20))
 
   c.price.enabled = Boolean(refs.coverPriceEnabled?.checked)
@@ -6821,6 +7271,9 @@ function syncCoverStateFromControls(event) {
   c.price.fontSize = Math.round(clampNumber(refs.coverPriceSizeNumber?.value, 72, 168, 132))
   c.price.topTag = refs.coverPriceTopTagInput?.value ?? ""
   c.price.bottomTag = refs.coverPriceBottomTagInput?.value ?? ""
+  if (event?.target === refs.coverPriceColorPicker) {
+    c.price.color = normalizeHexColor(refs.coverPriceColorPicker.value, "#FFFFFF")
+  }
 
   c.highlights.style = refs.coverHighlightStyleSelect?.value === "cards" ? "cards" : "divider"
   refs.coverHighlightDividerPane?.classList.toggle("hidden", c.highlights.style !== "divider")
@@ -6829,13 +7282,14 @@ function syncCoverStateFromControls(event) {
   c.highlights.badgeText = refs.coverBadgeTextInput?.value ?? ""
   c.highlights.fontSize = clampCoverHighlightSize(refs.coverHighlightSizeNumber?.value ?? c.highlights.fontSize)
   c.highlights.fontFamily = c.title.fontFamily
-  c.highlights.color = c.title.color === "#1D2129" ? "#1D2129" : "#FAF4E4"
+  c.highlights.color = c.title.color
   if (event?.target === refs.coverBadgeTextInput || event?.target === refs.coverHighlightSizeNumber) {
     delete c.highlights.x
   }
 
   c.showGuides = refs.coverShowGuidesCheckbox?.checked !== false
   c.linkTitleGroup = Boolean(refs.coverLinkGroupCheckbox?.checked)
+  syncCoverControlsFromState()
   redrawCoverStage()
   scheduleWorkspacePersist()
 }
@@ -16355,21 +16809,72 @@ function bindEvents() {
     if (refs.promoSubtitleSizeNumber) refs.promoSubtitleSizeNumber.value = refs.promoSubtitleSizeRange.value
     syncPromoStateFromControls()
   })
+  refs.promoToneResetBtn?.addEventListener("click", () => {
+    applyFoolproofTonePreset(state.promo.adjustments, "original", { defaultMaskMode: "left" })
+    state.promo.title.effect = "soft-shadow"
+    state.promo.subtitle.effect = "soft-shadow"
+    syncPromoControlsFromState()
+    redrawPromoStage()
+    flashPromoCanvasHud("已恢复原片明暗与默认柔光")
+    scheduleWorkspacePersist()
+  })
+  refs.promoTonePresetBtns?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const presetKey = btn.dataset.promoTonePreset || "original"
+      const res = applyFoolproofTonePreset(state.promo.adjustments, presetKey, { defaultMaskMode: "left" })
+      if (res.suggestedTextColor) {
+        state.promo.title.color = res.suggestedTextColor
+        if (state.promo.subtitle.followTitleColor !== false) {
+          state.promo.subtitle.color = res.suggestedTextColor
+        }
+      }
+      if (res.suggestedEffect) {
+        state.promo.title.effect = res.suggestedEffect
+        state.promo.subtitle.effect = res.suggestedEffect
+      }
+      syncPromoControlsFromState()
+      redrawPromoStage()
+      flashPromoCanvasHud(`已套用「${btn.textContent.trim()}」`)
+      scheduleWorkspacePersist()
+    })
+  })
+  refs.promoSmartColorBtn?.addEventListener("click", () => runSmartTextColorRescue("promo"))
+  ;[refs.promoBrightnessRange, refs.promoContrastRange, refs.promoSaturationRange, refs.promoVignetteRange].forEach(
+    (slider) => {
+      slider?.addEventListener("dblclick", () => {
+        slider.value = "0"
+        syncPromoStateFromControls({ target: slider })
+      })
+    },
+  )
   ;[
     refs.promoBgPromptInput,
     refs.promoCompositionSelect,
     refs.promoBgZoomInput,
     refs.promoStageZoomRange,
+    refs.promoBrightnessRange,
+    refs.promoContrastRange,
+    refs.promoSaturationRange,
     refs.promoScrimSelect,
+    refs.promoMaskToneSelect,
+    refs.promoMaskCustomColorInput,
+    refs.promoMaskStrengthRange,
+    refs.promoMaskSecondaryRange,
+    refs.promoMaskReachRange,
+    refs.promoVignetteRange,
     refs.promoTitleInput,
+    refs.promoTitleColorPicker,
     refs.promoTitleSizeNumber,
     refs.promoTitleFontSelect,
-    refs.promoTitleColorSelect,
     refs.promoTitleAlignSelect,
+    refs.promoTitleEffectSelect,
+    refs.promoTitleSpacingSelect,
     refs.promoSubtitleInput,
+    refs.promoSubtitleColorPicker,
     refs.promoSubtitleSizeNumber,
     refs.promoSubtitleFontSelect,
     refs.promoCtaEnabled,
+    refs.promoCtaBgColorPicker,
     refs.promoCtaTextInput,
     refs.promoCtaStyleSelect,
     refs.promoCtaSizeNumber,
@@ -16502,27 +17007,83 @@ function bindEvents() {
       inputs?.[inputs.length - 1]?.focus()
     }
   })
+  refs.coverToneResetBtn?.addEventListener("click", () => {
+    applyFoolproofTonePreset(state.cover.adjustments, "original", { defaultMaskMode: "dual-vertical" })
+    state.cover.adjustments.maskStrength = 38
+    state.cover.adjustments.maskSecondaryStrength = 48
+    state.cover.adjustments.maskReach = 50
+    state.cover.title.effect = "soft-shadow"
+    state.cover.subtitles.effect = "soft-shadow"
+    syncCoverControlsFromState()
+    redrawCoverStage()
+    flashCoverCanvasHud("已恢复原片明暗与默认柔光")
+    scheduleWorkspacePersist()
+  })
+  refs.coverTonePresetBtns?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const presetKey = btn.dataset.coverTonePreset || "original"
+      const res = applyFoolproofTonePreset(state.cover.adjustments, presetKey, {
+        defaultMaskMode: "dual-vertical",
+      })
+      if (res.suggestedTextColor) {
+        state.cover.title.color = res.suggestedTextColor
+        if (state.cover.subtitles.followTitleColor !== false) {
+          state.cover.subtitles.color = res.suggestedTextColor
+        }
+        state.cover.highlights.color = res.suggestedTextColor
+      }
+      if (res.suggestedEffect) {
+        state.cover.title.effect = res.suggestedEffect
+        state.cover.subtitles.effect = res.suggestedEffect
+      }
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      flashCoverCanvasHud(`已套用「${btn.textContent.trim()}」`)
+      scheduleWorkspacePersist()
+    })
+  })
+  refs.coverSmartColorBtn?.addEventListener("click", () => runSmartTextColorRescue("cover"))
+  ;[refs.coverBrightnessRange, refs.coverContrastRange, refs.coverSaturationRange, refs.coverVignetteRange].forEach(
+    (slider) => {
+      slider?.addEventListener("dblclick", () => {
+        slider.value = "0"
+        syncCoverStateFromControls({ target: slider })
+      })
+    },
+  )
   ;[
     refs.coverBgPromptInput,
     refs.coverCompositionSelect,
     refs.coverBgZoomInput,
     refs.coverStageZoomRange,
+    refs.coverBrightnessRange,
+    refs.coverContrastRange,
+    refs.coverSaturationRange,
     refs.coverScrimSelect,
+    refs.coverMaskToneSelect,
+    refs.coverMaskCustomColorInput,
+    refs.coverMaskStrengthRange,
+    refs.coverMaskSecondaryRange,
+    refs.coverMaskReachRange,
+    refs.coverVignetteRange,
     refs.coverProductIdInput,
     refs.coverLogoVariantSelect,
     refs.coverLogoPosSelect,
     refs.coverEyebrowEnabled,
     refs.coverEyebrowInput,
     refs.coverTitleInput,
+    refs.coverTitleColorPicker,
     refs.coverTitleSizeNumber,
     refs.coverTitleFontSelect,
-    refs.coverTitleColorSelect,
     refs.coverTitleAlignSelect,
+    refs.coverTitleEffectSelect,
+    refs.coverTitleSpacingSelect,
     refs.coverDualPillEnabled,
     refs.coverDualPillLeftInput,
     refs.coverDualPillRightInput,
     refs.coverDualPillThemeSelect,
     refs.coverDualPillSizeNumber,
+    refs.coverSubtitleColorPicker,
     refs.coverSubtitleFontSelect,
     refs.coverSubtitleGapNumber,
     refs.coverPriceEnabled,
@@ -16532,6 +17093,7 @@ function bindEvents() {
     refs.coverPriceSizeNumber,
     refs.coverPriceTopTagInput,
     refs.coverPriceBottomTagInput,
+    refs.coverPriceColorPicker,
     refs.coverHighlightStyleSelect,
     refs.coverBadgeEnabled,
     refs.coverBadgeTextInput,
@@ -16542,6 +17104,8 @@ function bindEvents() {
     el?.addEventListener("input", syncCoverStateFromControls)
     el?.addEventListener("change", syncCoverStateFromControls)
   })
+  syncPromoControlsFromState()
+  syncCoverControlsFromState({ rebuildLists: true })
   refs.coverZoomOutButton?.addEventListener("click", () => {
     applyCoverFocalZoom(state.cover.bgZoom - COVER_BG_ZOOM.buttonStep, { snapToUnit: true })
   })

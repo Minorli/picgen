@@ -1,4 +1,13 @@
-import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.87"
+import {
+  buildCanvasToneFilter,
+  createDefaultImageAdjustments,
+  drawStyledTextLine,
+  isDarkTextColor,
+  measureStyledTextWidth,
+  normalizeHexColor,
+  renderLocalGradientAndVignette,
+} from "./canvas-effects.mjs?v=0.1.88"
+import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.88"
 
 export const COVER_SPEC = Object.freeze({
   width: 1200,
@@ -78,13 +87,19 @@ export function createDefaultCoverState(preset = "editorial") {
     bgZoom: 1,
     bgPanX: 0,
     bgPanY: 0,
-    scrimMode: "editorial", // "editorial" | "top" | "bottom" | "none"
+    scrimMode: "editorial",
+    adjustments: createDefaultImageAdjustments({
+      defaultMaskMode: "dual-vertical",
+      defaultStrength: 38,
+      defaultSecondaryStrength: 48,
+      defaultReach: 50,
+    }),
     showGuides: true,
     linkTitleGroup: false,
     selectedLayer: "title", // "title" | "dualPill" | "subtitles" | "price" | "highlights" | "bg"
     logo: {
       position: "top-left", // "top-left" | "top-right"
-      variant: "plain-white", // "auto" | "plain-white" | "plain-dark" | "badge-white" | "badge-dark"
+      variant: "auto", // "auto" | "plain-white" | "plain-dark" | "badge-white" | "badge-dark"
     },
     productId: {
       text: "232945",
@@ -102,6 +117,8 @@ export function createDefaultCoverState(preset = "editorial") {
       color: "#FAF4E4",
       align: "center",
       shadow: true,
+      effect: "soft-shadow", // "soft-shadow" | "strong-shadow" | "outline" | "none"
+      letterSpacing: "normal", // "tight" | "normal" | "wide"
     },
     dualPill: {
       enabled: false,
@@ -115,9 +132,12 @@ export function createDefaultCoverState(preset = "editorial") {
       y: 454,
       fontFamily: "serif",
       color: "#FAF4E4",
+      followTitleColor: true,
       align: "center",
       gap: 20,
       shadow: true,
+      effect: "soft-shadow",
+      letterSpacing: "normal",
       rows: [
         { text: "西双版纳 + 普洱 5 日", fontSize: 60 },
         { text: "深入雨林秘境，读懂版纳的另一面", fontSize: 40 },
@@ -411,11 +431,20 @@ function sampleLuminance(ctx, x, y, w, h) {
   }
 }
 
-function fitFontSizeToMaxWidth(ctx, text, weight, initialSize, minSize, fontFamily, maxWidth) {
+function fitFontSizeToMaxWidth(
+  ctx,
+  text,
+  weight,
+  initialSize,
+  minSize,
+  fontFamily,
+  maxWidth,
+  letterSpacing = "normal",
+) {
   let size = initialSize
   while (size > minSize) {
     ctx.font = `${weight} ${size}px ${fontFamily}`
-    if (ctx.measureText(text).width <= maxWidth) {
+    if (measureStyledTextWidth(ctx, text, size, letterSpacing) <= maxWidth) {
       break
     }
     size -= 2
@@ -436,14 +465,18 @@ export function measureCoverLayers(ctx, coverState) {
     const requestedSize = clampCoverTitleSize(coverState.title?.fontSize)
     const fontKey = normalizeCoverFontKey(coverState.title?.fontFamily)
     const fontFamily = PROMO_FONT_FAMILIES[fontKey]
+    const titleSpacing = coverState.title?.letterSpacing || "normal"
     ctx.save()
     let fittedSize = requestedSize
     for (const line of rawTitleLines) {
-      fittedSize = Math.min(fittedSize, fitFontSizeToMaxWidth(ctx, line, "700", fittedSize, 42, fontFamily, maxSafeW))
+      fittedSize = Math.min(
+        fittedSize,
+        fitFontSizeToMaxWidth(ctx, line, "700", fittedSize, 42, fontFamily, maxSafeW, titleSpacing),
+      )
     }
     ctx.font = `700 ${fittedSize}px ${fontFamily}`
     const lineHeight = Math.round(fittedSize * 1.2)
-    const widths = rawTitleLines.map((l) => Math.ceil(ctx.measureText(l).width))
+    const widths = rawTitleLines.map((l) => measureStyledTextWidth(ctx, l, fittedSize, titleSpacing))
     const titleW = Math.min(maxSafeW, Math.max(60, ...widths))
     const titleH = (rawTitleLines.length - 1) * lineHeight + Math.round(fittedSize * 1.08)
     const defaultX = Math.round((COVER_SPEC.width - titleW) / 2)
@@ -456,6 +489,7 @@ export function measureCoverLayers(ctx, coverState) {
       height: titleH,
       fontSize: fittedSize,
       fontKey,
+      letterSpacing: titleSpacing,
       lineHeight,
       lines: rawTitleLines,
     }
@@ -778,8 +812,29 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
   ctx.save()
   ctx.clearRect(0, 0, cw, ch)
 
-  // 1. Background Photo Layer (or lush rainforest editorial gradient placeholder)
+  const legacyMaskMap = {
+    editorial: "dual-vertical",
+    top: "top",
+    bottom: "bottom",
+    none: "none",
+  }
+  const adj =
+    coverState.adjustments ||
+    createDefaultImageAdjustments({
+      defaultMaskMode: legacyMaskMap[coverState.scrimMode] || "dual-vertical",
+      defaultStrength: 38,
+      defaultSecondaryStrength: 48,
+      defaultReach: 50,
+    })
+  const toneFilter = buildCanvasToneFilter(adj)
+  const blurOverscan = Math.ceil((Number(adj.bgBlur) || 0) * 2.5)
+
+  // 1. Background Photo Layer (or lush rainforest editorial gradient placeholder) + Global Tone Filter
   const bgImg = assets.backgroundImage
+  ctx.save()
+  if (toneFilter !== "none" && "filter" in ctx) {
+    ctx.filter = toneFilter
+  }
   if (bgImg && (bgImg.naturalWidth || bgImg.width)) {
     const iw = bgImg.naturalWidth || bgImg.width
     const ih = bgImg.naturalHeight || bgImg.height
@@ -803,7 +858,13 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
       ctx.drawImage(bgImg, backdropRect.dx, backdropRect.dy, backdropRect.dw, backdropRect.dh)
       ctx.restore()
     }
-    ctx.drawImage(bgImg, dx, dy, dw, dh)
+    ctx.drawImage(
+      bgImg,
+      dx - blurOverscan,
+      dy - blurOverscan,
+      dw + blurOverscan * 2,
+      dh + blurOverscan * 2,
+    )
   } else {
     const z = clampCoverBgZoom(coverState.bgZoom)
     const cxGlow = cw * 0.5 + clampNumber(coverState.bgPanX, -1, 1, 0) * 180
@@ -819,41 +880,35 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
       grad.addColorStop(1, "#251d17")
     }
     ctx.fillStyle = grad
-    ctx.fillRect(0, 0, cw, ch)
+    ctx.fillRect(-blurOverscan, -blurOverscan, cw + blurOverscan * 2, ch + blurOverscan * 2)
     const glow = ctx.createRadialGradient(cxGlow, cyGlow, 40, cxGlow, cyGlow, Math.round(640 * z))
     glow.addColorStop(0, "rgba(132, 198, 146, 0.24)")
     glow.addColorStop(0.65, "rgba(56, 118, 92, 0.1)")
     glow.addColorStop(1, "rgba(12, 20, 16, 0)")
     ctx.fillStyle = glow
-    ctx.fillRect(0, 0, cw, ch)
+    ctx.fillRect(-blurOverscan, -blurOverscan, cw + blurOverscan * 2, ch + blurOverscan * 2)
   }
+  ctx.restore()
 
-  // 2. Editorial Legibility Scrims (Soft top & bottom shading, keeping middle hero vivid!)
-  const scrimMode = coverState.scrimMode || "editorial"
-  if (scrimMode === "editorial" || scrimMode === "top") {
-    const topScrim = ctx.createLinearGradient(0, 0, 0, ch * 0.46)
-    topScrim.addColorStop(0, "rgba(10, 16, 14, 0.34)")
-    topScrim.addColorStop(0.62, "rgba(10, 16, 14, 0.16)")
-    topScrim.addColorStop(1, "rgba(10, 16, 14, 0)")
-    ctx.fillStyle = topScrim
-    ctx.fillRect(0, 0, cw, ch * 0.46)
-  }
-  if (scrimMode === "editorial" || scrimMode === "bottom") {
-    const botScrim = ctx.createLinearGradient(0, ch * 0.68, 0, ch)
-    botScrim.addColorStop(0, "rgba(10, 14, 12, 0)")
-    botScrim.addColorStop(0.55, "rgba(10, 14, 12, 0.22)")
-    botScrim.addColorStop(1, "rgba(10, 14, 12, 0.48)")
-    ctx.fillStyle = botScrim
-    ctx.fillRect(0, ch * 0.68, cw, ch * 0.32)
-  }
+  // Measure editable content layers ahead of gradient mask so "text-cushion" auto-follows text!
+  const boxes = measureCoverLayers(ctx, coverState)
+
+  // 2. Fine-Grained Local Gradient Mask & Vignette
+  renderLocalGradientAndVignette(ctx, cw, ch, adj, [
+    boxes.title,
+    boxes.dualPill,
+    boxes.subtitles,
+    boxes.price,
+    boxes.highlights,
+  ])
 
   // 3. Top-Left Official 6人游® Logo + Top-Right Product ID ("ID: xxxxxx") + Optional Eyebrow
   const logoPos = coverState.logo?.position === "top-right" ? "top-right" : "top-left"
-  let resolvedVariant = coverState.logo?.variant || "plain-white"
+  let resolvedVariant = coverState.logo?.variant || "auto"
   if (resolvedVariant === "auto") {
     const probe = computeCoverLogoPlacementRect(logoPos, "plain-white")
     const lum = sampleLuminance(ctx, probe.x, probe.y, probe.width, probe.height)
-    resolvedVariant = lum > 0.72 ? "plain-dark" : "plain-white"
+    resolvedVariant = lum > 0.62 ? "plain-dark" : "plain-white"
   }
   const logoRect = computeCoverLogoPlacementRect(logoPos, resolvedVariant)
   const logoImg = assets.logoImages?.[logoRect.variantId]
@@ -903,34 +958,34 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
     ctx.restore()
   }
 
-  // 4. Measure & Render Editable Content Layers
-  const boxes = measureCoverLayers(ctx, coverState)
+  // 4. Render Editable Content Layers with PS Anti-Clash Effects & Custom Colors
   boxes.logo = logoRect
   boxes.productId = idRect
+  const titleEffect =
+    coverState.title?.shadow === false ? "none" : coverState.title?.effect || "soft-shadow"
 
   // 4a. Main Title
   if (boxes.title) {
     const t = boxes.title
     const align = coverState.title?.align || "center"
+    const tColor = normalizeHexColor(coverState.title?.color, "#FAF4E4")
     ctx.save()
     ctx.font = `700 ${t.fontSize}px ${PROMO_FONT_FAMILIES[t.fontKey]}`
-    ctx.fillStyle = coverState.title?.color || "#FAF4E4"
     ctx.textBaseline = "top"
-    if (coverState.title?.shadow !== false) {
-      ctx.shadowColor =
-        coverState.templateStyle === "showcase" ? "rgba(8, 22, 38, 0.42)" : "rgba(6, 12, 10, 0.52)"
-      ctx.shadowBlur = 18
-      ctx.shadowOffsetY = 3
-    }
     t.lines.forEach((line, idx) => {
-      const lw = ctx.measureText(line).width
+      const lw = measureStyledTextWidth(ctx, line, t.fontSize, t.letterSpacing)
       let drawX = t.x
       if (align === "center") {
         drawX = t.x + Math.round((t.width - lw) / 2)
       } else if (align === "right") {
         drawX = t.x + Math.round(t.width - lw)
       }
-      ctx.fillText(line, drawX, t.y + idx * t.lineHeight)
+      drawStyledTextLine(ctx, line, drawX, t.y + idx * t.lineHeight, {
+        color: tColor,
+        fontSize: t.fontSize,
+        effect: titleEffect,
+        letterSpacing: t.letterSpacing,
+      })
     })
     ctx.restore()
   }
@@ -981,14 +1036,11 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
   if (boxes.subtitles) {
     const sub = boxes.subtitles
     const align = coverState.subtitles?.align || "center"
+    const sColor = normalizeHexColor(coverState.subtitles?.color, "#FAF4E4")
+    const subEffect =
+      coverState.subtitles?.shadow === false ? "none" : coverState.subtitles?.effect || titleEffect
     ctx.save()
-    ctx.fillStyle = coverState.subtitles?.color || "#FAF4E4"
     ctx.textBaseline = "top"
-    if (coverState.subtitles?.shadow !== false) {
-      ctx.shadowColor = "rgba(6, 12, 10, 0.52)"
-      ctx.shadowBlur = 14
-      ctx.shadowOffsetY = 2
-    }
     sub.rows.forEach((row) => {
       ctx.font = `${row.weight} ${row.fontSize}px ${PROMO_FONT_FAMILIES[sub.fontKey]}`
       const rw = ctx.measureText(row.text).width
@@ -998,7 +1050,12 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
       } else if (align === "right") {
         drawX = sub.x + Math.round(sub.width - rw)
       }
-      ctx.fillText(row.text, drawX, sub.y + row.offsetY)
+      drawStyledTextLine(ctx, row.text, drawX, sub.y + row.offsetY, {
+        color: sColor,
+        fontSize: row.fontSize,
+        effect: subEffect,
+        letterSpacing: "normal",
+      })
     })
     ctx.restore()
   }
@@ -1149,7 +1206,8 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
       ctx.restore()
     } else {
       const fontFamily = PROMO_FONT_FAMILIES[h.fontKey]
-      const fg = coverState.highlights?.color || "#FAF4E4"
+      const fg = normalizeHexColor(coverState.highlights?.color, "#FAF4E4")
+      const darkFg = isDarkTextColor(fg)
       ctx.save()
 
       // Centered outline stadium capsule ("[ 特别体验 ]")
@@ -1157,10 +1215,10 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
         const bx = h.x + Math.round((h.width - h.badgeW) / 2)
         const by = h.y
         drawRoundedRectPath(ctx, bx, by, h.badgeW, h.badgeH, h.badgeH / 2)
-        ctx.fillStyle = "rgba(14, 20, 18, 0.24)"
+        ctx.fillStyle = darkFg ? "rgba(255, 255, 255, 0.52)" : "rgba(14, 20, 18, 0.24)"
         ctx.fill()
         ctx.lineWidth = 1.8
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.82)"
+        ctx.strokeStyle = darkFg ? "rgba(24, 30, 38, 0.62)" : "rgba(255, 255, 255, 0.82)"
         ctx.stroke()
 
         ctx.font = `600 ${h.badgeFontSize}px ${fontFamily}`
@@ -1185,19 +1243,18 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
           const rowY = startY + rIdx * h.lineH
 
           rowItems.forEach((itemText, iIdx) => {
-            ctx.save()
-            ctx.shadowColor = "rgba(4, 10, 8, 0.55)"
-            ctx.shadowBlur = 10
-            ctx.shadowOffsetY = 2
-            ctx.fillStyle = fg
-            ctx.fillText(itemText, cursorX, rowY)
-            ctx.restore()
+            drawStyledTextLine(ctx, itemText, cursorX, rowY, {
+              color: fg,
+              fontSize: h.itemFontSize,
+              effect: titleEffect === "none" ? "none" : titleEffect,
+              letterSpacing: "normal",
+            })
 
             cursorX += itemWidths[iIdx]
             if (iIdx < rowItems.length - 1) {
               const barX = cursorX + Math.round(h.sepGap / 2)
               ctx.save()
-              ctx.strokeStyle = "rgba(255, 255, 255, 0.62)"
+              ctx.strokeStyle = darkFg ? "rgba(24, 30, 38, 0.48)" : "rgba(255, 255, 255, 0.62)"
               ctx.lineWidth = 1.8
               ctx.beginPath()
               ctx.moveTo(barX, rowY + Math.round(h.itemFontSize * 0.14))

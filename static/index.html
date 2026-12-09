@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.87">
+    <link rel="stylesheet" href="styles.css?v=0.1.88">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -117,7 +117,7 @@
               <button id="openReleaseNotesButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-history"></use></svg>
                 <span>更新日志</span>
-                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.87</span>
+                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.88</span>
               </button>
               <button id="bugReportButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-exclamation-circle"></use></svg>
@@ -848,21 +848,90 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                 </div>
               </div>
 
-              <div class="promo-grid-2 promo-bg-adjust-row">
+              <div class="promo-bg-adjust-row">
                 <label>
-                  <span>底图缩放 (<output id="coverBgZoomValue">100%</output>)</span>
+                  <span>底图画面缩放 (<output id="coverBgZoomValue">100%</output>) · 也可直接在右侧画布滚轮缩放</span>
                   <input id="coverBgZoomInput" type="range" min="0.5" max="3" step="0.02" value="1">
                 </label>
-                <label>
-                  <span>文字衬底暗角</span>
-                  <select id="coverScrimSelect">
-                    <option value="editorial" selected>上下双段柔光暗角（推荐）</option>
-                    <option value="top">仅上部标题柔光暗角</option>
-                    <option value="bottom">仅底部亮点柔光暗角</option>
-                    <option value="none">无暗角（原片直出）</option>
-                  </select>
-                </label>
               </div>
+
+              <section class="promo-layer-card ps-tone-card" aria-label="封面照片明暗与局部渐变调节">
+                <div class="promo-card-header">
+                  <strong>☀ 照片明暗与局部渐变（防撞色护字）</strong>
+                  <button id="coverToneResetBtn" class="text-button ps-mini-reset-btn" type="button">恢复原片</button>
+                </div>
+                <div class="ps-preset-pills" role="group" aria-label="一键护字调色预设">
+                  <button class="ps-preset-pill active" type="button" data-cover-tone-preset="original">原片</button>
+                  <button class="ps-preset-pill" type="button" data-cover-tone-preset="white-text-guard">✦ 压暗衬白字</button>
+                  <button class="ps-preset-pill" type="button" data-cover-tone-preset="dark-text-mist">☀ 柔雾衬黑字</button>
+                  <button class="ps-preset-pill" type="button" data-cover-tone-preset="cinema-mood">◐ 电影暗调</button>
+                  <button class="ps-preset-pill" type="button" data-cover-tone-preset="soft-focus">❖ 柔焦去杂</button>
+                </div>
+                <div class="promo-grid-3 ps-sliders-grid">
+                  <label>
+                    <span>整体明暗 <output id="coverBrightnessVal">0%</output></span>
+                    <input id="coverBrightnessRange" type="range" min="-50" max="50" step="1" value="0">
+                  </label>
+                  <label>
+                    <span>画面对比 <output id="coverContrastVal">0%</output></span>
+                    <input id="coverContrastRange" type="range" min="-40" max="40" step="1" value="0">
+                  </label>
+                  <label>
+                    <span>色彩鲜艳 <output id="coverSaturationVal">0%</output></span>
+                    <input id="coverSaturationRange" type="range" min="-50" max="40" step="1" value="0">
+                  </label>
+                </div>
+
+                <div class="ps-local-mask-box">
+                  <div class="promo-grid-2">
+                    <label>
+                      <span>局部渐变位置（只调局部不毁全图）</span>
+                      <select id="coverScrimSelect">
+                        <option value="dual-vertical" selected>上下两头独立渐变（推荐）</option>
+                        <option value="text-cushion">文字背后自动柔光垫（随字移动）</option>
+                        <option value="top">仅顶部向下渐变（压天空）</option>
+                        <option value="bottom">仅底部向上渐变（托亮点）</option>
+                        <option value="left">仅左侧向右渐变</option>
+                        <option value="right">仅右侧向左渐变</option>
+                        <option value="radial-center">中心区域柔和聚光</option>
+                        <option value="none">关闭局部渐变</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>局部压暗 / 提亮色调</span>
+                      <div class="ps-tone-color-row">
+                        <select id="coverMaskToneSelect">
+                          <option value="dark" selected>深邃压暗（衬白字/金字）</option>
+                          <option value="light-mist">柔白晨雾（局部提亮衬黑字）</option>
+                          <option value="forest">秘境森绿暗调</option>
+                          <option value="navy">午夜深蓝暗调</option>
+                          <option value="bronze">复古暖棕暗调</option>
+                          <option value="custom">自定义渐变色...</option>
+                        </select>
+                        <input id="coverMaskCustomColorInput" class="ps-native-color-box hidden" type="color" value="#0F241D" aria-label="自定义局部渐变颜色">
+                      </div>
+                    </label>
+                  </div>
+                  <div class="promo-grid-3 ps-sliders-grid">
+                    <label>
+                      <span><span id="coverMaskPrimaryLabel">顶部深浅</span> <output id="coverMaskStrengthVal">38%</output></span>
+                      <input id="coverMaskStrengthRange" type="range" min="0" max="95" step="1" value="38">
+                    </label>
+                    <label id="coverMaskSecondaryWrap">
+                      <span>底部深浅 <output id="coverMaskSecondaryVal">48%</output></span>
+                      <input id="coverMaskSecondaryRange" type="range" min="0" max="95" step="1" value="48">
+                    </label>
+                    <label>
+                      <span>渐变范围 <output id="coverMaskReachVal">50%</output></span>
+                      <input id="coverMaskReachRange" type="range" min="15" max="90" step="1" value="50">
+                    </label>
+                    <label>
+                      <span>四角暗角 <output id="coverVignetteVal">0%</output></span>
+                      <input id="coverVignetteRange" type="range" min="0" max="80" step="1" value="0">
+                    </label>
+                  </div>
+                </div>
+              </section>
 
               <section class="promo-layer-card">
                 <div class="promo-card-header">
@@ -877,8 +946,8 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <label>
                     <span>Logo 显色款式</span>
                     <select id="coverLogoVariantSelect">
-                      <option value="plain-white" selected>透明图标 · 白字（样图默认）</option>
-                      <option value="auto">智能随背景明暗切换</option>
+                      <option value="auto" selected>智能随背景明暗切换（推荐）</option>
+                      <option value="plain-white">透明图标 · 白字</option>
                       <option value="plain-dark">透明图标 · 深色字</option>
                       <option value="badge-white">白底圆角框 · 白字</option>
                       <option value="badge-dark">白底圆角框 · 深色字</option>
@@ -906,10 +975,18 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
               <section class="promo-layer-card">
                 <div class="promo-card-header">
                   <strong>② 大标题（56px – 148px）</strong>
-                  <span class="promo-safe-tag">可拖放居中磁吸</span>
+                  <button id="coverSmartColorBtn" class="ghost-button small-button ps-smart-color-btn" type="button" title="自动检测文字下方背景明暗并匹配最清晰的字色与护字效果">✦ 智能配字色</button>
                 </div>
                 <textarea id="coverTitleInput" rows="2" maxlength="60" placeholder="输入1-2行封面大标题">傣族风情 边境探秘</textarea>
-                <div class="promo-grid-3">
+                <div class="ps-color-palette-row">
+                  <span class="ps-palette-label">标题颜色</span>
+                  <div id="coverTitleSwatchBar" class="ps-swatch-bar" role="group" aria-label="封面大标题预设色卡"></div>
+                  <label class="ps-free-color-chip" title="点击打开自由取色盘或屏幕吸管">
+                    <input id="coverTitleColorPicker" type="color" value="#FAF4E4" aria-label="自由选择封面大标题颜色">
+                    <span id="coverTitleColorHex">#FAF4E4</span>
+                  </label>
+                </div>
+                <div class="promo-grid-2">
                   <label>
                     <span>字号 (px)</span>
                     <div class="promo-num-pair">
@@ -918,20 +995,11 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                     </div>
                   </label>
                   <label>
-                    <span>字体</span>
-                    <select id="coverTitleFontSelect">
-                      <option value="serif" selected>思源宋体</option>
-                      <option value="sans">思源黑体</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span>字色 / 对齐</span>
+                    <span>字体 / 对齐</span>
                     <div class="promo-inline-selects">
-                      <select id="coverTitleColorSelect" aria-label="封面大标题颜色">
-                        <option value="#FAF4E4" selected>暖象牙白</option>
-                        <option value="#FFFFFF">纯白</option>
-                        <option value="#F3D59B">流金暖金</option>
-                        <option value="#1D2129">深炭黑</option>
+                      <select id="coverTitleFontSelect" aria-label="封面大标题字体">
+                        <option value="serif" selected>思源宋体</option>
+                        <option value="sans">思源黑体</option>
                       </select>
                       <select id="coverTitleAlignSelect" aria-label="封面大标题对齐">
                         <option value="center" selected>居中</option>
@@ -939,6 +1007,25 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                         <option value="right">居右</option>
                       </select>
                     </div>
+                  </label>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>PS 防撞色护字特效</span>
+                    <select id="coverTitleEffectSelect">
+                      <option value="soft-shadow" selected>柔和阴影（自然通透）</option>
+                      <option value="strong-shadow">立体托字重影（花背景救星）</option>
+                      <option value="outline">反差描边护字（阴阳背景通杀）</option>
+                      <option value="none">无阴影（纯平杂志感）</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>字距呼吸感</span>
+                    <select id="coverTitleSpacingSelect">
+                      <option value="normal" selected>标准字距</option>
+                      <option value="wide">大片疏朗 (+8%)</option>
+                      <option value="tight">紧凑字距 (-3%)</option>
+                    </select>
                   </label>
                 </div>
               </section>
@@ -977,6 +1064,14 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                 </div>
 
                 <div id="coverSubtitlesList" class="cover-dynamic-list" aria-label="多行小标题列表"></div>
+                <div class="ps-color-palette-row">
+                  <span class="ps-palette-label">小标题色</span>
+                  <div id="coverSubtitleSwatchBar" class="ps-swatch-bar" role="group" aria-label="封面小标题预设色卡"></div>
+                  <label class="ps-free-color-chip" title="自由选择小标题颜色">
+                    <input id="coverSubtitleColorPicker" type="color" value="#FAF4E4" aria-label="自由选择封面小标题颜色">
+                    <span id="coverSubtitleColorHex">同主标题</span>
+                  </label>
+                </div>
                 <div class="promo-grid-2">
                   <label>
                     <span>小标题字体</span>
@@ -1024,8 +1119,11 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                       <input id="coverPriceTopTagInput" type="text" maxlength="14" value="不含机票" placeholder="如 不含机票">
                     </label>
                     <label>
-                      <span>左下深底标签</span>
-                      <input id="coverPriceBottomTagInput" type="text" maxlength="14" value="4人出行" placeholder="如 4人出行">
+                      <span>左下深底标签 / 价格字色</span>
+                      <div class="ps-tone-color-row">
+                        <input id="coverPriceBottomTagInput" type="text" maxlength="14" value="4人出行" placeholder="如 4人出行">
+                        <input id="coverPriceColorPicker" class="ps-native-color-box" type="color" value="#FFFFFF" title="点击自由选择价格数字颜色（如纯白或琥珀金）" aria-label="价格数字颜色">
+                      </div>
                     </label>
                   </div>
                 </div>
@@ -1120,30 +1218,107 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                 </div>
               </div>
 
-              <div class="promo-grid-2 promo-bg-adjust-row">
+              <div class="promo-bg-adjust-row">
                 <label>
-                  <span>底图缩放 (<output id="promoBgZoomValue">100%</output>)</span>
+                  <span>底图画面缩放 (<output id="promoBgZoomValue">100%</output>) · 也可直接在右侧画布滚轮缩放</span>
                   <input id="promoBgZoomInput" type="range" min="0.5" max="3" step="0.02" value="1">
                 </label>
-                <label>
-                  <span>文字衬底暗角</span>
-                  <select id="promoScrimSelect">
-                    <option value="left" selected>左侧柔光暗角（推荐）</option>
-                    <option value="bottom">底部柔光暗角</option>
-                    <option value="right">右侧柔光暗角</option>
-                    <option value="none">无暗角（原片直出）</option>
-                  </select>
-                </label>
               </div>
+
+              <section class="promo-layer-card ps-tone-card" aria-label="推广图照片明暗与局部渐变调节">
+                <div class="promo-card-header">
+                  <strong>☀ 照片明暗与局部渐变（防撞色护字）</strong>
+                  <button id="promoToneResetBtn" class="text-button ps-mini-reset-btn" type="button">恢复原片</button>
+                </div>
+                <div class="ps-preset-pills" role="group" aria-label="推广图一键护字调色预设">
+                  <button class="ps-preset-pill active" type="button" data-promo-tone-preset="original">原片</button>
+                  <button class="ps-preset-pill" type="button" data-promo-tone-preset="white-text-guard">✦ 压暗衬白字</button>
+                  <button class="ps-preset-pill" type="button" data-promo-tone-preset="dark-text-mist">☀ 柔雾衬黑字</button>
+                  <button class="ps-preset-pill" type="button" data-promo-tone-preset="cinema-mood">◐ 电影暗调</button>
+                  <button class="ps-preset-pill" type="button" data-promo-tone-preset="soft-focus">❖ 柔焦去杂</button>
+                </div>
+                <div class="promo-grid-3 ps-sliders-grid">
+                  <label>
+                    <span>整体明暗 <output id="promoBrightnessVal">0%</output></span>
+                    <input id="promoBrightnessRange" type="range" min="-50" max="50" step="1" value="0">
+                  </label>
+                  <label>
+                    <span>画面对比 <output id="promoContrastVal">0%</output></span>
+                    <input id="promoContrastRange" type="range" min="-40" max="40" step="1" value="0">
+                  </label>
+                  <label>
+                    <span>色彩鲜艳 <output id="promoSaturationVal">0%</output></span>
+                    <input id="promoSaturationRange" type="range" min="-50" max="40" step="1" value="0">
+                  </label>
+                </div>
+
+                <div class="ps-local-mask-box">
+                  <div class="promo-grid-2">
+                    <label>
+                      <span>局部渐变位置（只调局部不毁全图）</span>
+                      <select id="promoScrimSelect">
+                        <option value="left" selected>左侧向右渐变（左文推荐）</option>
+                        <option value="text-cushion">文字背后自动柔光垫（随字移动）</option>
+                        <option value="right">右侧向左渐变（右文推荐）</option>
+                        <option value="bottom">底部向上渐变</option>
+                        <option value="top">顶部向下渐变（压天空）</option>
+                        <option value="dual-vertical">上下两头独立渐变</option>
+                        <option value="radial-center">中心柔和聚光</option>
+                        <option value="none">关闭局部渐变</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>局部压暗 / 提亮色调</span>
+                      <div class="ps-tone-color-row">
+                        <select id="promoMaskToneSelect">
+                          <option value="dark" selected>深邃压暗（衬白字/金字）</option>
+                          <option value="light-mist">柔白晨雾（局部提亮衬黑字）</option>
+                          <option value="forest">秘境森绿暗调</option>
+                          <option value="navy">午夜深蓝暗调</option>
+                          <option value="bronze">复古暖棕暗调</option>
+                          <option value="custom">自定义渐变色...</option>
+                        </select>
+                        <input id="promoMaskCustomColorInput" class="ps-native-color-box hidden" type="color" value="#0F241D" aria-label="自定义推广图局部渐变颜色">
+                      </div>
+                    </label>
+                  </div>
+                  <div class="promo-grid-3 ps-sliders-grid">
+                    <label>
+                      <span><span id="promoMaskPrimaryLabel">局部深浅</span> <output id="promoMaskStrengthVal">42%</output></span>
+                      <input id="promoMaskStrengthRange" type="range" min="0" max="95" step="1" value="42">
+                    </label>
+                    <label id="promoMaskSecondaryWrap" class="hidden">
+                      <span>底部深浅 <output id="promoMaskSecondaryVal">44%</output></span>
+                      <input id="promoMaskSecondaryRange" type="range" min="0" max="95" step="1" value="44">
+                    </label>
+                    <label>
+                      <span>渐变范围 <output id="promoMaskReachVal">62%</output></span>
+                      <input id="promoMaskReachRange" type="range" min="15" max="90" step="1" value="62">
+                    </label>
+                    <label>
+                      <span>四角暗角 <output id="promoVignetteVal">0%</output></span>
+                      <input id="promoVignetteRange" type="range" min="0" max="80" step="1" value="0">
+                    </label>
+                  </div>
+                </div>
+              </section>
 
               <section class="promo-layer-card">
                 <div class="promo-card-header">
                   <strong>① 大标题（字号锁定 72px – 150px）</strong>
-                  <span class="promo-safe-tag">安全区内可拖放</span>
+                  <button id="promoSmartColorBtn" class="ghost-button small-button ps-smart-color-btn" type="button" title="自动检测标题下方背景明暗并匹配最清晰的字色与护字效果">✦ 智能配字色</button>
                 </div>
                 <textarea id="promoTitleInput" rows="2" maxlength="80" placeholder="输入1-2行大标题，回车换行">定制旅行这件事
 我们做了13年</textarea>
-                <div class="promo-grid-3">
+                <div class="ps-color-palette-row">
+                  <span class="ps-palette-label">标题颜色</span>
+                  <div id="promoTitleSwatchBar" class="ps-swatch-bar" role="group" aria-label="推广图大标题预设色卡"></div>
+                  <label class="ps-free-color-chip" title="点击打开自由取色盘或屏幕吸管">
+                    <input id="promoTitleColorPicker" type="color" value="#FFFFFF" aria-label="自由选择推广图大标题颜色">
+                    <span id="promoTitleColorHex">#FFFFFF</span>
+                  </label>
+                </div>
+                <div class="promo-grid-2">
                   <label>
                     <span>字号 (px)</span>
                     <div class="promo-num-pair">
@@ -1152,26 +1327,37 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                     </div>
                   </label>
                   <label>
-                    <span>字体</span>
-                    <select id="promoTitleFontSelect">
-                      <option value="sans" selected>思源黑体</option>
-                      <option value="serif">思源宋体</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span>字色 / 对齐</span>
+                    <span>字体 / 对齐</span>
                     <div class="promo-inline-selects">
-                      <select id="promoTitleColorSelect" aria-label="大标题颜色">
-                        <option value="#FFFFFF" selected>纯白</option>
-                        <option value="#FFF1CC">香槟金</option>
-                        <option value="#1D2129">深炭黑</option>
+                      <select id="promoTitleFontSelect" aria-label="推广图大标题字体">
+                        <option value="sans" selected>思源黑体</option>
+                        <option value="serif">思源宋体</option>
                       </select>
-                      <select id="promoTitleAlignSelect" aria-label="大标题对齐">
+                      <select id="promoTitleAlignSelect" aria-label="推广图大标题对齐">
                         <option value="left" selected>居左</option>
                         <option value="center">居中</option>
                         <option value="right">居右</option>
                       </select>
                     </div>
+                  </label>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>PS 防撞色护字特效</span>
+                    <select id="promoTitleEffectSelect">
+                      <option value="soft-shadow" selected>柔和阴影（自然通透）</option>
+                      <option value="strong-shadow">立体托字重影（花背景救星）</option>
+                      <option value="outline">反差描边护字（阴阳背景通杀）</option>
+                      <option value="none">无阴影（纯平印刷感）</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>字距呼吸感</span>
+                    <select id="promoTitleSpacingSelect">
+                      <option value="normal" selected>标准字距</option>
+                      <option value="wide">大片疏朗 (+8%)</option>
+                      <option value="tight">紧凑字距 (-3%)</option>
+                    </select>
                   </label>
                 </div>
               </section>
@@ -1182,6 +1368,14 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <span class="promo-safe-tag">30px – 60px</span>
                 </div>
                 <input id="promoSubtitleInput" type="text" maxlength="100" value="IATA认证 · Virtuoso全球奢华旅游联盟成员" placeholder="输入副标题，留空则隐藏">
+                <div class="ps-color-palette-row">
+                  <span class="ps-palette-label">副标题色</span>
+                  <div id="promoSubtitleSwatchBar" class="ps-swatch-bar" role="group" aria-label="推广图副标题预设色卡"></div>
+                  <label class="ps-free-color-chip" title="自由选择副标题颜色">
+                    <input id="promoSubtitleColorPicker" type="color" value="#FFFFFF" aria-label="自由选择推广图副标题颜色">
+                    <span id="promoSubtitleColorHex">同主标题</span>
+                  </label>
+                </div>
                 <div class="promo-grid-2">
                   <label>
                     <span>字号 (≥30px)</span>
@@ -1205,6 +1399,10 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <label class="promo-inline-check">
                     <input id="promoCtaEnabled" type="checkbox" checked>
                     <strong>③ 行动号召行（找 6 人游定制，≥ 30px）</strong>
+                  </label>
+                  <label class="ps-free-color-chip ps-cta-color-chip" title="点击自由更换按钮胶囊底色（如橙红、品牌绿、黑金）">
+                    <input id="promoCtaBgColorPicker" type="color" value="#E64106" aria-label="按钮胶囊底色">
+                    <span>按钮色</span>
                   </label>
                 </div>
                 <input id="promoCtaTextInput" type="text" maxlength="40" value="找 6 人游定制  →">
@@ -1248,8 +1446,8 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <label>
                     <span>Logo 显色款式</span>
                     <select id="promoLogoVariantSelect">
-                      <option value="badge-white" selected>白底圆角框 · 白字（模板同款）</option>
-                      <option value="auto">智能随背景明暗切换</option>
+                      <option value="auto" selected>智能随背景明暗切换（推荐）</option>
+                      <option value="badge-white">白底圆角框 · 白字</option>
                       <option value="badge-dark">白底圆角框 · 深色字</option>
                       <option value="plain-white">透明图标 · 白字</option>
                       <option value="plain-dark">透明图标 · 深色字</option>
@@ -2005,7 +2203,7 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
           <div>
             <div class="release-notes-eyebrow-row">
               <span id="releaseNotesKicker" class="release-notes-kicker">新版本已就绪</span>
-              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.87</span>
+              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.88</span>
             </div>
             <h2 id="releaseNotesTitle">本次更新亮点</h2>
             <p id="releaseNotesSubtitle" class="helper-text">仅在上线实用新功能时提醒一次，随时可在右上角账号菜单回看。</p>
@@ -2263,6 +2461,6 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.87" type="module"></script>
+    <script src="app.js?v=0.1.88" type="module"></script>
   </body>
 </html>

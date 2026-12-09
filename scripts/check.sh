@@ -15,6 +15,7 @@ if command -v node >/dev/null 2>&1; then
   node --check static/simple-preview.mjs
   node --check static/admin-console.mjs
   node --check static/global-templates.mjs
+  node --check static/canvas-effects.mjs
   node --check static/promo-composer.mjs
   node --check static/cover-composer.mjs
   node --check static/release-notes.mjs
