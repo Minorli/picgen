@@ -5,7 +5,8 @@ import {
   measureStyledTextWidth,
   normalizeHexColor,
   renderLocalGradientAndVignette,
-} from "./canvas-effects.mjs?v=0.1.88"
+  splitStyledTextLines,
+} from "./canvas-effects.mjs?v=0.1.89"
 
 export const PROMO_SPEC = Object.freeze({
   width: 1280,
@@ -145,6 +146,7 @@ export function createDefaultPromoState() {
       fontSize: 84,
       fontFamily: "sans",
       color: "#FFFFFF",
+      charColors: [],
       align: "left",
       shadow: true,
       effect: "soft-shadow", // "soft-shadow" | "strong-shadow" | "outline" | "none"
@@ -157,6 +159,7 @@ export function createDefaultPromoState() {
       fontSize: 34,
       fontFamily: "sans",
       color: "#FFFFFF",
+      charColors: [],
       followTitleColor: true,
       align: "left",
       shadow: true,
@@ -359,10 +362,13 @@ export function measurePromoLayers(ctx, promoState) {
   const titleFontKey = normalizePromoFontKey(promoState.title?.fontFamily)
   const titleWeight = titleFontKey === "serif" ? "700" : "700"
   const titleSpacing = promoState.title?.letterSpacing || "normal"
-  const titleLines = String(promoState.title?.text || "")
-    .split(/\r?\n/)
-    .map((l) => l.trimEnd())
-    .filter((l, i, arr) => l.length > 0 || arr.length === 1)
+  const parsedTitleLines = splitStyledTextLines(
+    promoState.title?.text || "",
+    promoState.title?.charColors,
+    { trimMode: "end", dropEmpty: true, keepSingleEmpty: true },
+  )
+  const titleLines = parsedTitleLines.map((item) => item.text)
+  const titleLineCharColors = parsedTitleLines.map((item) => item.charColors)
   ctx.save()
   ctx.font = `${titleWeight} ${titleFontSize}px ${PROMO_FONT_FAMILIES[titleFontKey]}`
   const titleLineHeight = Math.round(titleFontSize * 1.22)
@@ -383,6 +389,7 @@ export function measurePromoLayers(ctx, promoState) {
     letterSpacing: titleSpacing,
     lineHeight: titleLineHeight,
     lines: titleLines,
+    lineCharColors: titleLineCharColors,
   }
   ctx.restore()
 
@@ -392,7 +399,13 @@ export function measurePromoLayers(ctx, promoState) {
     const subFontSize = clampSubtitleFontSize(promoState.subtitle?.fontSize)
     const subFontKey = normalizePromoFontKey(promoState.subtitle?.fontFamily)
     const subSpacing = promoState.subtitle?.letterSpacing || "normal"
-    const subLines = subText.split(/\r?\n/).filter(Boolean)
+    const parsedSubLines = splitStyledTextLines(
+      promoState.subtitle?.text || "",
+      promoState.subtitle?.charColors,
+      { trimMode: "both", dropEmpty: true },
+    )
+    const subLines = parsedSubLines.map((item) => item.text)
+    const subLineCharColors = parsedSubLines.map((item) => item.charColors)
     ctx.save()
     ctx.font = `500 ${subFontSize}px ${PROMO_FONT_FAMILIES[subFontKey]}`
     const subLineHeight = Math.round(subFontSize * 1.32)
@@ -412,6 +425,7 @@ export function measurePromoLayers(ctx, promoState) {
       letterSpacing: subSpacing,
       lineHeight: subLineHeight,
       lines: subLines,
+      lineCharColors: subLineCharColors,
     }
     ctx.restore()
   } else {
@@ -602,6 +616,7 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
       }
       drawStyledTextLine(ctx, line, drawX, t.y + idx * t.lineHeight, {
         color: tColor,
+        charColors: t.lineCharColors?.[idx] || null,
         fontSize: t.fontSize,
         effect: titleEffect,
         letterSpacing: t.letterSpacing,
@@ -632,6 +647,7 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
       }
       drawStyledTextLine(ctx, line, drawX, s.y + idx * s.lineHeight, {
         color: sColor,
+        charColors: s.lineCharColors?.[idx] || null,
         fontSize: s.fontSize,
         effect: subEffect,
         letterSpacing: s.letterSpacing,

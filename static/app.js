@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.88"
+} from "./logo-placement.mjs?v=0.1.89"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.88"
+} from "./brand-designer.mjs?v=0.1.89"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.88"
+} from "./responses-settings.mjs?v=0.1.89"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.88"
+} from "./url-safety.mjs?v=0.1.89"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.88"
+} from "./simple-preview.mjs?v=0.1.89"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.88"
+} from "./admin-console.mjs?v=0.1.89"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,15 +48,21 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.88"
+} from "./global-templates.mjs?v=0.1.89"
 import {
   DESIGNER_TEXT_SWATCHES,
+  applyColorToCharIndices,
   applyFoolproofTonePreset,
   createDefaultImageAdjustments,
+  hasCustomCharColors,
   isDarkTextColor,
+  normalizeCharColors,
   normalizeHexColor,
   recommendSmartTextColorForRegion,
-} from "./canvas-effects.mjs?v=0.1.88"
+  reconcileCharColorsOnTextEdit,
+  toCodePointChars,
+  utf16SelectionToCodePointIndices,
+} from "./canvas-effects.mjs?v=0.1.89"
 import {
   PROMO_BG_ZOOM,
   PROMO_LOGO_VARIANTS,
@@ -76,7 +82,7 @@ import {
   hitTestPromoLayer,
   measurePromoLayers,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.88"
+} from "./promo-composer.mjs?v=0.1.89"
 import {
   COVER_BG_ZOOM,
   COVER_SPEC,
@@ -97,14 +103,14 @@ import {
   hitTestCoverLayer,
   measureCoverLayers,
   renderCoverCanvas,
-} from "./cover-composer.mjs?v=0.1.88"
+} from "./cover-composer.mjs?v=0.1.89"
 import {
   CURRENT_CLIENT_VERSION,
   RELEASE_NOTES,
   detectNewerServerVersion,
   normalizeVersion,
   resolveUnreadReleasePlan,
-} from "./release-notes.mjs?v=0.1.88"
+} from "./release-notes.mjs?v=0.1.89"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -842,6 +848,7 @@ const state = {
   promoDrag: null,
   promoSnapGuides: [],
   promoEstimateTimer: null,
+  promoCharSel: { indices: new Set(), painted: false, source: "tiles" },
   cover: createDefaultCoverState(),
   coverSourceTab: "ai",
   coverBackgroundAsset: null,
@@ -850,6 +857,8 @@ const state = {
   coverSnapGuides: [],
   coverEstimateTimer: null,
   coverHudTimer: null,
+  coverCharSel: { indices: new Set(), painted: false, source: "tiles" },
+  activeCharTileSweep: null,
 }
 
 const refs = {
@@ -1065,6 +1074,13 @@ const refs = {
   coverEyebrowInput: document.querySelector("#coverEyebrowInput"),
   coverSmartColorBtn: document.querySelector("#coverSmartColorBtn"),
   coverTitleInput: document.querySelector("#coverTitleInput"),
+  coverTitleCharBox: document.querySelector("#coverTitleCharBox"),
+  coverTitleCharHint: document.querySelector("#coverTitleCharHint"),
+  coverTitleCharDefaultBtn: document.querySelector("#coverTitleCharDefaultBtn"),
+  coverTitleCharClearSelBtn: document.querySelector("#coverTitleCharClearSelBtn"),
+  coverTitleCharResetAllBtn: document.querySelector("#coverTitleCharResetAllBtn"),
+  coverTitleCharStrip: document.querySelector("#coverTitleCharStrip"),
+  coverTitleColorScopeBtn: document.querySelector("#coverTitleColorScopeBtn"),
   coverTitleSwatchBar: document.querySelector("#coverTitleSwatchBar"),
   coverTitleColorPicker: document.querySelector("#coverTitleColorPicker"),
   coverTitleColorHex: document.querySelector("#coverTitleColorHex"),
@@ -1160,6 +1176,13 @@ const refs = {
   promoVignetteVal: document.querySelector("#promoVignetteVal"),
   promoSmartColorBtn: document.querySelector("#promoSmartColorBtn"),
   promoTitleInput: document.querySelector("#promoTitleInput"),
+  promoTitleCharBox: document.querySelector("#promoTitleCharBox"),
+  promoTitleCharHint: document.querySelector("#promoTitleCharHint"),
+  promoTitleCharDefaultBtn: document.querySelector("#promoTitleCharDefaultBtn"),
+  promoTitleCharClearSelBtn: document.querySelector("#promoTitleCharClearSelBtn"),
+  promoTitleCharResetAllBtn: document.querySelector("#promoTitleCharResetAllBtn"),
+  promoTitleCharStrip: document.querySelector("#promoTitleCharStrip"),
+  promoTitleColorScopeBtn: document.querySelector("#promoTitleColorScopeBtn"),
   promoTitleSwatchBar: document.querySelector("#promoTitleSwatchBar"),
   promoTitleColorPicker: document.querySelector("#promoTitleColorPicker"),
   promoTitleColorHex: document.querySelector("#promoTitleColorHex"),
@@ -5789,7 +5812,7 @@ function renderColorSwatchStrip(
   if (!container) {
     return
   }
-  const cleanActive = normalizeHexColor(activeHex, "#FFFFFF")
+  const cleanActive = activeHex ? normalizeHexColor(activeHex, "") : ""
   container.replaceChildren()
   if (allowFollowTitle) {
     const followBtn = document.createElement("button")
@@ -5797,20 +5820,471 @@ function renderColorSwatchStrip(
     followBtn.className = `ps-swatch-follow-btn${isFollowing ? " active" : ""}`
     followBtn.textContent = "同主色"
     followBtn.title = "自动跟随大标题颜色"
+    followBtn.addEventListener("mousedown", (e) => e.preventDefault())
     followBtn.addEventListener("click", () => onSelectFollow())
     container.append(followBtn)
   }
   DESIGNER_TEXT_SWATCHES.forEach((swatch) => {
     const btn = document.createElement("button")
     btn.type = "button"
-    const isSel = !isFollowing && cleanActive === swatch.hex
+    const isSel = !isFollowing && Boolean(cleanActive) && cleanActive === swatch.hex
     btn.className = `ps-color-swatch${isSel ? " active" : ""}`
     btn.style.background = swatch.hex
     btn.dataset.swatchHex = swatch.hex
     btn.title = `${swatch.label} (${swatch.hex})`
     btn.setAttribute("aria-label", `${swatch.label} ${swatch.hex}`)
+    btn.addEventListener("mousedown", (e) => e.preventDefault())
     btn.addEventListener("click", () => onSelectHex(swatch.hex))
     container.append(btn)
+  })
+}
+
+function getTitleColorStudioContext(kind) {
+  if (kind === "cover") {
+    return {
+      kind: "cover",
+      titleObj: state.cover.title,
+      selState: state.coverCharSel,
+      defaultColor: "#FAF4E4",
+      titleInput: refs.coverTitleInput,
+      charBox: refs.coverTitleCharBox,
+      charHint: refs.coverTitleCharHint,
+      defaultBtn: refs.coverTitleCharDefaultBtn,
+      clearSelBtn: refs.coverTitleCharClearSelBtn,
+      resetAllBtn: refs.coverTitleCharResetAllBtn,
+      charStrip: refs.coverTitleCharStrip,
+      scopeBtn: refs.coverTitleColorScopeBtn,
+      swatchBar: refs.coverTitleSwatchBar,
+      colorPicker: refs.coverTitleColorPicker,
+      colorHex: refs.coverTitleColorHex,
+      syncControls: () => syncCoverControlsFromState(),
+      redrawStage: () => redrawCoverStage(),
+      flashHud: (msg) => flashCoverCanvasHud(msg),
+      onBaseColorChange: (hex) => {
+        if (state.cover.subtitles.followTitleColor !== false) {
+          state.cover.subtitles.color = hex
+        }
+        state.cover.highlights.color = hex
+      },
+    }
+  }
+  return {
+    kind: "promo",
+    titleObj: state.promo.title,
+    selState: state.promoCharSel,
+    defaultColor: "#FFFFFF",
+    titleInput: refs.promoTitleInput,
+    charBox: refs.promoTitleCharBox,
+    charHint: refs.promoTitleCharHint,
+    defaultBtn: refs.promoTitleCharDefaultBtn,
+    clearSelBtn: refs.promoTitleCharClearSelBtn,
+    resetAllBtn: refs.promoTitleCharResetAllBtn,
+    charStrip: refs.promoTitleCharStrip,
+    scopeBtn: refs.promoTitleColorScopeBtn,
+    swatchBar: refs.promoTitleSwatchBar,
+    colorPicker: refs.promoTitleColorPicker,
+    colorHex: refs.promoTitleColorHex,
+    syncControls: () => syncPromoControlsFromState(),
+    redrawStage: () => redrawPromoStage(),
+    flashHud: (msg) => flashPromoCanvasHud(msg),
+    onBaseColorChange: (hex) => {
+      if (state.promo.subtitle.followTitleColor !== false) {
+        state.promo.subtitle.color = hex
+      }
+    },
+  }
+}
+
+function summarizeTitleCharSelection(ctx) {
+  const { titleObj, selState, defaultColor } = ctx
+  const chars = toCodePointChars(titleObj.text || "")
+  const baseHex = normalizeHexColor(titleObj.color, defaultColor)
+  const normColors = normalizeCharColors(titleObj.text || "", titleObj.charColors, baseHex)
+
+  for (const idx of Array.from(selState.indices)) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= chars.length || /\s/.test(chars[idx])) {
+      selState.indices.delete(idx)
+    }
+  }
+  if (!selState.indices.size) {
+    selState.painted = false
+  }
+
+  const sortedIndices = Array.from(selState.indices).sort((a, b) => a - b)
+  const rawPreview = sortedIndices.map((i) => chars[i]).join("")
+  const preview = rawPreview.length > 8 ? `${rawPreview.slice(0, 8)}…` : rawPreview
+  const hasAnyCustom = hasCustomCharColors(titleObj.text || "", normColors, baseHex)
+  const selectedHaveCustom = sortedIndices.some((i) => Boolean(normColors[i]))
+  const activeColors = Array.from(new Set(sortedIndices.map((i) => normColors[i] || baseHex)))
+  const displayHex = sortedIndices.length ? activeColors[0] : baseHex
+  const isMixed = sortedIndices.length > 1 && activeColors.length > 1
+
+  return {
+    chars,
+    baseHex,
+    normColors,
+    sortedIndices,
+    preview,
+    hasAnyCustom,
+    selectedHaveCustom,
+    displayHex,
+    isMixed,
+  }
+}
+
+function applyTitleColorChoice(kind, hex, { showHud = true } = {}) {
+  const ctx = getTitleColorStudioContext(kind)
+  const chosenHex = normalizeHexColor(hex, ctx.defaultColor)
+  const summary = summarizeTitleCharSelection(ctx)
+
+  if (summary.sortedIndices.length > 0) {
+    ctx.titleObj.charColors = applyColorToCharIndices(
+      ctx.titleObj.text || "",
+      ctx.titleObj.charColors,
+      summary.sortedIndices,
+      chosenHex,
+      summary.baseHex,
+    )
+    ctx.selState.painted = true
+    ctx.syncControls()
+    ctx.redrawStage()
+    if (showHud) {
+      ctx.flashHud(`局部字色：「${summary.preview}」`)
+    }
+    scheduleWorkspacePersist()
+    return
+  }
+
+  ctx.titleObj.color = chosenHex
+  ctx.titleObj.charColors = normalizeCharColors(ctx.titleObj.text || "", ctx.titleObj.charColors, chosenHex)
+  ctx.onBaseColorChange(chosenHex)
+  ctx.syncControls()
+  ctx.redrawStage()
+  scheduleWorkspacePersist()
+}
+
+function clearTitleCharSelection(kind) {
+  const ctx = getTitleColorStudioContext(kind)
+  ctx.selState.indices.clear()
+  ctx.selState.painted = false
+  if (ctx.titleInput && document.activeElement === ctx.titleInput) {
+    const pos = ctx.titleInput.selectionEnd ?? 0
+    ctx.titleInput.setSelectionRange(pos, pos)
+  }
+  renderTitleCharColorStudio(kind)
+}
+
+function resetSelectedTitleCharsToBaseColor(kind) {
+  const ctx = getTitleColorStudioContext(kind)
+  const summary = summarizeTitleCharSelection(ctx)
+  if (!summary.sortedIndices.length) {
+    return
+  }
+  ctx.titleObj.charColors = applyColorToCharIndices(
+    ctx.titleObj.text || "",
+    ctx.titleObj.charColors,
+    summary.sortedIndices,
+    null,
+    summary.baseHex,
+  )
+  ctx.selState.indices.clear()
+  ctx.selState.painted = false
+  ctx.syncControls()
+  ctx.redrawStage()
+  ctx.flashHud(`「${summary.preview}」已恢复主色`)
+  scheduleWorkspacePersist()
+}
+
+function resetAllTitleCharColors(kind) {
+  const ctx = getTitleColorStudioContext(kind)
+  ctx.titleObj.charColors = []
+  ctx.selState.indices.clear()
+  ctx.selState.painted = false
+  ctx.syncControls()
+  ctx.redrawStage()
+  ctx.flashHud("标题已恢复整行统一颜色")
+  scheduleWorkspacePersist()
+}
+
+function renderTitleCharColorStudio(kind) {
+  const ctx = getTitleColorStudioContext(kind)
+  const summary = summarizeTitleCharSelection(ctx)
+  const count = summary.sortedIndices.length
+
+  ctx.charBox?.classList.toggle("has-selection", count > 0)
+  if (ctx.charHint) {
+    if (count > 0) {
+      ctx.charHint.textContent = `✦ 正在为「${summary.preview}」单独改色 · 点下方色卡或取色盘生效`
+    } else if (summary.hasAnyCustom) {
+      ctx.charHint.textContent = "✦ 已设局部亮点字色 · 点选单字可继续改色，不选则改其余主色"
+    } else {
+      ctx.charHint.textContent = "✦ 局部改色：点选或滑动单字后点色卡（不选则改整行）"
+    }
+  }
+  ctx.defaultBtn?.classList.toggle("hidden", !(count > 0 && summary.selectedHaveCustom))
+  ctx.clearSelBtn?.classList.toggle("hidden", count === 0)
+  ctx.resetAllBtn?.classList.toggle("hidden", !summary.hasAnyCustom)
+
+  if (ctx.scopeBtn) {
+    if (count > 0) {
+      ctx.scopeBtn.disabled = false
+      ctx.scopeBtn.classList.add("is-partial")
+      ctx.scopeBtn.textContent = `已选 ${count} 字 ×`
+      ctx.scopeBtn.title = "点击取消单字选择，切回整行统一改色"
+    } else {
+      ctx.scopeBtn.disabled = true
+      ctx.scopeBtn.classList.remove("is-partial")
+      ctx.scopeBtn.textContent = "整行主色"
+      ctx.scopeBtn.title = ""
+    }
+  }
+
+  if (ctx.colorPicker) {
+    ctx.colorPicker.value = summary.displayHex
+  }
+  if (ctx.colorHex) {
+    ctx.colorHex.textContent = summary.isMixed ? "多色混排" : summary.displayHex
+  }
+  renderColorSwatchStrip(ctx.swatchBar, summary.isMixed ? "" : summary.displayHex, {
+    onSelectHex: (hex) => applyTitleColorChoice(kind, hex, { showHud: true }),
+  })
+
+  if (!ctx.charStrip) {
+    return
+  }
+  const hasVisibleChars = summary.chars.some((ch) => !/\s/.test(ch))
+  if (!hasVisibleChars) {
+    ctx.charStrip.dataset.renderedSignature = ""
+    ctx.charStrip.replaceChildren()
+    const emptyEl = document.createElement("span")
+    emptyEl.className = "ps-char-empty"
+    emptyEl.textContent = "输入标题文字后，可在此点选任意几个字单独换色"
+    ctx.charStrip.append(emptyEl)
+    return
+  }
+
+  const signature = summary.chars.join("")
+  if (ctx.charStrip.dataset.renderedSignature !== signature) {
+    ctx.charStrip.dataset.renderedSignature = signature
+    ctx.charStrip.replaceChildren()
+    summary.chars.forEach((ch, idx) => {
+      if (ch === "\n") {
+        const br = document.createElement("span")
+        br.className = "ps-char-linebreak"
+        br.setAttribute("aria-hidden", "true")
+        ctx.charStrip.append(br)
+        return
+      }
+      if (/\s/.test(ch)) {
+        const sp = document.createElement("span")
+        sp.className = "ps-char-space"
+        sp.setAttribute("aria-hidden", "true")
+        sp.textContent = "·"
+        ctx.charStrip.append(sp)
+        return
+      }
+
+      const tile = document.createElement("button")
+      tile.type = "button"
+      tile.className = "ps-char-tile"
+      tile.dataset.charIndex = String(idx)
+      tile.dataset.charKind = kind
+
+      const glyph = document.createElement("span")
+      glyph.textContent = ch
+      const bar = document.createElement("i")
+      bar.className = "ps-char-tile-bar"
+
+      tile.append(glyph, bar)
+      ctx.charStrip.append(tile)
+    })
+  }
+
+  // Update tile visual states in-place so CSS transitions & pointer events stay silky smooth!
+  ctx.charStrip.querySelectorAll(".ps-char-tile").forEach((tile) => {
+    const idx = Number(tile.dataset.charIndex)
+    const ch = summary.chars[idx] || ""
+    const customHex = summary.normColors[idx]
+    const charHex = customHex || summary.baseHex
+    const isSelected = ctx.selState.indices.has(idx)
+
+    tile.classList.toggle("is-selected", isSelected)
+    tile.classList.toggle("has-custom", Boolean(customHex))
+    tile.setAttribute("aria-pressed", isSelected ? "true" : "false")
+    tile.title = `点选「${ch}」局部改色（当前 ${charHex}）`
+    const bar = tile.querySelector(".ps-char-tile-bar")
+    if (bar) {
+      bar.style.background = charHex
+    }
+  })
+}
+
+function handleTitleTextareaSelectionSync(kind) {
+  const ctx = getTitleColorStudioContext(kind)
+  const input = ctx.titleInput
+  if (!input) {
+    return
+  }
+  const raw = input.value || ""
+  const selIndices = utf16SelectionToCodePointIndices(raw, input.selectionStart, input.selectionEnd)
+  const totalVisible = toCodePointChars(raw).filter((ch) => !/\s/.test(ch)).length
+
+  if (selIndices.length > 0 && selIndices.length < totalVisible) {
+    const sameAsCurrent =
+      selIndices.length === ctx.selState.indices.size &&
+      selIndices.every((idx) => ctx.selState.indices.has(idx))
+    if (sameAsCurrent) {
+      return
+    }
+    ctx.selState.indices = new Set(selIndices)
+    ctx.selState.painted = false
+    ctx.selState.source = "textarea"
+    renderTitleCharColorStudio(kind)
+  } else if (
+    selIndices.length === 0 &&
+    ctx.selState.source === "textarea" &&
+    ctx.selState.indices.size > 0 &&
+    document.activeElement === input
+  ) {
+    ctx.selState.indices.clear()
+    ctx.selState.painted = false
+    renderTitleCharColorStudio(kind)
+  }
+}
+
+function toggleCharTileIndex(kind, idx, { additiveAfterPaint = false } = {}) {
+  const ctx = getTitleColorStudioContext(kind)
+  ctx.selState.source = "tiles"
+  if (
+    ctx.titleInput &&
+    ctx.titleInput.selectionStart !== ctx.titleInput.selectionEnd
+  ) {
+    const endPos = ctx.titleInput.selectionEnd ?? 0
+    ctx.titleInput.setSelectionRange(endPos, endPos)
+  }
+  if (ctx.selState.painted && !additiveAfterPaint) {
+    const wasOnlySelected = ctx.selState.indices.size === 1 && ctx.selState.indices.has(idx)
+    ctx.selState.indices.clear()
+    ctx.selState.painted = false
+    ctx.selState.source = "tiles"
+    if (wasOnlySelected) {
+      renderTitleCharColorStudio(kind)
+      return "remove"
+    }
+    ctx.selState.indices.add(idx)
+    renderTitleCharColorStudio(kind)
+    return "add"
+  }
+
+  ctx.selState.source = "tiles"
+  ctx.selState.painted = false
+  let mode = "add"
+  if (ctx.selState.indices.has(idx)) {
+    ctx.selState.indices.delete(idx)
+    mode = "remove"
+  } else {
+    ctx.selState.indices.add(idx)
+    mode = "add"
+  }
+  renderTitleCharColorStudio(kind)
+  return mode
+}
+
+function bindTitleCharColorStudioEvents(kind) {
+  const ctx = getTitleColorStudioContext(kind)
+
+  ctx.defaultBtn?.addEventListener("click", () => resetSelectedTitleCharsToBaseColor(kind))
+  ctx.clearSelBtn?.addEventListener("click", () => clearTitleCharSelection(kind))
+  ctx.scopeBtn?.addEventListener("click", () => {
+    if (!ctx.scopeBtn.disabled) {
+      clearTitleCharSelection(kind)
+    }
+  })
+  ctx.resetAllBtn?.addEventListener("click", () => resetAllTitleCharColors(kind))
+
+  ;["select", "mouseup", "keyup", "touchend"].forEach((evName) => {
+    ctx.titleInput?.addEventListener(evName, (ev) => {
+      if (evName === "keyup" && ev.key === "Escape" && ctx.selState.indices.size > 0) {
+        clearTitleCharSelection(kind)
+        return
+      }
+      handleTitleTextareaSelectionSync(kind)
+    })
+  })
+
+  let handledByMousePointerDown = false
+  let clearMouseHandledTimer = null
+
+  ctx.charStrip?.addEventListener("pointerdown", (event) => {
+    const tile = event.target?.closest?.(".ps-char-tile")
+    if (!tile) {
+      return
+    }
+    const idx = Number(tile.dataset.charIndex)
+    if (!Number.isInteger(idx)) {
+      return
+    }
+    if (event.pointerType === "mouse" && event.button === 0) {
+      event.preventDefault()
+      window.clearTimeout(clearMouseHandledTimer)
+      handledByMousePointerDown = true
+      const mode = toggleCharTileIndex(kind, idx, {
+        additiveAfterPaint: event.shiftKey || event.metaKey || event.ctrlKey,
+      })
+      state.activeCharTileSweep = { kind, mode, lastIdx: idx }
+      const resetGuardOnUp = () => {
+        clearMouseHandledTimer = window.setTimeout(() => {
+          handledByMousePointerDown = false
+        }, 0)
+      }
+      window.addEventListener("pointerup", resetGuardOnUp, { once: true })
+      window.addEventListener("pointercancel", resetGuardOnUp, { once: true })
+    }
+  })
+
+  ctx.charStrip?.addEventListener("pointerover", (event) => {
+    const sweep = state.activeCharTileSweep
+    if (!sweep || sweep.kind !== kind || event.pointerType !== "mouse") {
+      return
+    }
+    if ((event.buttons & 1) === 0) {
+      state.activeCharTileSweep = null
+      return
+    }
+    const tile = event.target?.closest?.(".ps-char-tile")
+    if (!tile) {
+      return
+    }
+    const idx = Number(tile.dataset.charIndex)
+    if (!Number.isInteger(idx) || idx === sweep.lastIdx) {
+      return
+    }
+    sweep.lastIdx = idx
+    if (sweep.mode === "add") {
+      ctx.selState.indices.add(idx)
+    } else {
+      ctx.selState.indices.delete(idx)
+    }
+    ctx.selState.source = "tiles"
+    ctx.selState.painted = false
+    renderTitleCharColorStudio(kind)
+  })
+
+  ctx.charStrip?.addEventListener("click", (event) => {
+    if (handledByMousePointerDown) {
+      handledByMousePointerDown = false
+      return
+    }
+    const tile = event.target?.closest?.(".ps-char-tile")
+    if (!tile) {
+      return
+    }
+    const idx = Number(tile.dataset.charIndex)
+    if (Number.isInteger(idx)) {
+      toggleCharTileIndex(kind, idx, {
+        additiveAfterPaint: event.shiftKey || event.metaKey || event.ctrlKey,
+      })
+    }
   })
 }
 
@@ -5842,6 +6316,11 @@ function runSmartTextColorRescue(targetKind) {
       state.coverBoxes?.title || { x: 140, y: 240, width: 920, height: 220 },
     )
     state.cover.title.color = rec.titleColor
+    state.cover.title.charColors = normalizeCharColors(
+      state.cover.title.text,
+      state.cover.title.charColors,
+      rec.titleColor,
+    )
     state.cover.title.effect = rec.effect
     state.cover.subtitles.followTitleColor = false
     state.cover.subtitles.color = rec.subColor
@@ -5879,6 +6358,11 @@ function runSmartTextColorRescue(targetKind) {
     state.promoBoxes?.title || { x: 88, y: 180, width: 640, height: 220 },
   )
   state.promo.title.color = rec.titleColor
+  state.promo.title.charColors = normalizeCharColors(
+    state.promo.title.text,
+    state.promo.title.charColors,
+    rec.titleColor,
+  )
   state.promo.title.effect = rec.effect
   state.promo.subtitle.followTitleColor = false
   state.promo.subtitle.color = rec.subColor
@@ -5953,19 +6437,7 @@ function syncPromoControlsFromState() {
   if (refs.promoTitleSpacingSelect) refs.promoTitleSpacingSelect.value = p.title.letterSpacing || "normal"
 
   const tHex = normalizeHexColor(p.title.color, "#FFFFFF")
-  if (refs.promoTitleColorPicker) refs.promoTitleColorPicker.value = tHex
-  if (refs.promoTitleColorHex) refs.promoTitleColorHex.textContent = tHex
-  renderColorSwatchStrip(refs.promoTitleSwatchBar, tHex, {
-    onSelectHex: (hex) => {
-      p.title.color = hex
-      if (p.subtitle.followTitleColor !== false) {
-        p.subtitle.color = hex
-      }
-      syncPromoControlsFromState()
-      redrawPromoStage()
-      scheduleWorkspacePersist()
-    },
-  })
+  renderTitleCharColorStudio("promo")
 
   if (refs.promoSubtitleInput && document.activeElement !== refs.promoSubtitleInput) {
     refs.promoSubtitleInput.value = p.subtitle.text
@@ -6084,13 +6556,26 @@ function syncPromoStateFromControls(event) {
     adj.preset = "custom"
   }
 
-  p.title.text = refs.promoTitleInput?.value ?? p.title.text
+  if (event?.target === refs.promoTitleColorPicker) {
+    applyTitleColorChoice("promo", refs.promoTitleColorPicker.value, { showHud: false })
+    return
+  }
+  const prevPromoTitle = p.title.text || ""
+  const nextPromoTitle = refs.promoTitleInput?.value ?? prevPromoTitle
+  if (nextPromoTitle !== prevPromoTitle) {
+    p.title.charColors = reconcileCharColorsOnTextEdit(
+      prevPromoTitle,
+      p.title.charColors,
+      nextPromoTitle,
+      p.title.color,
+    )
+    p.title.text = nextPromoTitle
+    state.promoCharSel.indices.clear()
+    state.promoCharSel.painted = false
+  }
   p.title.fontSize = clampTitleFontSize(refs.promoTitleSizeNumber?.value ?? p.title.fontSize)
   if (refs.promoTitleSizeRange) refs.promoTitleSizeRange.value = String(p.title.fontSize)
   p.title.fontFamily = refs.promoTitleFontSelect?.value === "serif" ? "serif" : "sans"
-  if (event?.target === refs.promoTitleColorPicker) {
-    p.title.color = normalizeHexColor(refs.promoTitleColorPicker.value, "#FFFFFF")
-  }
   p.title.align = refs.promoTitleAlignSelect?.value || "left"
   p.title.effect = refs.promoTitleEffectSelect?.value || "soft-shadow"
   p.title.letterSpacing = refs.promoTitleSpacingSelect?.value || "normal"
@@ -7043,20 +7528,7 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
   if (refs.coverTitleSpacingSelect) refs.coverTitleSpacingSelect.value = c.title.letterSpacing || "normal"
 
   const tHex = normalizeHexColor(c.title.color, "#FAF4E4")
-  if (refs.coverTitleColorPicker) refs.coverTitleColorPicker.value = tHex
-  if (refs.coverTitleColorHex) refs.coverTitleColorHex.textContent = tHex
-  renderColorSwatchStrip(refs.coverTitleSwatchBar, tHex, {
-    onSelectHex: (hex) => {
-      c.title.color = hex
-      if (c.subtitles.followTitleColor !== false) {
-        c.subtitles.color = hex
-      }
-      c.highlights.color = hex
-      syncCoverControlsFromState()
-      redrawCoverStage()
-      scheduleWorkspacePersist()
-    },
-  })
+  renderTitleCharColorStudio("cover")
 
   if (refs.coverDualPillEnabled) refs.coverDualPillEnabled.checked = Boolean(c.dualPill?.enabled)
   refs.coverDualPillFields?.classList.toggle("hidden", !c.dualPill?.enabled)
@@ -7220,16 +7692,23 @@ function syncCoverStateFromControls(event) {
   c.eyebrow.enabled = Boolean(refs.coverEyebrowEnabled?.checked)
   c.eyebrow.text = refs.coverEyebrowInput?.value ?? ""
 
-  const prevTitle = c.title.text
+  if (event?.target === refs.coverTitleColorPicker) {
+    applyTitleColorChoice("cover", refs.coverTitleColorPicker.value, { showHud: false })
+    return
+  }
+  const prevTitle = c.title.text || ""
   const prevTitleSize = c.title.fontSize
   const prevSpacing = c.title.letterSpacing
-  c.title.text = refs.coverTitleInput?.value ?? c.title.text
+  const nextTitle = refs.coverTitleInput?.value ?? prevTitle
+  if (nextTitle !== prevTitle) {
+    c.title.charColors = reconcileCharColorsOnTextEdit(prevTitle, c.title.charColors, nextTitle, c.title.color)
+    c.title.text = nextTitle
+    state.coverCharSel.indices.clear()
+    state.coverCharSel.painted = false
+  }
   c.title.fontSize = clampCoverTitleSize(refs.coverTitleSizeNumber?.value ?? c.title.fontSize)
   if (refs.coverTitleSizeRange) refs.coverTitleSizeRange.value = String(c.title.fontSize)
   c.title.fontFamily = refs.coverTitleFontSelect?.value === "sans" ? "sans" : "serif"
-  if (event?.target === refs.coverTitleColorPicker) {
-    c.title.color = normalizeHexColor(refs.coverTitleColorPicker.value, "#FAF4E4")
-  }
   c.title.align = refs.coverTitleAlignSelect?.value || "center"
   c.title.effect = refs.coverTitleEffectSelect?.value || "soft-shadow"
   c.title.letterSpacing = refs.coverTitleSpacingSelect?.value || "normal"
@@ -16824,6 +17303,11 @@ function bindEvents() {
       const res = applyFoolproofTonePreset(state.promo.adjustments, presetKey, { defaultMaskMode: "left" })
       if (res.suggestedTextColor) {
         state.promo.title.color = res.suggestedTextColor
+        state.promo.title.charColors = normalizeCharColors(
+          state.promo.title.text,
+          state.promo.title.charColors,
+          res.suggestedTextColor,
+        )
         if (state.promo.subtitle.followTitleColor !== false) {
           state.promo.subtitle.color = res.suggestedTextColor
         }
@@ -16924,15 +17408,23 @@ function bindEvents() {
     const prevBg = state.promoBackgroundAsset
     state.promo = createDefaultPromoState()
     state.promoBackgroundAsset = prevBg
+    state.promoCharSel.indices.clear()
+    state.promoCharSel.painted = false
     syncPromoControlsFromState()
     redrawPromoStage()
   })
   bindPromoCanvasInteractions()
+  bindTitleCharColorStudioEvents("promo")
 
   // Cover Hero 1200x1600 Interactive Composer Bindings
   ;[refs.coverPresetEditorialBtn, refs.coverPresetShowcaseBtn].forEach((btn) => {
     btn?.addEventListener("click", () => {
+      const prevTitle = state.cover.title?.text || ""
       applyCoverTemplatePreset(state.cover, btn.dataset.coverPreset || "editorial")
+      if ((state.cover.title?.text || "") !== prevTitle) {
+        state.coverCharSel.indices.clear()
+        state.coverCharSel.painted = false
+      }
       syncCoverControlsFromState({ rebuildLists: true })
       redrawCoverStage()
       scheduleWorkspacePersist()
@@ -17027,6 +17519,11 @@ function bindEvents() {
       })
       if (res.suggestedTextColor) {
         state.cover.title.color = res.suggestedTextColor
+        state.cover.title.charColors = normalizeCharColors(
+          state.cover.title.text,
+          state.cover.title.charColors,
+          res.suggestedTextColor,
+        )
         if (state.cover.subtitles.followTitleColor !== false) {
           state.cover.subtitles.color = res.suggestedTextColor
         }
@@ -17130,11 +17627,20 @@ function bindEvents() {
     const currentPreset = state.cover.templateStyle
     state.cover = createDefaultCoverState(currentPreset)
     state.coverBackgroundAsset = prevBg
+    state.coverCharSel.indices.clear()
+    state.coverCharSel.painted = false
     syncCoverControlsFromState({ rebuildLists: true })
     redrawCoverStage()
   })
   renderCoverDynamicLists()
   bindCoverCanvasInteractions()
+  bindTitleCharColorStudioEvents("cover")
+  window.addEventListener("pointerup", () => {
+    state.activeCharTileSweep = null
+  })
+  window.addEventListener("pointercancel", () => {
+    state.activeCharTileSweep = null
+  })
   refs.closeVersionHistoryButton?.addEventListener("click", () => {
     refs.versionHistoryPanel?.classList.add("hidden")
   })

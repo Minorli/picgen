@@ -1,7 +1,7 @@
-export const CURRENT_CLIENT_VERSION = "0.1.88"
+export const CURRENT_CLIENT_VERSION = "0.1.89"
 
 // Existing active users upgrading from versions before `last_seen_version` was tracked
-// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.88 upgrades).
+// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.89 upgrades).
 export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
 
 /**
@@ -11,6 +11,28 @@ export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
  *   but remains browsable anytime in the Account Menu's "更新日志".
  */
 export const RELEASE_NOTES = Object.freeze([
+  Object.freeze({
+    version: "0.1.89",
+    date: "2026-12-09",
+    notable: true,
+    badge: "精修排版",
+    title: "封面首图 & 推广图大标题支持「局部选字单独改色」",
+    cta: Object.freeze({
+      label: "去试试局部选字上色 →",
+      uiMode: "professional",
+      mode: "cover",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "点字即换色",
+        text: "标题下方新增单字点选条：点选或滑动任意几个字（也可直接在输入框划选文字），再点 12 色卡或自由拾色器，即可给关键词单独上亮色（如白字标题里突出琥珀金核心词），不选字则改整行主色。",
+      }),
+      Object.freeze({
+        tag: "改字不丢色",
+        text: "增删修改标题前后文字时，已设好颜色的关键词会自动锚定保留不跑偏，支持一键「恢复主色」或「统一同色」，描边与阴影双通道渲染不串色。",
+      }),
+    ]),
+  }),
   Object.freeze({
     version: "0.1.88",
     date: "2026-12-09",

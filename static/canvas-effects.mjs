@@ -400,64 +400,404 @@ export function drawStyledTextLine(
   y,
   {
     color = "#FFFFFF",
+    charColors = null,
     fontSize = 64,
     effect = "soft-shadow", // "soft-shadow" | "strong-shadow" | "outline" | "none"
     letterSpacing = "normal", // "tight" | "normal" | "wide"
   } = {},
 ) {
   const fillHex = normalizeHexColor(color, "#FFFFFF")
-  const darkText = isDarkTextColor(fillHex)
   const extraPx = resolveLetterSpacingPx(fontSize, letterSpacing)
+  const runs = buildLineColorRuns(text, fillHex, charColors)
 
-  ctx.save()
-  ctx.fillStyle = fillHex
+  if (!runs.length) {
+    return
+  }
 
-  if (effect === "none") {
-    ctx.shadowColor = "transparent"
+  // Fast single-color path when the line uses a uniform color
+  if (runs.length === 1) {
+    const singleHex = runs[0].color
+    const darkText = isDarkTextColor(singleHex)
+
+    ctx.save()
+    ctx.fillStyle = singleHex
+
+    if (effect === "none") {
+      ctx.shadowColor = "transparent"
+      fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
+      ctx.restore()
+      return
+    }
+
+    if (effect === "outline") {
+      ctx.lineJoin = "round"
+      ctx.miterLimit = 2
+      ctx.lineWidth = Math.max(2.6, Math.round(fontSize * 0.065 * 10) / 10)
+      ctx.strokeStyle = darkText ? "rgba(255, 255, 255, 0.92)" : "rgba(12, 18, 26, 0.86)"
+      ctx.shadowColor = darkText ? "rgba(255, 255, 255, 0.45)" : "rgba(0, 0, 0, 0.45)"
+      ctx.shadowBlur = Math.max(6, Math.round(fontSize * 0.14))
+      ctx.shadowOffsetY = 2
+      fillOrStrokeTrackedText(ctx, "stroke", text, x, y, extraPx)
+      ctx.shadowColor = "transparent"
+      fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
+      ctx.restore()
+      return
+    }
+
+    if (effect === "strong-shadow") {
+      ctx.shadowColor = darkText ? "rgba(255, 255, 255, 0.85)" : "rgba(4, 10, 18, 0.68)"
+      ctx.shadowBlur = Math.max(18, Math.round(fontSize * 0.28))
+      ctx.shadowOffsetX = 0
+      ctx.shadowOffsetY = Math.max(3, Math.round(fontSize * 0.05))
+      fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
+
+      ctx.shadowColor = darkText ? "rgba(255, 255, 255, 0.92)" : "rgba(4, 10, 18, 0.78)"
+      ctx.shadowBlur = Math.max(5, Math.round(fontSize * 0.07))
+      ctx.shadowOffsetY = 2
+      fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
+      ctx.restore()
+      return
+    }
+
+    ctx.shadowColor = darkText ? "rgba(255, 255, 255, 0.68)" : "rgba(6, 12, 20, 0.46)"
+    ctx.shadowBlur = Math.max(10, Math.round(fontSize * 0.16))
+    ctx.shadowOffsetX = 0
+    ctx.shadowOffsetY = Math.max(2, Math.round(fontSize * 0.03))
     fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
     ctx.restore()
     return
   }
 
+  // Multi-color PS Two-Pass Renderer:
+  // 1) Precompute kerning-preserving X offsets for every color run so total width matches measureStyledTextWidth 1:1.
+  // 2) Pass 1 draws shadows/outlines for all runs underneath; Pass 2 draws crisp foreground fills on top so neighboring shadows/strokes never bleed over adjacent glyphs.
+  const allChars = Array.from(String(text || ""))
+  let trackedCursorX = x
+  const positionedRuns = runs.map((run) => {
+    let runX = x
+    if (extraPx === 0) {
+      const prefix = allChars.slice(0, run.startIndex).join("")
+      runX = x + (prefix ? ctx.measureText(prefix).width : 0)
+    } else {
+      runX = trackedCursorX
+      for (const ch of run.chars) {
+        trackedCursorX += ctx.measureText(ch).width + extraPx
+      }
+    }
+    return {
+      ...run,
+      x: runX,
+      darkText: isDarkTextColor(run.color),
+    }
+  })
+
+  ctx.save()
+
+  // Pass 1: Underlay shadow / outline stroke across all runs
   if (effect === "outline") {
-    // PS Stroke + gentle ambient lift: cuts cleanly through any busy or half-light/half-dark background
     ctx.lineJoin = "round"
     ctx.miterLimit = 2
     ctx.lineWidth = Math.max(2.6, Math.round(fontSize * 0.065 * 10) / 10)
-    ctx.strokeStyle = darkText ? "rgba(255, 255, 255, 0.92)" : "rgba(12, 18, 26, 0.86)"
-    ctx.shadowColor = darkText ? "rgba(255, 255, 255, 0.45)" : "rgba(0, 0, 0, 0.45)"
-    ctx.shadowBlur = Math.max(6, Math.round(fontSize * 0.14))
-    ctx.shadowOffsetY = 2
-    fillOrStrokeTrackedText(ctx, "stroke", text, x, y, extraPx)
-    ctx.shadowColor = "transparent"
-    fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
-    ctx.restore()
-    return
+    for (const run of positionedRuns) {
+      ctx.strokeStyle = run.darkText ? "rgba(255, 255, 255, 0.92)" : "rgba(12, 18, 26, 0.86)"
+      ctx.shadowColor = run.darkText ? "rgba(255, 255, 255, 0.45)" : "rgba(0, 0, 0, 0.45)"
+      ctx.shadowBlur = Math.max(6, Math.round(fontSize * 0.14))
+      ctx.shadowOffsetX = 0
+      ctx.shadowOffsetY = 2
+      fillOrStrokeTrackedText(ctx, "stroke", run.text, run.x, y, extraPx)
+    }
+  } else if (effect === "strong-shadow") {
+    for (const run of positionedRuns) {
+      ctx.fillStyle = run.color
+      ctx.shadowColor = run.darkText ? "rgba(255, 255, 255, 0.85)" : "rgba(4, 10, 18, 0.68)"
+      ctx.shadowBlur = Math.max(18, Math.round(fontSize * 0.28))
+      ctx.shadowOffsetX = 0
+      ctx.shadowOffsetY = Math.max(3, Math.round(fontSize * 0.05))
+      fillOrStrokeTrackedText(ctx, "fill", run.text, run.x, y, extraPx)
+
+      ctx.shadowColor = run.darkText ? "rgba(255, 255, 255, 0.92)" : "rgba(4, 10, 18, 0.78)"
+      ctx.shadowBlur = Math.max(5, Math.round(fontSize * 0.07))
+      ctx.shadowOffsetY = 2
+      fillOrStrokeTrackedText(ctx, "fill", run.text, run.x, y, extraPx)
+    }
+  } else if (effect !== "none") {
+    for (const run of positionedRuns) {
+      ctx.fillStyle = run.color
+      ctx.shadowColor = run.darkText ? "rgba(255, 255, 255, 0.68)" : "rgba(6, 12, 20, 0.46)"
+      ctx.shadowBlur = Math.max(10, Math.round(fontSize * 0.16))
+      ctx.shadowOffsetX = 0
+      ctx.shadowOffsetY = Math.max(2, Math.round(fontSize * 0.03))
+      fillOrStrokeTrackedText(ctx, "fill", run.text, run.x, y, extraPx)
+    }
   }
 
-  if (effect === "strong-shadow") {
-    // PS double-pass depth shadow: wide atmospheric cushion + crisp contact shadow
-    ctx.shadowColor = darkText ? "rgba(255, 255, 255, 0.85)" : "rgba(4, 10, 18, 0.68)"
-    ctx.shadowBlur = Math.max(18, Math.round(fontSize * 0.28))
-    ctx.shadowOffsetX = 0
-    ctx.shadowOffsetY = Math.max(3, Math.round(fontSize * 0.05))
-    fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
-
-    ctx.shadowColor = darkText ? "rgba(255, 255, 255, 0.92)" : "rgba(4, 10, 18, 0.78)"
-    ctx.shadowBlur = Math.max(5, Math.round(fontSize * 0.07))
-    ctx.shadowOffsetY = 2
-    fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
-    ctx.restore()
-    return
-  }
-
-  // Default: "soft-shadow"
-  ctx.shadowColor = darkText ? "rgba(255, 255, 255, 0.68)" : "rgba(6, 12, 20, 0.46)"
-  ctx.shadowBlur = Math.max(10, Math.round(fontSize * 0.16))
+  // Pass 2: Clean crisp foreground glyph fill across all runs
+  ctx.shadowColor = "transparent"
+  ctx.shadowBlur = 0
   ctx.shadowOffsetX = 0
-  ctx.shadowOffsetY = Math.max(2, Math.round(fontSize * 0.03))
-  fillOrStrokeTrackedText(ctx, "fill", text, x, y, extraPx)
+  ctx.shadowOffsetY = 0
+  for (const run of positionedRuns) {
+    ctx.fillStyle = run.color
+    fillOrStrokeTrackedText(ctx, "fill", run.text, run.x, y, extraPx)
+  }
+
   ctx.restore()
+}
+
+export function normalizeTextNewlines(text) {
+  return String(text || "").replace(/\r\n?/g, "\n")
+}
+
+export function toCodePointChars(text) {
+  return Array.from(normalizeTextNewlines(text))
+}
+
+export function normalizeCharColors(text, charColors, baseColor = null) {
+  const chars = toCodePointChars(text)
+  const baseHex = baseColor ? normalizeHexColor(baseColor, "") : ""
+  const src = Array.isArray(charColors)
+    ? charColors
+    : charColors && typeof charColors === "object"
+      ? charColors
+      : null
+  return chars.map((ch, idx) => {
+    if (!src || /\s/.test(ch)) {
+      return null
+    }
+    const hex = normalizeHexColor(src[idx], "")
+    if (!hex || (baseHex && hex === baseHex)) {
+      return null
+    }
+    return hex
+  })
+}
+
+export function hasCustomCharColors(text, charColors, baseColor = null) {
+  return normalizeCharColors(text, charColors, baseColor).some(Boolean)
+}
+
+export function applyColorToCharIndices(text, charColors, indices, hexColor, baseColor = null) {
+  const next = normalizeCharColors(text, charColors, baseColor)
+  const chars = toCodePointChars(text)
+  const baseHex = baseColor ? normalizeHexColor(baseColor, "") : ""
+  const paintedHex = hexColor ? normalizeHexColor(hexColor, "") : ""
+  const resolved = !paintedHex || (baseHex && paintedHex === baseHex) ? null : paintedHex
+
+  for (const rawIdx of indices || []) {
+    const idx = Number(rawIdx)
+    if (Number.isInteger(idx) && idx >= 0 && idx < chars.length && !/\s/.test(chars[idx])) {
+      next[idx] = resolved
+    }
+  }
+  return next
+}
+
+export function reconcileCharColorsOnTextEdit(oldText, oldCharColors, newText, baseColor = null) {
+  const oldChars = toCodePointChars(oldText)
+  const newChars = toCodePointChars(newText)
+  const prev = normalizeCharColors(oldText, oldCharColors, baseColor)
+
+  if (!newChars.length) {
+    return []
+  }
+  if (!prev.some(Boolean)) {
+    return new Array(newChars.length).fill(null)
+  }
+  if (
+    oldChars.length === newChars.length &&
+    oldChars.every((ch, idx) => ch === newChars[idx])
+  ) {
+    return prev
+  }
+
+  let prefixLen = 0
+  const maxPrefix = Math.min(oldChars.length, newChars.length)
+  while (prefixLen < maxPrefix && oldChars[prefixLen] === newChars[prefixLen]) {
+    prefixLen += 1
+  }
+
+  let suffixLen = 0
+  const maxSuffix = Math.min(oldChars.length - prefixLen, newChars.length - prefixLen)
+  while (
+    suffixLen < maxSuffix &&
+    oldChars[oldChars.length - 1 - suffixLen] === newChars[newChars.length - 1 - suffixLen]
+  ) {
+    suffixLen += 1
+  }
+
+  const next = new Array(newChars.length).fill(null)
+  for (let i = 0; i < prefixLen; i += 1) {
+    next[i] = prev[i]
+  }
+  for (let i = 0; i < suffixLen; i += 1) {
+    next[newChars.length - 1 - i] = prev[oldChars.length - 1 - i]
+  }
+
+  // Determine whether replaced/inserted middle span sits inside a uniform custom-colored phrase (e.g. "13年" -> "14年")
+  const deletedColors = []
+  for (let i = prefixLen; i < oldChars.length - suffixLen; i += 1) {
+    if (!/\s/.test(oldChars[i])) {
+      deletedColors.push(prev[i])
+    }
+  }
+  let inheritedMidColor = null
+  if (deletedColors.length > 0) {
+    const first = deletedColors[0]
+    if (first && deletedColors.every((c) => c === first)) {
+      inheritedMidColor = first
+    }
+  } else if (
+    prefixLen > 0 &&
+    suffixLen > 0 &&
+    prev[prefixLen - 1] &&
+    prev[prefixLen - 1] === prev[oldChars.length - suffixLen]
+  ) {
+    inheritedMidColor = prev[prefixLen - 1]
+  }
+
+  if (inheritedMidColor) {
+    for (let i = prefixLen; i < newChars.length - suffixLen; i += 1) {
+      if (!/\s/.test(newChars[i])) {
+        next[i] = inheritedMidColor
+      }
+    }
+  }
+
+  return normalizeCharColors(newText, next, baseColor)
+}
+
+export function utf16SelectionToCodePointIndices(text, selectionStart, selectionEnd) {
+  const raw = String(text || "")
+  const start = Math.max(0, Math.min(raw.length, Number(selectionStart) || 0))
+  const end = Math.max(start, Math.min(raw.length, Number(selectionEnd) || 0))
+  if (end <= start) {
+    return []
+  }
+
+  // Map UTF-16 textarea offsets to normalized ("\r\n" -> "\n") code-point indices
+  const indices = []
+  let utf16Pos = 0
+  let cpIdx = 0
+  for (let i = 0; i < raw.length; ) {
+    if (raw[i] === "\r" && raw[i + 1] === "\n") {
+      if (utf16Pos >= start && utf16Pos < end) {
+        // Newline is whitespace; ignore in selectable indices
+      }
+      i += 2
+      utf16Pos += 2
+      cpIdx += 1
+      continue
+    }
+    const code = raw.codePointAt(i)
+    const ch = String.fromCodePoint(code)
+    const step = ch.length
+    const normalizedCh = ch === "\r" ? "\n" : ch
+    if (utf16Pos < end && utf16Pos + step > start && !/\s/.test(normalizedCh)) {
+      indices.push(cpIdx)
+    }
+    i += step
+    utf16Pos += step
+    cpIdx += 1
+  }
+  return indices
+}
+
+export function splitStyledTextLines(
+  text,
+  charColors = null,
+  { trimMode = "both", dropEmpty = true, keepSingleEmpty = false } = {},
+) {
+  const chars = toCodePointChars(text)
+  const normColors = normalizeCharColors(text, charColors)
+
+  const rawLines = []
+  let curChars = []
+  let curColors = []
+  for (let i = 0; i < chars.length; i += 1) {
+    if (chars[i] === "\n") {
+      rawLines.push({ chars: curChars, colors: curColors })
+      curChars = []
+      curColors = []
+    } else {
+      curChars.push(chars[i])
+      curColors.push(normColors[i])
+    }
+  }
+  rawLines.push({ chars: curChars, colors: curColors })
+
+  const trimmed = rawLines.map(({ chars: lc, colors: lcol }) => {
+    let s = 0
+    let e = lc.length
+    if (trimMode === "both" || trimMode === "start") {
+      while (s < e && /\s/.test(lc[s])) {
+        s += 1
+      }
+    }
+    if (trimMode === "both" || trimMode === "end") {
+      while (e > s && /\s/.test(lc[e - 1])) {
+        e -= 1
+      }
+    }
+    return {
+      text: lc.slice(s, e).join(""),
+      charColors: lcol.slice(s, e),
+    }
+  })
+
+  if (!dropEmpty) {
+    return trimmed
+  }
+  const nonEmpty = trimmed.filter((item) => item.text.length > 0)
+  if (!nonEmpty.length && keepSingleEmpty) {
+    return [{ text: "", charColors: [] }]
+  }
+  return nonEmpty
+}
+
+export function buildLineColorRuns(text, baseColor = "#FFFFFF", lineCharColors = null) {
+  const chars = Array.from(String(text || ""))
+  if (!chars.length) {
+    return []
+  }
+  const baseHex = normalizeHexColor(baseColor, "#FFFFFF")
+  const runs = []
+  let curColor = null
+  let curChars = []
+  let curStart = 0
+
+  chars.forEach((ch, idx) => {
+    const rawOverride = Array.isArray(lineCharColors) ? lineCharColors[idx] : null
+    const resolved = /\s/.test(ch)
+      ? curColor || baseHex
+      : normalizeHexColor(rawOverride, baseHex)
+    if (curColor === null) {
+      curColor = resolved
+      curChars = [ch]
+      curStart = idx
+    } else if (resolved === curColor) {
+      curChars.push(ch)
+    } else {
+      runs.push({
+        text: curChars.join(""),
+        chars: curChars,
+        startIndex: curStart,
+        color: curColor,
+      })
+      curColor = resolved
+      curChars = [ch]
+      curStart = idx
+    }
+  })
+
+  if (curChars.length) {
+    runs.push({
+      text: curChars.join(""),
+      chars: curChars,
+      startIndex: curStart,
+      color: curColor || baseHex,
+    })
+  }
+  return runs
 }
 
 export function recommendSmartTextColorForRegion(ctx, canvasWidth, canvasHeight, regionBox) {
