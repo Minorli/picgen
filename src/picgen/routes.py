@@ -17,6 +17,8 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
+from io import BytesIO
+from itertools import zip_longest
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
@@ -25,6 +27,7 @@ import anyio
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi import Path as FastAPIPath
 from fastapi.responses import FileResponse, JSONResponse
+from PIL import Image, ImageOps
 
 from . import __version__
 from .auth import (
@@ -2481,6 +2484,263 @@ async def handle_promo_generate_background(
     )
 
 
+def _collect_composer_state_strings(composer_state: dict[str, Any] | None) -> list[str]:
+    if not isinstance(composer_state, dict):
+        return []
+    collected: list[str] = []
+    seen: set[str] = set()
+
+    def _add(raw: Any) -> None:
+        if not isinstance(raw, str):
+            return
+        cleaned = raw.strip()
+        if not cleaned or cleaned in seen:
+            return
+        lowered = cleaned.lower()
+        if lowered.startswith(("data:", "/outputs/", "files/outputs/", "/files/outputs/")):
+            return
+        seen.add(cleaned)
+        collected.append(cleaned)
+
+    for section_key in ("title", "subtitle", "eyebrow", "cta"):
+        section = composer_state.get(section_key)
+        if isinstance(section, dict):
+            _add(section.get("text"))
+        elif isinstance(section, str):
+            _add(section)
+
+    subtitles = composer_state.get("subtitles")
+    if isinstance(subtitles, dict):
+        rows = subtitles.get("rows")
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    _add(row.get("text"))
+                elif isinstance(row, str):
+                    _add(row)
+
+    dual_pill = composer_state.get("dualPill")
+    if isinstance(dual_pill, dict):
+        _add(dual_pill.get("leftText"))
+        _add(dual_pill.get("rightText"))
+
+    highlights = composer_state.get("highlights")
+    if isinstance(highlights, dict):
+        _add(highlights.get("badgeText"))
+        items = highlights.get("items")
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, str):
+                    _add(item)
+                elif isinstance(item, dict):
+                    _add(item.get("text"))
+                    _add(item.get("title"))
+        cards = highlights.get("cards")
+        if isinstance(cards, list):
+            for card in cards:
+                if isinstance(card, dict):
+                    _add(card.get("title"))
+                    _add(card.get("desc"))
+
+    price = composer_state.get("price")
+    if isinstance(price, dict):
+        _add(price.get("topTag"))
+        _add(price.get("bottomTag"))
+        _add(price.get("amount"))
+
+    badge = composer_state.get("badge")
+    if isinstance(badge, dict):
+        _add(badge.get("customText"))
+        _add(badge.get("text"))
+
+    sticker = composer_state.get("sticker")
+    if isinstance(sticker, dict):
+        _add(sticker.get("caption"))
+        _add(sticker.get("text"))
+
+    def _walk_extra(node: Any, depth: int = 0) -> None:
+        if depth > 16:
+            return
+        if isinstance(node, str):
+            _add(node)
+        elif isinstance(node, dict):
+            for val in node.values():
+                _walk_extra(val, depth + 1)
+        elif isinstance(node, list):
+            for item in node:
+                _walk_extra(item, depth + 1)
+
+    _walk_extra(composer_state)
+    return collected
+
+
+def _clean_composer_existing_output_url(raw_url: str) -> str:
+    cleaned = (raw_url or "").strip()
+    if not cleaned or "\\" in cleaned or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        return ""
+    split = urlsplit(cleaned)
+    if split.scheme or split.netloc or split.query or split.fragment:
+        return ""
+    if not cleaned.startswith(("/outputs/", "files/outputs/", "/files/outputs/")):
+        return ""
+    parts = Path(cleaned.lstrip("/")).parts
+    if ".." in parts or len(parts) < 2:
+        return ""
+    return cleaned
+
+
+def _persist_clean_composer_asset_url(
+    raw_url: str,
+    raw_data_url: str,
+    *,
+    mode: str,
+    suffix: str,
+    settings: Settings,
+) -> str:
+    existing_url = _clean_composer_existing_output_url(raw_url)
+    if existing_url:
+        return existing_url
+
+    trimmed_data = (raw_data_url or "").strip()
+    if not trimmed_data.lower().startswith("data:image/"):
+        return ""
+
+    raw_bytes = decode_base64_blob(trimmed_data)
+    try:
+        with Image.open(BytesIO(raw_bytes)) as src:
+            src_w, src_h = src.size
+            if src_w <= 0 or src_h <= 0 or src_w * src_h > 36_000_000:
+                raise ValueError("composer asset dimensions out of range")
+            transposed = ImageOps.exif_transpose(src)
+            max_dim = max(transposed.width, transposed.height)
+            if max_dim > 2048:
+                scale = 2048.0 / max_dim
+                target_size = (
+                    max(1, round(transposed.width * scale)),
+                    max(1, round(transposed.height * scale)),
+                )
+                transposed = transposed.resize(target_size, Image.Resampling.LANCZOS)
+
+            has_transparency = False
+            rgba: Image.Image | None = None
+            if transposed.mode in ("RGBA", "LA") or (
+                transposed.mode == "P" and "transparency" in transposed.info
+            ):
+                rgba = transposed.convert("RGBA")
+                alpha_extrema = rgba.getchannel("A").getextrema()
+                alpha_min = alpha_extrema[0]
+                has_transparency = isinstance(alpha_min, (int, float)) and alpha_min < 255
+
+            preserve_rgba = (suffix.startswith("sticker") or suffix.startswith("extra")) and has_transparency
+            out_buf = BytesIO()
+            if preserve_rgba and rgba is not None:
+                rgba.save(out_buf, format="PNG", compress_level=6)
+                encoded_bytes = out_buf.getvalue()
+                mime = "image/png"
+            else:
+                if rgba is not None:
+                    flat = Image.new("RGB", rgba.size, (255, 255, 255))
+                    flat.paste(rgba, mask=rgba.getchannel("A"))
+                    rgb = flat
+                else:
+                    rgb = transposed.convert("RGB")
+                rgb.save(out_buf, format="JPEG", quality=91, optimize=True)
+                encoded_bytes = out_buf.getvalue()
+                mime = "image/jpeg"
+    except APIError:
+        raise
+    except Exception as exc:
+        raise APIError(
+            HTTPStatus.BAD_REQUEST,
+            "排版底图或贴纸素材无效，无法解码为有效图片",
+            code="invalid_image",
+        ) from exc
+
+    saved_asset = save_derived_output_image(
+        data_dir=settings.data_dir,
+        outputs_dir=settings.outputs_dir,
+        source_image_path="",
+        mode=mode,
+        image_bytes=encoded_bytes,
+        image_mime=mime,
+        metadata={"mode": mode, "asset_role": suffix},
+        suffix=suffix,
+    )
+    return str(saved_asset["saved_image_url"])
+
+
+def _persist_composer_assets_bundle(
+    *,
+    background_image_url: str,
+    background_data_url: str,
+    extra_bg_urls: list[str],
+    extra_bg_data_urls: list[str],
+    mode: str,
+    settings: Settings,
+) -> tuple[str, list[str]]:
+    composer_bg_url = _persist_clean_composer_asset_url(
+        background_image_url,
+        background_data_url,
+        mode=mode,
+        suffix="bg",
+        settings=settings,
+    )
+    composer_extra_bg_urls: list[str] = []
+    for idx, (slot_url, slot_data_url) in enumerate(
+        zip_longest(extra_bg_urls, extra_bg_data_urls, fillvalue="")
+    ):
+        slot_suffix = (
+            f"sticker-{idx}"
+            if slot_data_url.lstrip().lower().startswith("data:image/png")
+            else f"extra-{idx}"
+        )
+        composer_extra_bg_urls.append(
+            _persist_clean_composer_asset_url(
+                slot_url,
+                slot_data_url,
+                mode=mode,
+                suffix=slot_suffix,
+                settings=settings,
+            )
+        )
+    return composer_bg_url, composer_extra_bg_urls
+
+
+def _can_user_access_composer_asset_output(
+    auth_store: AuthStore,
+    *,
+    user_id: int,
+    relative_path: str,
+) -> bool:
+    clean_rel = relative_path.lstrip("/")
+    if not clean_rel:
+        return False
+    candidates = {
+        clean_rel,
+        f"/{clean_rel}",
+        f"files/{clean_rel}",
+        f"/files/{clean_rel}",
+    }
+    items = auth_store.list_gallery_items(
+        viewer_user_id=user_id,
+        target_user_id=user_id,
+        limit=500,
+    )
+    for item in items:
+        meta = item.get("metadata")
+        if not isinstance(meta, dict):
+            continue
+        bg_url = str(meta.get("composer_bg_url") or "").strip()
+        if bg_url and bg_url in candidates:
+            return True
+        extra_urls = meta.get("composer_extra_bg_urls")
+        if isinstance(extra_urls, list) and any(
+            str(u or "").strip() in candidates for u in extra_urls
+        ):
+            return True
+    return False
+
+
 async def handle_promo_save(
     body: Any,
     settings: Settings,
@@ -2491,7 +2751,12 @@ async def handle_promo_save(
         raise APIError(HTTPStatus.UNAUTHORIZED, "请先登录", code="unauthorized")
     payload = _ensure_dict(body)
     parsed = _validate_request(PromoSaveRequest, payload)
-    _ensure_no_restricted_destination_text(parsed.title, parsed.subtitle, parsed.cta_text)
+    _ensure_no_restricted_destination_text(
+        parsed.title,
+        parsed.subtitle,
+        parsed.cta_text,
+        *_collect_composer_state_strings(parsed.composer_state),
+    )
 
     raw_bytes = decode_base64_blob(parsed.image_data_url)
     try:
@@ -2502,6 +2767,23 @@ async def handle_promo_save(
             "推广图图像数据无效，无法编码为 1280x720 JPG",
             code="invalid_image",
         ) from exc
+
+    composer_bg_url, composer_extra_bg_urls = await anyio.to_thread.run_sync(
+        lambda: _persist_composer_assets_bundle(
+            background_image_url=parsed.background_image_url,
+            background_data_url=parsed.background_data_url,
+            extra_bg_urls=parsed.extra_bg_urls,
+            extra_bg_data_urls=parsed.extra_bg_data_urls,
+            mode="promo",
+            settings=settings,
+        )
+    )
+    composer_recipe_fields: dict[str, Any] = {
+        "composer_kind": "promo",
+        "composer_state": parsed.composer_state,
+        "composer_bg_url": composer_bg_url,
+        "composer_extra_bg_urls": composer_extra_bg_urls,
+    }
 
     summary_title = (
         " · ".join(part for part in (parsed.title.replace("\n", " "), parsed.subtitle) if part.strip())[:180]
@@ -2533,6 +2815,7 @@ async def handle_promo_save(
             "promo_title": parsed.title,
             "promo_subtitle": parsed.subtitle,
             "promo_cta": parsed.cta_text,
+            **composer_recipe_fields,
             **_user_metadata(user),
         },
         extra={
@@ -2545,6 +2828,7 @@ async def handle_promo_save(
             "logo_requested": True,
             "logo_overlay_applied": True,
             "promo_stage": "final_composed",
+            **composer_recipe_fields,
             **jpg_meta,
             **({"user": user.public_dict()} if user else {}),
         },
@@ -2659,6 +2943,7 @@ async def handle_cover_save(
         parsed.subtitle_summary,
         parsed.highlights_summary,
         parsed.price_text,
+        *_collect_composer_state_strings(parsed.composer_state),
     )
 
     raw_bytes = decode_base64_blob(parsed.image_data_url)
@@ -2670,6 +2955,23 @@ async def handle_cover_save(
             "封面首图图像数据无效，无法编码为 1200x1600 JPG",
             code="invalid_image",
         ) from exc
+
+    composer_bg_url, composer_extra_bg_urls = await anyio.to_thread.run_sync(
+        lambda: _persist_composer_assets_bundle(
+            background_image_url=parsed.background_image_url,
+            background_data_url=parsed.background_data_url,
+            extra_bg_urls=parsed.extra_bg_urls,
+            extra_bg_data_urls=parsed.extra_bg_data_urls,
+            mode="cover",
+            settings=settings,
+        )
+    )
+    composer_recipe_fields: dict[str, Any] = {
+        "composer_kind": "cover",
+        "composer_state": parsed.composer_state,
+        "composer_bg_url": composer_bg_url,
+        "composer_extra_bg_urls": composer_extra_bg_urls,
+    }
 
     formatted_id = normalize_cover_product_id(parsed.product_id)
     summary_parts = [
@@ -2711,6 +3013,7 @@ async def handle_cover_save(
             "cover_highlights_summary": parsed.highlights_summary,
             "cover_price_text": parsed.price_text,
             "cover_template_style": parsed.template_style,
+            **composer_recipe_fields,
             **_user_metadata(user),
         },
         extra={
@@ -2724,6 +3027,7 @@ async def handle_cover_save(
             "logo_overlay_applied": True,
             "cover_stage": "final_composed",
             "cover_product_id": formatted_id,
+            **composer_recipe_fields,
             **jpg_meta,
             **({"user": user.public_dict()} if user else {}),
         },
@@ -2834,11 +3138,18 @@ def create_router() -> APIRouter:
             if user is None:  # pragma: no cover - require_current_user enforces this
                 raise APIError(HTTPStatus.NOT_FOUND, "文件不存在", code="not_found")
             authorized = await anyio.to_thread.run_sync(
-                lambda: auth_store.can_user_access_output(
-                    user_id=user.id,
-                    is_admin=user.is_admin,
-                    relative_path=relative_path,
-                    absolute_path=target_path,
+                lambda: (
+                    auth_store.can_user_access_output(
+                        user_id=user.id,
+                        is_admin=user.is_admin,
+                        relative_path=relative_path,
+                        absolute_path=target_path,
+                    )
+                    or _can_user_access_composer_asset_output(
+                        auth_store,
+                        user_id=user.id,
+                        relative_path=relative_path,
+                    )
                 )
             )
             if not authorized:

@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.89"
+} from "./logo-placement.mjs?v=0.1.90"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.89"
+} from "./brand-designer.mjs?v=0.1.90"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.89"
+} from "./responses-settings.mjs?v=0.1.90"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.89"
+} from "./url-safety.mjs?v=0.1.90"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.89"
+} from "./simple-preview.mjs?v=0.1.90"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.89"
+} from "./admin-console.mjs?v=0.1.90"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,23 +48,48 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.89"
+} from "./global-templates.mjs?v=0.1.90"
 import {
+  CHAR_DECO_PRESETS,
+  CHAR_SCALE_PRESETS,
   DESIGNER_TEXT_SWATCHES,
   applyColorToCharIndices,
+  applyDecoToCharIndices,
   applyFoolproofTonePreset,
+  applyScaleToCharIndices,
   createDefaultImageAdjustments,
   hasCustomCharColors,
+  hasCustomCharDecos,
+  hasCustomCharScales,
   isDarkTextColor,
   normalizeCharColors,
+  normalizeCharDecos,
+  normalizeCharScales,
   normalizeHexColor,
+  recommendMultiZoneTextColors,
   recommendSmartTextColorForRegion,
+  reconcileAllCharStylesOnTextEdit,
   reconcileCharColorsOnTextEdit,
   toCodePointChars,
   utf16SelectionToCodePointIndices,
-} from "./canvas-effects.mjs?v=0.1.89"
+} from "./canvas-effects.mjs?v=0.1.90"
+import {
+  COLLAGE_LAYOUTS,
+  MARKETING_BADGES,
+  MULTI_SPEC_PRESETS,
+  RESTRICTED_DESTINATION_ERROR,
+  applyComplianceReplacement,
+  auditTextLayersContrast,
+  computeWcagContrastRatio,
+  convertCoverToPromoState,
+  convertPromoToCoverState,
+  createComposerHistoryStack,
+  parseTravelCopyToFields,
+  scanTravelCompliance,
+} from "./composer-enhancements.mjs?v=0.1.90"
 import {
   PROMO_BG_ZOOM,
+  PROMO_FONT_FAMILIES,
   PROMO_LOGO_VARIANTS,
   PROMO_SPEC,
   clampBgZoom,
@@ -81,10 +106,12 @@ import {
   exportPromoCanvasToJpegUnder500KB,
   hitTestPromoLayer,
   measurePromoLayers,
+  normalizePromoFontKey,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.89"
+} from "./promo-composer.mjs?v=0.1.90"
 import {
   COVER_BG_ZOOM,
+  COVER_FONT_FAMILIES,
   COVER_SPEC,
   applyCoverTemplatePreset,
   clampCoverBgZoom,
@@ -99,18 +126,21 @@ import {
   createDefaultCoverState,
   exportCoverCanvasToJpeg,
   exportCoverCanvasToPng,
+  exportCoverToMultiSpecJpeg,
   formatCoverProductId,
   hitTestCoverLayer,
   measureCoverLayers,
+  normalizeCoverFontKey,
   renderCoverCanvas,
-} from "./cover-composer.mjs?v=0.1.89"
+  resolveCoverHighlightsColor,
+} from "./cover-composer.mjs?v=0.1.90"
 import {
   CURRENT_CLIENT_VERSION,
   RELEASE_NOTES,
   detectNewerServerVersion,
   normalizeVersion,
   resolveUnreadReleasePlan,
-} from "./release-notes.mjs?v=0.1.89"
+} from "./release-notes.mjs?v=0.1.90"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -362,6 +392,8 @@ function getAllModalElements() {
     refs.bugReportModal,
     refs.releaseNotesModal,
     refs.promptConfirmModal,
+    refs.inpaintBrushModal,
+    refs.composerGalleryPickerModal,
   ].filter(Boolean)
 }
 
@@ -848,7 +880,12 @@ const state = {
   promoDrag: null,
   promoSnapGuides: [],
   promoEstimateTimer: null,
+  promoPreflightTimer: null,
   promoCharSel: { indices: new Set(), painted: false, source: "tiles" },
+  promoHistory: createComposerHistoryStack(30),
+  promoBgHistory: [],
+  promoExtraBgAssets: [null, null],
+  promoStickerAsset: null,
   cover: createDefaultCoverState(),
   coverSourceTab: "ai",
   coverBackgroundAsset: null,
@@ -856,8 +893,25 @@ const state = {
   coverDrag: null,
   coverSnapGuides: [],
   coverEstimateTimer: null,
+  coverPreflightTimer: null,
   coverHudTimer: null,
   coverCharSel: { indices: new Set(), painted: false, source: "tiles" },
+  coverHistory: createComposerHistoryStack(30),
+  coverBgHistory: [],
+  coverExtraBgAssets: [null, null],
+  coverStickerAsset: null,
+  suppressComposerHistoryRecord: false,
+  lastComposerCoalesceKey: "",
+  activeGalleryItemRecord: null,
+  galleryPickerTarget: null,
+  inpaintBrush: {
+    open: false,
+    origin: "edit",
+    sourceAsset: null,
+    strokes: [],
+    currentStroke: null,
+    brushSize: 42,
+  },
   activeCharTileSweep: null,
 }
 
@@ -1073,6 +1127,28 @@ const refs = {
   coverEyebrowEnabled: document.querySelector("#coverEyebrowEnabled"),
   coverEyebrowInput: document.querySelector("#coverEyebrowInput"),
   coverSmartColorBtn: document.querySelector("#coverSmartColorBtn"),
+  simpleOpenCoverCard: document.querySelector("#simpleOpenCoverCard"),
+  simpleOpenPromoCard: document.querySelector("#simpleOpenPromoCard"),
+  openEditBrushModalBtn: document.querySelector("#openEditBrushModalBtn"),
+  coverQuickSyncToPromoBtn: document.querySelector("#coverQuickSyncToPromoBtn"),
+  coverSmartPasteDetails: document.querySelector("#coverSmartPasteDetails"),
+  coverSmartPasteInput: document.querySelector("#coverSmartPasteInput"),
+  coverSmartPasteApplyBtn: document.querySelector("#coverSmartPasteApplyBtn"),
+  coverSmartPasteSampleBtn: document.querySelector("#coverSmartPasteSampleBtn"),
+  coverPickGalleryBgBtn: document.querySelector("#coverPickGalleryBgBtn"),
+  coverOpenBrushCleanBtn: document.querySelector("#coverOpenBrushCleanBtn"),
+  coverBgHistoryStrip: document.querySelector("#coverBgHistoryStrip"),
+  coverCollageLayoutBtns: Array.from(document.querySelectorAll("[data-cover-collage]")),
+  coverCollageSlotsBox: document.querySelector("#coverCollageSlotsBox"),
+  coverCollageSlot3Card: document.querySelector("#coverCollageSlot3Card"),
+  coverCollageSlot2Input: document.querySelector("#coverCollageSlot2Input"),
+  coverCollageSlot2UploadBtn: document.querySelector("#coverCollageSlot2UploadBtn"),
+  coverCollageSlot2GalleryBtn: document.querySelector("#coverCollageSlot2GalleryBtn"),
+  coverCollageSlot2ClearBtn: document.querySelector("#coverCollageSlot2ClearBtn"),
+  coverCollageSlot3Input: document.querySelector("#coverCollageSlot3Input"),
+  coverCollageSlot3UploadBtn: document.querySelector("#coverCollageSlot3UploadBtn"),
+  coverCollageSlot3GalleryBtn: document.querySelector("#coverCollageSlot3GalleryBtn"),
+  coverCollageSlot3ClearBtn: document.querySelector("#coverCollageSlot3ClearBtn"),
   coverTitleInput: document.querySelector("#coverTitleInput"),
   coverTitleCharBox: document.querySelector("#coverTitleCharBox"),
   coverTitleCharHint: document.querySelector("#coverTitleCharHint"),
@@ -1080,6 +1156,9 @@ const refs = {
   coverTitleCharClearSelBtn: document.querySelector("#coverTitleCharClearSelBtn"),
   coverTitleCharResetAllBtn: document.querySelector("#coverTitleCharResetAllBtn"),
   coverTitleCharStrip: document.querySelector("#coverTitleCharStrip"),
+  coverTitleCharRichRow: document.querySelector("#coverTitleCharRichRow"),
+  coverCharScaleBtns: Array.from(document.querySelectorAll("[data-cover-char-scale]")),
+  coverCharDecoBtns: Array.from(document.querySelectorAll("[data-cover-char-deco]")),
   coverTitleColorScopeBtn: document.querySelector("#coverTitleColorScopeBtn"),
   coverTitleSwatchBar: document.querySelector("#coverTitleSwatchBar"),
   coverTitleColorPicker: document.querySelector("#coverTitleColorPicker"),
@@ -1120,19 +1199,38 @@ const refs = {
   coverHighlightSizeNumber: document.querySelector("#coverHighlightSizeNumber"),
   coverAddHighlightItemBtn: document.querySelector("#coverAddHighlightItemBtn"),
   coverHighlightItemsList: document.querySelector("#coverHighlightItemsList"),
+  coverHighlightSwatchBar: document.querySelector("#coverHighlightSwatchBar"),
+  coverHighlightColorPicker: document.querySelector("#coverHighlightColorPicker"),
+  coverHighlightColorHex: document.querySelector("#coverHighlightColorHex"),
   coverAddHighlightCardBtn: document.querySelector("#coverAddHighlightCardBtn"),
   coverHighlightCardsList: document.querySelector("#coverHighlightCardsList"),
+  coverMarketingBadgeSelect: document.querySelector("#coverMarketingBadgeSelect"),
+  coverMarketingBadgePosSelect: document.querySelector("#coverMarketingBadgePosSelect"),
+  coverMarketingBadgeTextInput: document.querySelector("#coverMarketingBadgeTextInput"),
+  coverStickerEnabled: document.querySelector("#coverStickerEnabled"),
+  coverStickerInput: document.querySelector("#coverStickerInput"),
+  coverStickerUploadBtn: document.querySelector("#coverStickerUploadBtn"),
+  coverStickerFields: document.querySelector("#coverStickerFields"),
+  coverStickerSizeRange: document.querySelector("#coverStickerSizeRange"),
+  coverStickerSizeVal: document.querySelector("#coverStickerSizeVal"),
+  coverStickerQrFrameCheck: document.querySelector("#coverStickerQrFrameCheck"),
+  coverStickerCaptionInput: document.querySelector("#coverStickerCaptionInput"),
   coverShowGuidesCheckbox: document.querySelector("#coverShowGuidesCheckbox"),
   coverLinkGroupCheckbox: document.querySelector("#coverLinkGroupCheckbox"),
   coverStageZoomRange: document.querySelector("#coverStageZoomRange"),
   coverZoomOutButton: document.querySelector("#coverZoomOutButton"),
   coverZoomInButton: document.querySelector("#coverZoomInButton"),
   coverZoomResetButton: document.querySelector("#coverZoomResetButton"),
+  coverUndoBtn: document.querySelector("#coverUndoBtn"),
+  coverRedoBtn: document.querySelector("#coverRedoBtn"),
+  coverPreflightBanner: document.querySelector("#coverPreflightBanner"),
   coverCenterAlignButton: document.querySelector("#coverCenterAlignButton"),
   coverCanvasZoomHud: document.querySelector("#coverCanvasZoomHud"),
   coverJpgSizeBadge: document.querySelector("#coverJpgSizeBadge"),
   coverDownloadJpgButton: document.querySelector("#coverDownloadJpgButton"),
   coverDownloadPngButton: document.querySelector("#coverDownloadPngButton"),
+  coverExportSquareBtn: document.querySelector("#coverExportSquareBtn"),
+  coverExportStoryBtn: document.querySelector("#coverExportStoryBtn"),
   coverSaveGalleryButton: document.querySelector("#coverSaveGalleryButton"),
   coverResetDefaultButton: document.querySelector("#coverResetDefaultButton"),
   promoPanel: document.querySelector("#promoPanel"),
@@ -1175,6 +1273,24 @@ const refs = {
   promoVignetteRange: document.querySelector("#promoVignetteRange"),
   promoVignetteVal: document.querySelector("#promoVignetteVal"),
   promoSmartColorBtn: document.querySelector("#promoSmartColorBtn"),
+  promoQuickSyncToCoverBtn: document.querySelector("#promoQuickSyncToCoverBtn"),
+  promoSmartPasteDetails: document.querySelector("#promoSmartPasteDetails"),
+  promoSmartPasteInput: document.querySelector("#promoSmartPasteInput"),
+  promoSmartPasteApplyBtn: document.querySelector("#promoSmartPasteApplyBtn"),
+  promoPickGalleryBgBtn: document.querySelector("#promoPickGalleryBgBtn"),
+  promoOpenBrushCleanBtn: document.querySelector("#promoOpenBrushCleanBtn"),
+  promoBgHistoryStrip: document.querySelector("#promoBgHistoryStrip"),
+  promoCollageLayoutBtns: Array.from(document.querySelectorAll("[data-promo-collage]")),
+  promoCollageSlotsBox: document.querySelector("#promoCollageSlotsBox"),
+  promoCollageSlot3Card: document.querySelector("#promoCollageSlot3Card"),
+  promoCollageSlot2Input: document.querySelector("#promoCollageSlot2Input"),
+  promoCollageSlot2UploadBtn: document.querySelector("#promoCollageSlot2UploadBtn"),
+  promoCollageSlot2GalleryBtn: document.querySelector("#promoCollageSlot2GalleryBtn"),
+  promoCollageSlot2ClearBtn: document.querySelector("#promoCollageSlot2ClearBtn"),
+  promoCollageSlot3Input: document.querySelector("#promoCollageSlot3Input"),
+  promoCollageSlot3UploadBtn: document.querySelector("#promoCollageSlot3UploadBtn"),
+  promoCollageSlot3GalleryBtn: document.querySelector("#promoCollageSlot3GalleryBtn"),
+  promoCollageSlot3ClearBtn: document.querySelector("#promoCollageSlot3ClearBtn"),
   promoTitleInput: document.querySelector("#promoTitleInput"),
   promoTitleCharBox: document.querySelector("#promoTitleCharBox"),
   promoTitleCharHint: document.querySelector("#promoTitleCharHint"),
@@ -1182,6 +1298,9 @@ const refs = {
   promoTitleCharClearSelBtn: document.querySelector("#promoTitleCharClearSelBtn"),
   promoTitleCharResetAllBtn: document.querySelector("#promoTitleCharResetAllBtn"),
   promoTitleCharStrip: document.querySelector("#promoTitleCharStrip"),
+  promoTitleCharRichRow: document.querySelector("#promoTitleCharRichRow"),
+  promoCharScaleBtns: Array.from(document.querySelectorAll("[data-promo-char-scale]")),
+  promoCharDecoBtns: Array.from(document.querySelectorAll("[data-promo-char-deco]")),
   promoTitleColorScopeBtn: document.querySelector("#promoTitleColorScopeBtn"),
   promoTitleSwatchBar: document.querySelector("#promoTitleSwatchBar"),
   promoTitleColorPicker: document.querySelector("#promoTitleColorPicker"),
@@ -1209,12 +1328,26 @@ const refs = {
   promoLogoVariantSelect: document.querySelector("#promoLogoVariantSelect"),
   promoLicensePosSelect: document.querySelector("#promoLicensePosSelect"),
   promoLicenseToneSelect: document.querySelector("#promoLicenseToneSelect"),
+  promoMarketingBadgeSelect: document.querySelector("#promoMarketingBadgeSelect"),
+  promoMarketingBadgePosSelect: document.querySelector("#promoMarketingBadgePosSelect"),
+  promoMarketingBadgeTextInput: document.querySelector("#promoMarketingBadgeTextInput"),
+  promoStickerEnabled: document.querySelector("#promoStickerEnabled"),
+  promoStickerInput: document.querySelector("#promoStickerInput"),
+  promoStickerUploadBtn: document.querySelector("#promoStickerUploadBtn"),
+  promoStickerFields: document.querySelector("#promoStickerFields"),
+  promoStickerSizeRange: document.querySelector("#promoStickerSizeRange"),
+  promoStickerSizeVal: document.querySelector("#promoStickerSizeVal"),
+  promoStickerQrFrameCheck: document.querySelector("#promoStickerQrFrameCheck"),
+  promoStickerCaptionInput: document.querySelector("#promoStickerCaptionInput"),
   promoShowGuidesCheckbox: document.querySelector("#promoShowGuidesCheckbox"),
   promoLinkGroupCheckbox: document.querySelector("#promoLinkGroupCheckbox"),
   promoStageZoomRange: document.querySelector("#promoStageZoomRange"),
   promoZoomOutButton: document.querySelector("#promoZoomOutButton"),
   promoZoomInButton: document.querySelector("#promoZoomInButton"),
   promoZoomResetButton: document.querySelector("#promoZoomResetButton"),
+  promoUndoBtn: document.querySelector("#promoUndoBtn"),
+  promoRedoBtn: document.querySelector("#promoRedoBtn"),
+  promoPreflightBanner: document.querySelector("#promoPreflightBanner"),
   promoCanvasZoomHud: document.querySelector("#promoCanvasZoomHud"),
   promoPresetLeftButton: document.querySelector("#promoPresetLeftButton"),
   promoPresetCenterButton: document.querySelector("#promoPresetCenterButton"),
@@ -1224,6 +1357,24 @@ const refs = {
   promoSaveGalleryButton: document.querySelector("#promoSaveGalleryButton"),
   promoResetDefaultButton: document.querySelector("#promoResetDefaultButton"),
   promoErrorMessage: document.querySelector("#promoErrorMessage"),
+  reeditComposerButton: document.querySelector("#reeditComposerButton"),
+  useAsCoverBgButton: document.querySelector("#useAsCoverBgButton"),
+  useAsPromoBgButton: document.querySelector("#useAsPromoBgButton"),
+  inpaintBrushModal: document.querySelector("#inpaintBrushModal"),
+  inpaintBrushBackdrop: document.querySelector("#inpaintBrushBackdrop"),
+  closeInpaintBrushModalBtn: document.querySelector("#closeInpaintBrushModalBtn"),
+  inpaintBrushCanvas: document.querySelector("#inpaintBrushCanvas"),
+  inpaintBrushSizeRange: document.querySelector("#inpaintBrushSizeRange"),
+  inpaintBrushSizeVal: document.querySelector("#inpaintBrushSizeVal"),
+  inpaintBrushUndoBtn: document.querySelector("#inpaintBrushUndoBtn"),
+  inpaintBrushClearBtn: document.querySelector("#inpaintBrushClearBtn"),
+  inpaintBrushPromptInput: document.querySelector("#inpaintBrushPromptInput"),
+  inpaintBrushApplyToEditBtn: document.querySelector("#inpaintBrushApplyToEditBtn"),
+  inpaintBrushRunNowBtn: document.querySelector("#inpaintBrushRunNowBtn"),
+  composerGalleryPickerModal: document.querySelector("#composerGalleryPickerModal"),
+  composerGalleryPickerBackdrop: document.querySelector("#composerGalleryPickerBackdrop"),
+  closeComposerGalleryPickerBtn: document.querySelector("#closeComposerGalleryPickerBtn"),
+  composerGalleryPickerGrid: document.querySelector("#composerGalleryPickerGrid"),
   editPanel: document.querySelector("#editPanel"),
   itineraryPanel: document.querySelector("#itineraryPanel"),
   itineraryTitleInput: document.querySelector("#itineraryTitleInput"),
@@ -4796,6 +4947,7 @@ async function submitSimpleGlobalTemplate(event) {
   setGenerateIntent("fresh")
   state.promptMode = "free"
   state.selectedRecipeId = ""
+  state.activeGalleryItemRecord = null
   refs.generatePromptInput.value = compiledPrompt
   setGenerateSize(chosenSize)
   updatePromptCounters()
@@ -5679,6 +5831,43 @@ function switchPromoSourceTab(tabKey) {
   refs.promoSourceUploadPane?.classList.toggle("hidden", normalized !== "upload")
 }
 
+function currentPromoAssets() {
+  return {
+    backgroundImage: state.promoBackgroundAsset?.imageEl || null,
+    extraBgImages: state.promoExtraBgAssets.map((a) => a?.imageEl || null),
+    stickerImage: state.promoStickerAsset?.imageEl || null,
+    logoImages: state.promoLogoImages,
+  }
+}
+
+function currentCoverAssets() {
+  return {
+    backgroundImage: state.coverBackgroundAsset?.imageEl || null,
+    extraBgImages: state.coverExtraBgAssets.map((a) => a?.imageEl || null),
+    stickerImage: state.coverStickerAsset?.imageEl || null,
+    logoImages: state.promoLogoImages,
+  }
+}
+
+function ensureComposerWebFontLoaded(fontKey) {
+  const familyMap = {
+    xiaowei: '"PicGen ZCOOL XiaoWei"',
+    huangyou: '"PicGen ZCOOL HuangYou"',
+    shufa: '"PicGen Ma Shan Zheng"',
+  }
+  const fam = familyMap[fontKey]
+  if (!fam || !document.fonts?.load) {
+    return
+  }
+  document.fonts
+    .load(`700 64px ${fam}`, "六人游定制旅行")
+    .then(() => {
+      if (state.activeMode === "cover") redrawCoverStage({ skipHistory: true })
+      if (state.activeMode === "promo") redrawPromoStage({ skipHistory: true })
+    })
+    .catch(() => {})
+}
+
 function schedulePromoJpgEstimate() {
   window.clearTimeout(state.promoEstimateTimer)
   state.promoEstimateTimer = window.setTimeout(async () => {
@@ -5686,10 +5875,7 @@ function schedulePromoJpgEstimate() {
       return
     }
     try {
-      const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
-        backgroundImage: state.promoBackgroundAsset?.imageEl || null,
-        logoImages: state.promoLogoImages,
-      })
+      const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, currentPromoAssets())
       const kb = (exported.bytes / 1024).toFixed(0)
       refs.promoJpgSizeBadge.textContent = `JPG 约 ${kb} KB (<500KB ✓)`
       refs.promoJpgSizeBadge.className = "status-badge ok"
@@ -5699,7 +5885,7 @@ function schedulePromoJpgEstimate() {
   }, 220)
 }
 
-function redrawPromoStage() {
+function redrawPromoStage({ skipHistory = false } = {}) {
   const canvas = refs.promoEditorCanvas
   if (!canvas) {
     return
@@ -5711,15 +5897,16 @@ function redrawPromoStage() {
   state.promoBoxes = renderPromoCanvas(
     ctx,
     state.promo,
-    {
-      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
-      logoImages: state.promoLogoImages,
-    },
+    currentPromoAssets(),
     {
       includeGuides: true,
       snapGuides: state.promoSnapGuides,
     },
   )
+  if (!skipHistory && !state.promoDrag && !state.suppressComposerHistoryRecord) {
+    recordComposerHistorySnapshot("promo", state.lastComposerCoalesceKey)
+  }
+  scheduleComposerPreflightAudit("promo")
   canvas.dataset.promoBoxes = JSON.stringify({
     title: state.promoBoxes.title ? { x: state.promoBoxes.title.x, y: state.promoBoxes.title.y, width: state.promoBoxes.title.width, height: state.promoBoxes.title.height, fontSize: state.promoBoxes.title.fontSize } : null,
     subtitle: state.promoBoxes.subtitle ? { x: state.promoBoxes.subtitle.x, y: state.promoBoxes.subtitle.y, width: state.promoBoxes.subtitle.width, height: state.promoBoxes.subtitle.height, fontSize: state.promoBoxes.subtitle.fontSize } : null,
@@ -5853,6 +6040,9 @@ function getTitleColorStudioContext(kind) {
       clearSelBtn: refs.coverTitleCharClearSelBtn,
       resetAllBtn: refs.coverTitleCharResetAllBtn,
       charStrip: refs.coverTitleCharStrip,
+      richRow: refs.coverTitleCharRichRow,
+      scaleBtns: refs.coverCharScaleBtns,
+      decoBtns: refs.coverCharDecoBtns,
       scopeBtn: refs.coverTitleColorScopeBtn,
       swatchBar: refs.coverTitleSwatchBar,
       colorPicker: refs.coverTitleColorPicker,
@@ -5864,7 +6054,9 @@ function getTitleColorStudioContext(kind) {
         if (state.cover.subtitles.followTitleColor !== false) {
           state.cover.subtitles.color = hex
         }
-        state.cover.highlights.color = hex
+        if (state.cover.highlights.followTitleColor !== false) {
+          state.cover.highlights.color = hex
+        }
       },
     }
   }
@@ -5880,6 +6072,9 @@ function getTitleColorStudioContext(kind) {
     clearSelBtn: refs.promoTitleCharClearSelBtn,
     resetAllBtn: refs.promoTitleCharResetAllBtn,
     charStrip: refs.promoTitleCharStrip,
+    richRow: refs.promoTitleCharRichRow,
+    scaleBtns: refs.promoCharScaleBtns,
+    decoBtns: refs.promoCharDecoBtns,
     scopeBtn: refs.promoTitleColorScopeBtn,
     swatchBar: refs.promoTitleSwatchBar,
     colorPicker: refs.promoTitleColorPicker,
@@ -5900,6 +6095,8 @@ function summarizeTitleCharSelection(ctx) {
   const chars = toCodePointChars(titleObj.text || "")
   const baseHex = normalizeHexColor(titleObj.color, defaultColor)
   const normColors = normalizeCharColors(titleObj.text || "", titleObj.charColors, baseHex)
+  const normScales = normalizeCharScales(titleObj.text || "", titleObj.charScales)
+  const normDecos = normalizeCharDecos(titleObj.text || "", titleObj.charDecos)
 
   for (const idx of Array.from(selState.indices)) {
     if (!Number.isInteger(idx) || idx < 0 || idx >= chars.length || /\s/.test(chars[idx])) {
@@ -5913,22 +6110,33 @@ function summarizeTitleCharSelection(ctx) {
   const sortedIndices = Array.from(selState.indices).sort((a, b) => a - b)
   const rawPreview = sortedIndices.map((i) => chars[i]).join("")
   const preview = rawPreview.length > 8 ? `${rawPreview.slice(0, 8)}…` : rawPreview
-  const hasAnyCustom = hasCustomCharColors(titleObj.text || "", normColors, baseHex)
-  const selectedHaveCustom = sortedIndices.some((i) => Boolean(normColors[i]))
+  const hasAnyCustom =
+    hasCustomCharColors(titleObj.text || "", normColors, baseHex) ||
+    hasCustomCharScales(titleObj.text || "", normScales) ||
+    hasCustomCharDecos(titleObj.text || "", normDecos)
+  const selectedHaveCustom = sortedIndices.some(
+    (i) => Boolean(normColors[i]) || Boolean(normScales[i]) || Boolean(normDecos[i]),
+  )
   const activeColors = Array.from(new Set(sortedIndices.map((i) => normColors[i] || baseHex)))
   const displayHex = sortedIndices.length ? activeColors[0] : baseHex
   const isMixed = sortedIndices.length > 1 && activeColors.length > 1
+  const firstScale = sortedIndices.length ? normScales[sortedIndices[0]] || 1 : 1
+  const firstDeco = sortedIndices.length ? normDecos[sortedIndices[0]] : null
 
   return {
     chars,
     baseHex,
     normColors,
+    normScales,
+    normDecos,
     sortedIndices,
     preview,
     hasAnyCustom,
     selectedHaveCustom,
     displayHex,
     isMixed,
+    firstScale,
+    firstDeco,
   }
 }
 
@@ -5987,22 +6195,74 @@ function resetSelectedTitleCharsToBaseColor(kind) {
     null,
     summary.baseHex,
   )
+  ctx.titleObj.charScales = applyScaleToCharIndices(
+    ctx.titleObj.text || "",
+    ctx.titleObj.charScales,
+    summary.sortedIndices,
+    1,
+  )
+  ctx.titleObj.charDecos = applyDecoToCharIndices(
+    ctx.titleObj.text || "",
+    ctx.titleObj.charDecos,
+    summary.sortedIndices,
+    null,
+  )
   ctx.selState.indices.clear()
   ctx.selState.painted = false
   ctx.syncControls()
   ctx.redrawStage()
-  ctx.flashHud(`「${summary.preview}」已恢复主色`)
+  ctx.flashHud(`「${summary.preview}」已恢复默认样式`)
   scheduleWorkspacePersist()
 }
 
 function resetAllTitleCharColors(kind) {
   const ctx = getTitleColorStudioContext(kind)
   ctx.titleObj.charColors = []
+  ctx.titleObj.charScales = []
+  ctx.titleObj.charDecos = []
   ctx.selState.indices.clear()
   ctx.selState.painted = false
   ctx.syncControls()
   ctx.redrawStage()
-  ctx.flashHud("标题已恢复整行统一颜色")
+  ctx.flashHud("标题已恢复整行统一样式")
+  scheduleWorkspacePersist()
+}
+
+function applySelectedCharScaleChoice(kind, scaleValue) {
+  const ctx = getTitleColorStudioContext(kind)
+  const summary = summarizeTitleCharSelection(ctx)
+  if (!summary.sortedIndices.length) {
+    return
+  }
+  ctx.titleObj.charScales = applyScaleToCharIndices(
+    ctx.titleObj.text || "",
+    ctx.titleObj.charScales,
+    summary.sortedIndices,
+    Number(scaleValue) || 1,
+  )
+  ctx.selState.painted = true
+  ctx.syncControls()
+  ctx.redrawStage()
+  ctx.flashHud(`局部字号：「${summary.preview}」→ ${Number(scaleValue) > 1 ? `${scaleValue}×` : "标准"}`)
+  scheduleWorkspacePersist()
+}
+
+function applySelectedCharDecoChoice(kind, decoId) {
+  const ctx = getTitleColorStudioContext(kind)
+  const summary = summarizeTitleCharSelection(ctx)
+  if (!summary.sortedIndices.length) {
+    return
+  }
+  ctx.titleObj.charDecos = applyDecoToCharIndices(
+    ctx.titleObj.text || "",
+    ctx.titleObj.charDecos,
+    summary.sortedIndices,
+    decoId === "none" ? null : decoId,
+  )
+  ctx.selState.painted = true
+  ctx.syncControls()
+  ctx.redrawStage()
+  ctx.flashHud(`局部字底：「${summary.preview}」`)
   scheduleWorkspacePersist()
 }
 
@@ -6024,6 +6284,20 @@ function renderTitleCharColorStudio(kind) {
   ctx.defaultBtn?.classList.toggle("hidden", !(count > 0 && summary.selectedHaveCustom))
   ctx.clearSelBtn?.classList.toggle("hidden", count === 0)
   ctx.resetAllBtn?.classList.toggle("hidden", !summary.hasAnyCustom)
+  ctx.richRow?.classList.toggle("hidden", count === 0)
+  if (count > 0) {
+    ctx.scaleBtns?.forEach((btn) => {
+      const targetScale = Number(btn.dataset.coverCharScale || btn.dataset.promoCharScale || 1)
+      btn.classList.toggle("active", Math.abs(targetScale - summary.firstScale) < 0.05)
+    })
+    const activeDecoId = summary.firstDeco
+      ? CHAR_DECO_PRESETS.find((p) => p.type === summary.firstDeco.type && p.bg === summary.firstDeco.bg)?.id || ""
+      : "none"
+    ctx.decoBtns?.forEach((btn) => {
+      const id = btn.dataset.coverCharDeco || btn.dataset.promoCharDeco || "none"
+      btn.classList.toggle("active", id === activeDecoId)
+    })
+  }
 
   if (ctx.scopeBtn) {
     if (count > 0) {
@@ -6105,16 +6379,19 @@ function renderTitleCharColorStudio(kind) {
     const idx = Number(tile.dataset.charIndex)
     const ch = summary.chars[idx] || ""
     const customHex = summary.normColors[idx]
+    const customScale = summary.normScales[idx]
+    const customDeco = summary.normDecos[idx]
     const charHex = customHex || summary.baseHex
     const isSelected = ctx.selState.indices.has(idx)
 
     tile.classList.toggle("is-selected", isSelected)
-    tile.classList.toggle("has-custom", Boolean(customHex))
+    tile.classList.toggle("has-custom", Boolean(customHex || customScale || customDeco))
+    tile.classList.toggle("has-boost", Boolean(customScale && customScale > 1.05))
     tile.setAttribute("aria-pressed", isSelected ? "true" : "false")
-    tile.title = `点选「${ch}」局部改色（当前 ${charHex}）`
+    tile.title = `点选「${ch}」局部改色/放大（当前 ${charHex}${customScale ? ` · ${customScale}×` : ""}）`
     const bar = tile.querySelector(".ps-char-tile-bar")
     if (bar) {
-      bar.style.background = charHex
+      bar.style.background = customDeco?.bg || charHex
     }
   })
 }
@@ -6201,6 +6478,20 @@ function bindTitleCharColorStudioEvents(kind) {
     }
   })
   ctx.resetAllBtn?.addEventListener("click", () => resetAllTitleCharColors(kind))
+  ctx.scaleBtns?.forEach((btn) => {
+    btn.addEventListener("mousedown", (e) => e.preventDefault())
+    btn.addEventListener("click", () => {
+      const s = Number(btn.dataset.coverCharScale || btn.dataset.promoCharScale || 1)
+      applySelectedCharScaleChoice(kind, s)
+    })
+  })
+  ctx.decoBtns?.forEach((btn) => {
+    btn.addEventListener("mousedown", (e) => e.preventDefault())
+    btn.addEventListener("click", () => {
+      const d = btn.dataset.coverCharDeco || btn.dataset.promoCharDeco || "none"
+      applySelectedCharDecoChoice(kind, d)
+    })
+  })
 
   ;["select", "mouseup", "keyup", "touchend"].forEach((evName) => {
     ctx.titleInput?.addEventListener(evName, (ev) => {
@@ -6306,30 +6597,44 @@ function runSmartTextColorRescue(targetKind) {
     renderCoverCanvas(
       offCtx,
       bgOnlyState,
-      { backgroundImage: state.coverBackgroundAsset?.imageEl || null, logoImages: {} },
+      { ...currentCoverAssets(), logoImages: {} },
       { includeGuides: false },
     )
-    const rec = recommendSmartTextColorForRegion(
+    const zones = recommendMultiZoneTextColors(offCtx, COVER_SPEC.width, COVER_SPEC.height, {
+      top: state.coverBoxes?.title || { x: 140, y: 240, width: 920, height: 220 },
+      middle: state.coverBoxes?.subtitles || { x: 180, y: 440, width: 840, height: 150 },
+      bottom: state.coverBoxes?.highlights || { x: 100, y: 1360, width: 1000, height: 160 },
+    })
+    const topRec = zones.top || recommendSmartTextColorForRegion(
       offCtx,
       COVER_SPEC.width,
       COVER_SPEC.height,
       state.coverBoxes?.title || { x: 140, y: 240, width: 920, height: 220 },
     )
-    state.cover.title.color = rec.titleColor
+    const midRec = zones.middle || topRec
+    const botRec = zones.bottom || topRec
+    state.cover.title.color = topRec.titleColor
     state.cover.title.charColors = normalizeCharColors(
       state.cover.title.text,
       state.cover.title.charColors,
-      rec.titleColor,
+      topRec.titleColor,
     )
-    state.cover.title.effect = rec.effect
+    state.cover.title.effect = topRec.effect
     state.cover.subtitles.followTitleColor = false
-    state.cover.subtitles.color = rec.subColor
-    state.cover.subtitles.effect = rec.effect
-    state.cover.highlights.color = rec.titleColor
+    state.cover.subtitles.color = midRec.subColor
+    state.cover.subtitles.effect = midRec.effect
+    // Independent bottom zone color so upper bright sky + lower dark forest never makes bottom highlights invisible!
+    const splitHeadTail = botRec.titleColor !== topRec.titleColor
+    state.cover.highlights.followTitleColor = !splitHeadTail
+    state.cover.highlights.color = botRec.titleColor
     syncCoverControlsFromState()
     redrawCoverStage()
-    flashCoverCanvasHud("✦ 已智能匹配高对比字色与护字特效")
-    setStatusMessage(rec.summary)
+    flashCoverCanvasHud(
+      splitHeadTail
+        ? "✦ 已按头尾明暗分区独立匹配高对比字色"
+        : "✦ 已智能匹配高对比字色与护字特效",
+    )
+    setStatusMessage(topRec.summary)
     scheduleWorkspacePersist()
     return
   }
@@ -6348,7 +6653,7 @@ function runSmartTextColorRescue(targetKind) {
   renderPromoCanvas(
     offCtx,
     bgOnlyPromo,
-    { backgroundImage: state.promoBackgroundAsset?.imageEl || null, logoImages: {} },
+    { ...currentPromoAssets(), logoImages: {} },
     { includeGuides: false },
   )
   const rec = recommendSmartTextColorForRegion(
@@ -6487,9 +6792,39 @@ function syncPromoControlsFromState() {
   if (refs.promoLogoPosSelect) refs.promoLogoPosSelect.value = p.logo.position
   if (refs.promoLogoVariantSelect) refs.promoLogoVariantSelect.value = p.logo.variant
   if (refs.promoLicensePosSelect) refs.promoLicensePosSelect.value = p.license.position
-  if (refs.promoLicenseToneSelect) refs.promoLicenseToneSelect.value = p.license.tone
+  if (refs.promoLicenseToneSelect) refs.promoLicenseToneSelect.value = p.license.tone || "auto"
   if (refs.promoShowGuidesCheckbox) refs.promoShowGuidesCheckbox.checked = p.showGuides !== false
   if (refs.promoLinkGroupCheckbox) refs.promoLinkGroupCheckbox.checked = Boolean(p.linkCopyGroup)
+
+  const promoCollageKey = p.collage?.layoutKey || "single"
+  refs.promoCollageLayoutBtns?.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.promoCollage === promoCollageKey)
+  })
+  refs.promoCollageSlotsBox?.classList.toggle("hidden", promoCollageKey === "single")
+  refs.promoCollageSlot3Card?.classList.toggle("hidden", promoCollageKey === "split-2")
+
+  if (!p.badge) p.badge = { key: "none", position: "top-right", customText: "", scale: 1 }
+  if (refs.promoMarketingBadgeSelect) refs.promoMarketingBadgeSelect.value = p.badge.key || "none"
+  if (refs.promoMarketingBadgePosSelect && p.badge.position !== "custom") {
+    refs.promoMarketingBadgePosSelect.value = p.badge.position || "top-right"
+  }
+  if (refs.promoMarketingBadgeTextInput && document.activeElement !== refs.promoMarketingBadgeTextInput) {
+    refs.promoMarketingBadgeTextInput.value = p.badge.customText || ""
+  }
+
+  if (!p.sticker) {
+    p.sticker = { enabled: false, position: "bottom-right", size: 128, qrFrame: true, caption: "扫码咨询定制师" }
+  }
+  if (refs.promoStickerEnabled) refs.promoStickerEnabled.checked = Boolean(p.sticker.enabled)
+  refs.promoStickerFields?.classList.toggle("hidden", !p.sticker.enabled)
+  if (refs.promoStickerSizeRange) refs.promoStickerSizeRange.value = String(p.sticker.size || 128)
+  if (refs.promoStickerSizeVal) refs.promoStickerSizeVal.textContent = `${Math.round(p.sticker.size || 128)}px`
+  if (refs.promoStickerQrFrameCheck) refs.promoStickerQrFrameCheck.checked = p.sticker.qrFrame !== false
+  if (refs.promoStickerCaptionInput && document.activeElement !== refs.promoStickerCaptionInput) {
+    refs.promoStickerCaptionInput.value = p.sticker.caption ?? "扫码咨询定制师"
+  }
+  renderComposerBgHistoryStrip("promo")
+  updateComposerUndoRedoButtons("promo")
 }
 
 function syncPromoStateFromControls(event) {
@@ -6563,19 +6898,27 @@ function syncPromoStateFromControls(event) {
   const prevPromoTitle = p.title.text || ""
   const nextPromoTitle = refs.promoTitleInput?.value ?? prevPromoTitle
   if (nextPromoTitle !== prevPromoTitle) {
-    p.title.charColors = reconcileCharColorsOnTextEdit(
+    const recStyles = reconcileAllCharStylesOnTextEdit(
       prevPromoTitle,
-      p.title.charColors,
+      {
+        charColors: p.title.charColors,
+        charScales: p.title.charScales,
+        charDecos: p.title.charDecos,
+      },
       nextPromoTitle,
       p.title.color,
     )
+    p.title.charColors = recStyles.charColors
+    p.title.charScales = recStyles.charScales
+    p.title.charDecos = recStyles.charDecos
     p.title.text = nextPromoTitle
     state.promoCharSel.indices.clear()
     state.promoCharSel.painted = false
   }
   p.title.fontSize = clampTitleFontSize(refs.promoTitleSizeNumber?.value ?? p.title.fontSize)
   if (refs.promoTitleSizeRange) refs.promoTitleSizeRange.value = String(p.title.fontSize)
-  p.title.fontFamily = refs.promoTitleFontSelect?.value === "serif" ? "serif" : "sans"
+  p.title.fontFamily = normalizePromoFontKey(refs.promoTitleFontSelect?.value)
+  ensureComposerWebFontLoaded(p.title.fontFamily)
   p.title.align = refs.promoTitleAlignSelect?.value || "left"
   p.title.effect = refs.promoTitleEffectSelect?.value || "soft-shadow"
   p.title.letterSpacing = refs.promoTitleSpacingSelect?.value || "normal"
@@ -6583,7 +6926,8 @@ function syncPromoStateFromControls(event) {
   p.subtitle.text = refs.promoSubtitleInput?.value ?? ""
   p.subtitle.fontSize = clampSubtitleFontSize(refs.promoSubtitleSizeNumber?.value ?? p.subtitle.fontSize)
   if (refs.promoSubtitleSizeRange) refs.promoSubtitleSizeRange.value = String(p.subtitle.fontSize)
-  p.subtitle.fontFamily = refs.promoSubtitleFontSelect?.value === "serif" ? "serif" : "sans"
+  p.subtitle.fontFamily = normalizePromoFontKey(refs.promoSubtitleFontSelect?.value)
+  ensureComposerWebFontLoaded(p.subtitle.fontFamily)
   if (event?.target === refs.promoSubtitleColorPicker) {
     p.subtitle.followTitleColor = false
     p.subtitle.color = normalizeHexColor(refs.promoSubtitleColorPicker.value, "#FFFFFF")
@@ -6597,20 +6941,43 @@ function syncPromoStateFromControls(event) {
   p.cta.text = refs.promoCtaTextInput?.value ?? ""
   p.cta.style = refs.promoCtaStyleSelect?.value || "pill"
   p.cta.fontSize = clampCtaFontSize(refs.promoCtaSizeNumber?.value ?? p.cta.fontSize)
-  p.cta.fontFamily = refs.promoCtaFontSelect?.value === "serif" ? "serif" : "sans"
+  p.cta.fontFamily = normalizePromoFontKey(refs.promoCtaFontSelect?.value)
+  ensureComposerWebFontLoaded(p.cta.fontFamily)
   if (event?.target === refs.promoCtaBgColorPicker) {
     p.cta.bgColor = normalizeHexColor(refs.promoCtaBgColorPicker.value, "#E64106")
     p.cta.textColor = isDarkTextColor(p.cta.bgColor) ? "#FFFFFF" : "#181C22"
   }
 
   p.logo.position = refs.promoLogoPosSelect?.value || "top-left"
-  p.logo.variant = refs.promoLogoVariantSelect?.value || "badge-white"
+  p.logo.variant = refs.promoLogoVariantSelect?.value || "auto"
   p.license.position = refs.promoLicensePosSelect?.value || "bottom-left"
-  p.license.tone = refs.promoLicenseToneSelect?.value || "light"
+  p.license.tone = refs.promoLicenseToneSelect?.value || "auto"
+
+  if (!p.badge) p.badge = { key: "none", position: "top-right", customText: "", scale: 1 }
+  p.badge.key = refs.promoMarketingBadgeSelect?.value || "none"
+  if (event?.target === refs.promoMarketingBadgePosSelect) {
+    p.badge.position = refs.promoMarketingBadgePosSelect.value || "top-right"
+    delete p.badge.x
+    delete p.badge.y
+  } else if (!p.badge.position) {
+    p.badge.position = refs.promoMarketingBadgePosSelect?.value || "top-right"
+  }
+  p.badge.customText = refs.promoMarketingBadgeTextInput?.value ?? ""
+
+  if (!p.sticker) {
+    p.sticker = { enabled: false, position: "bottom-right", size: 128, qrFrame: true, caption: "扫码咨询定制师" }
+  }
+  p.sticker.enabled = Boolean(refs.promoStickerEnabled?.checked)
+  p.sticker.size = Math.round(clampNumber(refs.promoStickerSizeRange?.value, 72, 240, 128))
+  p.sticker.qrFrame = refs.promoStickerQrFrameCheck?.checked !== false
+  p.sticker.caption = refs.promoStickerCaptionInput?.value ?? ""
+
   p.showGuides = refs.promoShowGuidesCheckbox?.checked !== false
   p.linkCopyGroup = Boolean(refs.promoLinkGroupCheckbox?.checked)
+  state.lastComposerCoalesceKey = event?.target?.type === "range" ? `promo:${event.target.id}` : ""
   syncPromoControlsFromState()
   redrawPromoStage()
+  state.lastComposerCoalesceKey = ""
   scheduleWorkspacePersist()
 }
 
@@ -6673,16 +7040,23 @@ function applyPromoLayoutPreset(preset) {
   redrawPromoStage()
 }
 
-function loadPromoBackgroundFromSrc(src, { name = "promo-bg.png", generatedImageId = null } = {}) {
+function loadPromoBackgroundFromSrc(
+  src,
+  { name = "promo-bg.png", generatedImageId = null, recordBgHistory = true } = {},
+) {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.crossOrigin = "anonymous"
     img.onload = () => {
-      state.promoBackgroundAsset = {
+      const asset = {
         name,
         src,
         imageEl: img,
         generatedImageId,
+      }
+      state.promoBackgroundAsset = asset
+      if (recordBgHistory) {
+        pushComposerBgHistory("promo", asset)
       }
       state.promo.bgPanX = 0
       state.promo.bgPanY = 0
@@ -6695,6 +7069,7 @@ function loadPromoBackgroundFromSrc(src, { name = "promo-bg.png", generatedImage
       }
       syncPromoControlsFromState()
       redrawPromoStage()
+      scheduleWorkspacePersist()
       resolve(img)
     }
     img.onerror = () => reject(new Error("无法加载推广图底图图片"))
@@ -6781,11 +7156,13 @@ async function submitPromoGenerateBackground() {
 
 async function downloadPromoJpgUnder500KB() {
   try {
+    const compliance = scanTravelCompliance(collectComposerTextItems("promo"))
+    if (compliance.blocked) {
+      setError(compliance.blockedReason || RESTRICTED_DESTINATION_ERROR)
+      return
+    }
     await ensurePromoLogoImagesLoaded()
-    const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
-      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
-      logoImages: state.promoLogoImages,
-    })
+    const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, currentPromoAssets())
     const url = URL.createObjectURL(exported.blob)
     const a = document.createElement("a")
     const slug = (state.promo.title.text.split(/\r?\n/)[0] || "6renyou-promo")
@@ -6815,16 +7192,24 @@ async function savePromoToGallery() {
       refs.promoSaveGalleryButton.textContent = "⊕ 正在保存..."
     }
     await ensurePromoLogoImagesLoaded()
-    const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, {
-      backgroundImage: state.promoBackgroundAsset?.imageEl || null,
-      logoImages: state.promoLogoImages,
-    })
+    const exported = await exportPromoCanvasToJpegUnder500KB(state.promo, currentPromoAssets())
+    const bgPayload = serializeComposerAssetForSave(state.promoBackgroundAsset)
+    const extraPayloads = [
+      serializeComposerAssetForSave(state.promoExtraBgAssets[0]),
+      serializeComposerAssetForSave(state.promoExtraBgAssets[1]),
+      serializeComposerAssetForSave(state.promoStickerAsset),
+    ]
     const result = await postJSON("api/promo/save", {
       image_data_url: exported.dataUrl,
       title: state.promo.title.text,
       subtitle: state.promo.subtitle.text,
       cta_text: state.promo.cta.enabled ? state.promo.cta.text : "",
       source_generated_image_id: state.promoBackgroundAsset?.generatedImageId || undefined,
+      composer_state: state.promo,
+      background_image_url: bgPayload.url || undefined,
+      background_data_url: bgPayload.dataUrl || undefined,
+      extra_bg_urls: extraPayloads.map((x) => x.url),
+      extra_bg_data_urls: extraPayloads.map((x) => x.dataUrl),
     })
     const savedKb = ((result.saved_image_bytes || exported.bytes) / 1024).toFixed(1)
     await refreshGallery()
@@ -6903,6 +7288,8 @@ function bindPromoCanvasInteractions() {
           title: { x: state.promoBoxes.title?.x ?? state.promo.title.x, y: state.promoBoxes.title?.y ?? state.promo.title.y },
           subtitle: { x: state.promoBoxes.subtitle?.x ?? state.promo.subtitle.x, y: state.promoBoxes.subtitle?.y ?? state.promo.subtitle.y },
           cta: { x: state.promoBoxes.cta?.x ?? state.promo.cta.x, y: state.promoBoxes.cta?.y ?? state.promo.cta.y },
+          badge: { x: state.promoBoxes.badge?.x ?? 0, y: state.promoBoxes.badge?.y ?? 0 },
+          sticker: { x: state.promoBoxes.sticker?.x ?? 0, y: state.promoBoxes.sticker?.y ?? 0 },
         },
       }
       canvas.classList.add("is-dragging")
@@ -7024,7 +7411,7 @@ function bindPromoCanvasInteractions() {
       return
     }
 
-    if (state.promo.linkCopyGroup) {
+    if (state.promo.linkCopyGroup && ["title", "subtitle", "cta"].includes(activeKey)) {
       // Clamp group delta so ALL active layers stay strictly inside Safe Box!
       const activeKeys = ["title", "subtitle", "cta"].filter((k) => state.promoBoxes?.[k])
       let minDx = -Infinity
@@ -7054,8 +7441,19 @@ function bindPromoCanvasInteractions() {
         activeBox.width,
         activeBox.height,
       )
-      state.promo[activeKey].x = snapped.x
-      state.promo[activeKey].y = snapped.y
+      if (activeKey === "badge") {
+        if (!state.promo.badge) state.promo.badge = { key: "none", position: "custom", customText: "", scale: 1 }
+        state.promo.badge.position = "custom"
+        state.promo.badge.x = snapped.x
+        state.promo.badge.y = snapped.y
+      } else if (activeKey === "sticker") {
+        if (!state.promo.sticker) state.promo.sticker = { enabled: true }
+        state.promo.sticker.x = snapped.x
+        state.promo.sticker.y = snapped.y
+      } else {
+        state.promo[activeKey].x = snapped.x
+        state.promo[activeKey].y = snapped.y
+      }
       state.promoSnapGuides = snapped.guides
     }
     redrawPromoStage()
@@ -7203,10 +7601,7 @@ function scheduleCoverJpgEstimate() {
       return
     }
     try {
-      const exported = await exportCoverCanvasToJpeg(state.cover, {
-        backgroundImage: state.coverBackgroundAsset?.imageEl || null,
-        logoImages: state.promoLogoImages,
-      })
+      const exported = await exportCoverCanvasToJpeg(state.cover, currentCoverAssets())
       const kb = (exported.bytes / 1024).toFixed(0)
       refs.coverJpgSizeBadge.textContent = `JPG 约 ${kb} KB`
       refs.coverJpgSizeBadge.className = "status-badge ok"
@@ -7216,7 +7611,7 @@ function scheduleCoverJpgEstimate() {
   }, 240)
 }
 
-function redrawCoverStage() {
+function redrawCoverStage({ skipHistory = false } = {}) {
   const canvas = refs.coverEditorCanvas
   if (!canvas) {
     return
@@ -7228,15 +7623,16 @@ function redrawCoverStage() {
   state.coverBoxes = renderCoverCanvas(
     ctx,
     state.cover,
-    {
-      backgroundImage: state.coverBackgroundAsset?.imageEl || null,
-      logoImages: state.promoLogoImages,
-    },
+    currentCoverAssets(),
     {
       includeGuides: true,
       snapGuides: state.coverSnapGuides,
     },
   )
+  if (!skipHistory && !state.coverDrag && !state.suppressComposerHistoryRecord) {
+    recordComposerHistorySnapshot("cover", state.lastComposerCoalesceKey)
+  }
+  scheduleComposerPreflightAudit("cover")
   const summarizeBox = (b) =>
     b ? { x: b.x, y: b.y, width: b.width, height: b.height, fontSize: b.fontSize || null } : null
   canvas.dataset.coverBoxes = JSON.stringify({
@@ -7607,9 +8003,61 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
   if (refs.coverHighlightSizeNumber && document.activeElement !== refs.coverHighlightSizeNumber) {
     refs.coverHighlightSizeNumber.value = String(clampCoverHighlightSize(c.highlights.fontSize))
   }
+  const hlFollow = c.highlights.followTitleColor !== false
+  const hlHex = resolveCoverHighlightsColor(c)
+  if (refs.coverHighlightColorPicker) refs.coverHighlightColorPicker.value = hlHex
+  if (refs.coverHighlightColorHex) refs.coverHighlightColorHex.textContent = hlFollow ? "同主标题" : hlHex
+  renderColorSwatchStrip(refs.coverHighlightSwatchBar, hlHex, {
+    allowFollowTitle: true,
+    isFollowing: hlFollow,
+    onSelectFollow: () => {
+      c.highlights.followTitleColor = true
+      c.highlights.color = c.title.color
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      scheduleWorkspacePersist()
+    },
+    onSelectHex: (hex) => {
+      c.highlights.followTitleColor = false
+      c.highlights.color = hex
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      scheduleWorkspacePersist()
+    },
+  })
+
+  const coverCollageKey = c.collage?.layoutKey || "single"
+  refs.coverCollageLayoutBtns?.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.coverCollage === coverCollageKey)
+  })
+  refs.coverCollageSlotsBox?.classList.toggle("hidden", coverCollageKey === "single")
+  refs.coverCollageSlot3Card?.classList.toggle("hidden", coverCollageKey === "split-2")
+
+  if (!c.badge) c.badge = { key: "none", position: "top-right", customText: "", scale: 1 }
+  if (refs.coverMarketingBadgeSelect) refs.coverMarketingBadgeSelect.value = c.badge.key || "none"
+  if (refs.coverMarketingBadgePosSelect && c.badge.position !== "custom") {
+    refs.coverMarketingBadgePosSelect.value = c.badge.position || "top-right"
+  }
+  if (refs.coverMarketingBadgeTextInput && document.activeElement !== refs.coverMarketingBadgeTextInput) {
+    refs.coverMarketingBadgeTextInput.value = c.badge.customText || ""
+  }
+
+  if (!c.sticker) {
+    c.sticker = { enabled: false, position: "bottom-right", size: 152, qrFrame: true, caption: "扫码咨询定制师" }
+  }
+  if (refs.coverStickerEnabled) refs.coverStickerEnabled.checked = Boolean(c.sticker.enabled)
+  refs.coverStickerFields?.classList.toggle("hidden", !c.sticker.enabled)
+  if (refs.coverStickerSizeRange) refs.coverStickerSizeRange.value = String(c.sticker.size || 152)
+  if (refs.coverStickerSizeVal) refs.coverStickerSizeVal.textContent = `${Math.round(c.sticker.size || 152)}px`
+  if (refs.coverStickerQrFrameCheck) refs.coverStickerQrFrameCheck.checked = c.sticker.qrFrame !== false
+  if (refs.coverStickerCaptionInput && document.activeElement !== refs.coverStickerCaptionInput) {
+    refs.coverStickerCaptionInput.value = c.sticker.caption ?? "扫码咨询定制师"
+  }
 
   if (refs.coverShowGuidesCheckbox) refs.coverShowGuidesCheckbox.checked = c.showGuides !== false
   if (refs.coverLinkGroupCheckbox) refs.coverLinkGroupCheckbox.checked = Boolean(c.linkTitleGroup)
+  renderComposerBgHistoryStrip("cover")
+  updateComposerUndoRedoButtons("cover")
 
   if (rebuildLists || !refs.coverSubtitlesList?.childElementCount) {
     renderCoverDynamicLists()
@@ -7701,14 +8149,27 @@ function syncCoverStateFromControls(event) {
   const prevSpacing = c.title.letterSpacing
   const nextTitle = refs.coverTitleInput?.value ?? prevTitle
   if (nextTitle !== prevTitle) {
-    c.title.charColors = reconcileCharColorsOnTextEdit(prevTitle, c.title.charColors, nextTitle, c.title.color)
+    const recStyles = reconcileAllCharStylesOnTextEdit(
+      prevTitle,
+      {
+        charColors: c.title.charColors,
+        charScales: c.title.charScales,
+        charDecos: c.title.charDecos,
+      },
+      nextTitle,
+      c.title.color,
+    )
+    c.title.charColors = recStyles.charColors
+    c.title.charScales = recStyles.charScales
+    c.title.charDecos = recStyles.charDecos
     c.title.text = nextTitle
     state.coverCharSel.indices.clear()
     state.coverCharSel.painted = false
   }
   c.title.fontSize = clampCoverTitleSize(refs.coverTitleSizeNumber?.value ?? c.title.fontSize)
   if (refs.coverTitleSizeRange) refs.coverTitleSizeRange.value = String(c.title.fontSize)
-  c.title.fontFamily = refs.coverTitleFontSelect?.value === "sans" ? "sans" : "serif"
+  c.title.fontFamily = normalizeCoverFontKey(refs.coverTitleFontSelect?.value)
+  ensureComposerWebFontLoaded(c.title.fontFamily)
   c.title.align = refs.coverTitleAlignSelect?.value || "center"
   c.title.effect = refs.coverTitleEffectSelect?.value || "soft-shadow"
   c.title.letterSpacing = refs.coverTitleSpacingSelect?.value || "normal"
@@ -7729,7 +8190,8 @@ function syncCoverStateFromControls(event) {
     delete c.dualPill.x
   }
 
-  c.subtitles.fontFamily = refs.coverSubtitleFontSelect?.value === "sans" ? "sans" : "serif"
+  c.subtitles.fontFamily = normalizeCoverFontKey(refs.coverSubtitleFontSelect?.value)
+  ensureComposerWebFontLoaded(c.subtitles.fontFamily)
   if (event?.target === refs.coverSubtitleColorPicker) {
     c.subtitles.followTitleColor = false
     c.subtitles.color = normalizeHexColor(refs.coverSubtitleColorPicker.value, "#FAF4E4")
@@ -7761,15 +8223,41 @@ function syncCoverStateFromControls(event) {
   c.highlights.badgeText = refs.coverBadgeTextInput?.value ?? ""
   c.highlights.fontSize = clampCoverHighlightSize(refs.coverHighlightSizeNumber?.value ?? c.highlights.fontSize)
   c.highlights.fontFamily = c.title.fontFamily
-  c.highlights.color = c.title.color
+  if (event?.target === refs.coverHighlightColorPicker) {
+    c.highlights.followTitleColor = false
+    c.highlights.color = normalizeHexColor(refs.coverHighlightColorPicker.value, "#FAF4E4")
+  } else if (c.highlights.followTitleColor !== false) {
+    c.highlights.color = c.title.color
+  }
   if (event?.target === refs.coverBadgeTextInput || event?.target === refs.coverHighlightSizeNumber) {
     delete c.highlights.x
   }
 
+  if (!c.badge) c.badge = { key: "none", position: "top-right", customText: "", scale: 1 }
+  c.badge.key = refs.coverMarketingBadgeSelect?.value || "none"
+  if (event?.target === refs.coverMarketingBadgePosSelect) {
+    c.badge.position = refs.coverMarketingBadgePosSelect.value || "top-right"
+    delete c.badge.x
+    delete c.badge.y
+  } else if (!c.badge.position) {
+    c.badge.position = refs.coverMarketingBadgePosSelect?.value || "top-right"
+  }
+  c.badge.customText = refs.coverMarketingBadgeTextInput?.value ?? ""
+
+  if (!c.sticker) {
+    c.sticker = { enabled: false, position: "bottom-right", size: 152, qrFrame: true, caption: "扫码咨询定制师" }
+  }
+  c.sticker.enabled = Boolean(refs.coverStickerEnabled?.checked)
+  c.sticker.size = Math.round(clampNumber(refs.coverStickerSizeRange?.value, 72, 260, 152))
+  c.sticker.qrFrame = refs.coverStickerQrFrameCheck?.checked !== false
+  c.sticker.caption = refs.coverStickerCaptionInput?.value ?? ""
+
   c.showGuides = refs.coverShowGuidesCheckbox?.checked !== false
   c.linkTitleGroup = Boolean(refs.coverLinkGroupCheckbox?.checked)
+  state.lastComposerCoalesceKey = event?.target?.type === "range" ? `cover:${event.target.id}` : ""
   syncCoverControlsFromState()
   redrawCoverStage()
+  state.lastComposerCoalesceKey = ""
   scheduleWorkspacePersist()
 }
 
@@ -7829,16 +8317,23 @@ function centerAlignAllCoverLayers() {
   flashCoverCanvasHud("全部图层已水平居中对齐")
 }
 
-function loadCoverBackgroundFromSrc(src, { name = "cover-bg.png", generatedImageId = null } = {}) {
+function loadCoverBackgroundFromSrc(
+  src,
+  { name = "cover-bg.png", generatedImageId = null, recordBgHistory = true } = {},
+) {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.crossOrigin = "anonymous"
     img.onload = () => {
-      state.coverBackgroundAsset = {
+      const asset = {
         name,
         src,
         imageEl: img,
         generatedImageId,
+      }
+      state.coverBackgroundAsset = asset
+      if (recordBgHistory) {
+        pushComposerBgHistory("cover", asset)
       }
       state.cover.bgPanX = 0
       state.cover.bgPanY = 0
@@ -7851,6 +8346,7 @@ function loadCoverBackgroundFromSrc(src, { name = "cover-bg.png", generatedImage
       }
       syncCoverControlsFromState()
       redrawCoverStage()
+      scheduleWorkspacePersist()
       resolve(img)
     }
     img.onerror = () => reject(new Error("无法加载封面首图底图图片"))
@@ -7940,18 +8436,27 @@ async function submitCoverGenerateBackground() {
   }
 }
 
-async function downloadCoverImage(format = "jpeg") {
+async function downloadCoverImage(format = "jpeg", specKey = "cover-3x4") {
   try {
-    await ensurePromoLogoImagesLoaded()
-    const assets = {
-      backgroundImage: state.coverBackgroundAsset?.imageEl || null,
-      logoImages: state.promoLogoImages,
+    const compliance = scanTravelCompliance(collectComposerTextItems("cover"))
+    if (compliance.blocked) {
+      setError(compliance.blockedReason || RESTRICTED_DESTINATION_ERROR)
+      return
     }
-    const exported =
-      format === "png"
-        ? await exportCoverCanvasToPng(state.cover, assets)
-        : await exportCoverCanvasToJpeg(state.cover, assets)
-    const ext = format === "png" ? "png" : "jpg"
+    await ensurePromoLogoImagesLoaded()
+    const assets = currentCoverAssets()
+    let exported
+    let dimTag = "1200x1600"
+    if (specKey !== "cover-3x4") {
+      exported = await exportCoverToMultiSpecJpeg(state.cover, assets, specKey)
+      dimTag = `${exported.width}x${exported.height}`
+    } else {
+      exported =
+        format === "png"
+          ? await exportCoverCanvasToPng(state.cover, assets)
+          : await exportCoverCanvasToJpeg(state.cover, assets)
+    }
+    const ext = format === "png" && specKey === "cover-3x4" ? "png" : "jpg"
     const url = URL.createObjectURL(exported.blob)
     const a = document.createElement("a")
     const slug =
@@ -7960,13 +8465,13 @@ async function downloadCoverImage(format = "jpeg") {
         .slice(0, 20) || "cover"
     const idPart = state.cover.productId?.text ? `-${state.cover.productId.text.replace(/[^a-zA-Z0-9_-]/g, "")}` : ""
     a.href = url
-    a.download = `${slug}${idPart}-1200x1600.${ext}`
+    a.download = `${slug}${idPart}-${dimTag}.${ext}`
     document.body.append(a)
     a.click()
     a.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 5000)
     const kb = (exported.bytes / 1024).toFixed(1)
-    setStatusMessage(`封面首图下载成功：1200×1600 ${ext.toUpperCase()}（${kb} KB）。`)
+    setStatusMessage(`下载成功：${dimTag.replace("x", "×")} ${ext.toUpperCase()}（${kb} KB）。`)
   } catch (error) {
     setError(error.message || "导出封面首图失败。")
   }
@@ -8010,11 +8515,14 @@ async function saveCoverToGallery() {
       refs.coverSaveGalleryButton.textContent = "⊕ 正在保存..."
     }
     await ensurePromoLogoImagesLoaded()
-    const exported = await exportCoverCanvasToJpeg(state.cover, {
-      backgroundImage: state.coverBackgroundAsset?.imageEl || null,
-      logoImages: state.promoLogoImages,
-    })
+    const exported = await exportCoverCanvasToJpeg(state.cover, currentCoverAssets())
     const summary = summarizeCoverPayload()
+    const bgPayload = serializeComposerAssetForSave(state.coverBackgroundAsset)
+    const extraPayloads = [
+      serializeComposerAssetForSave(state.coverExtraBgAssets[0]),
+      serializeComposerAssetForSave(state.coverExtraBgAssets[1]),
+      serializeComposerAssetForSave(state.coverStickerAsset),
+    ]
     const result = await postJSON("api/cover/save", {
       image_data_url: exported.dataUrl,
       product_id: state.cover.productId?.text || "",
@@ -8024,6 +8532,11 @@ async function saveCoverToGallery() {
       price_text: summary.price_text,
       template_style: state.cover.templateStyle === "showcase" ? "showcase" : "editorial",
       source_generated_image_id: state.coverBackgroundAsset?.generatedImageId || undefined,
+      composer_state: state.cover,
+      background_image_url: bgPayload.url || undefined,
+      background_data_url: bgPayload.dataUrl || undefined,
+      extra_bg_urls: extraPayloads.map((x) => x.url),
+      extra_bg_data_urls: extraPayloads.map((x) => x.dataUrl),
     })
     const savedKb = ((result.saved_image_bytes || exported.bytes) / 1024).toFixed(1)
     await refreshGallery()
@@ -8091,7 +8604,7 @@ function bindCoverCanvasInteractions() {
     if (hitKey) {
       state.cover.selectedLayer = hitKey
       const initPositions = {}
-      for (const k of ["title", "dualPill", "subtitles", "price", "highlights"]) {
+      for (const k of ["title", "dualPill", "subtitles", "price", "highlights", "badge", "sticker"]) {
         if (state.coverBoxes?.[k]) {
           initPositions[k] = { x: state.coverBoxes[k].x, y: state.coverBoxes[k].y }
         }
@@ -8245,13 +8758,23 @@ function bindCoverCanvasInteractions() {
     } else {
       const initPos = state.coverDrag.initPositions[activeKey]
       const snapped = computeCoverSnapPosition(initPos.x + dx, initPos.y + dy, activeBox.width, activeBox.height)
-      if (activeKey === "highlights" && state.cover.highlights.style === "cards") {
+      if (activeKey === "badge") {
+        if (!state.cover.badge) state.cover.badge = { key: "none", position: "custom", customText: "", scale: 1 }
+        state.cover.badge.position = "custom"
+        state.cover.badge.x = snapped.x
+        state.cover.badge.y = snapped.y
+      } else if (activeKey === "sticker") {
+        if (!state.cover.sticker) state.cover.sticker = { enabled: true }
+        state.cover.sticker.x = snapped.x
+        state.cover.sticker.y = snapped.y
+      } else if (activeKey === "highlights" && state.cover.highlights.style === "cards") {
         // 3-column full-width card bar stays horizontally locked to safeBox.x0, moves vertically
         state.cover.highlights.x = COVER_SPEC.safeBox.x0
+        state.cover.highlights.y = snapped.y
       } else {
         state.cover[activeKey].x = snapped.x
+        state.cover[activeKey].y = snapped.y
       }
-      state.cover[activeKey].y = snapped.y
       state.coverSnapGuides = snapped.guides
     }
     redrawCoverStage()
@@ -8350,7 +8873,1098 @@ function bindCoverCanvasInteractions() {
     state.cover[key].x = clamped.x
     state.cover[key].y = clamped.y
     redrawCoverStage()
+    scheduleWorkspacePersist()
   })
+}
+
+// ==================== v0.1.90 Composer Suite: Undo/Redo, Smart Paste, Collage, Sticker, Preflight, Re-Edit & Brush ====================
+
+function serializeComposerAssetForSave(asset) {
+  if (!asset || !asset.src) {
+    return { url: "", dataUrl: "" }
+  }
+  const s = String(asset.src)
+  if (s.startsWith("data:image/")) {
+    return { url: "", dataUrl: s }
+  }
+  return { url: s, dataUrl: "" }
+}
+
+function loadImageElementFromSrc(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = "anonymous"
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error("无法加载图像素材"))
+    img.src = src
+  })
+}
+
+function pushComposerBgHistory(kind, asset) {
+  if (!asset?.src) {
+    return
+  }
+  const listKey = kind === "cover" ? "coverBgHistory" : "promoBgHistory"
+  const cur = Array.isArray(state[listKey]) ? state[listKey] : []
+  const filtered = cur.filter((item) => item?.src !== asset.src)
+  filtered.unshift({
+    name: asset.name || "底图",
+    src: asset.src,
+    generatedImageId: asset.generatedImageId || null,
+  })
+  state[listKey] = filtered.slice(0, 6)
+}
+
+function renderComposerBgHistoryStrip(kind) {
+  const strip = kind === "cover" ? refs.coverBgHistoryStrip : refs.promoBgHistoryStrip
+  if (!strip) {
+    return
+  }
+  const list = kind === "cover" ? state.coverBgHistory : state.promoBgHistory
+  const activeSrc =
+    kind === "cover" ? state.coverBackgroundAsset?.src || "" : state.promoBackgroundAsset?.src || ""
+  if (!Array.isArray(list) || list.length < 2) {
+    strip.classList.add("hidden")
+    strip.replaceChildren()
+    return
+  }
+  strip.classList.remove("hidden")
+  strip.replaceChildren()
+  list.forEach((entry, idx) => {
+    const btn = document.createElement("button")
+    btn.type = "button"
+    btn.className = `ps-bg-history-thumb${entry.src === activeSrc ? " active" : ""}`
+    btn.title = `切回底图 ${idx + 1}：${entry.name || "历史底图"}`
+    const im = document.createElement("img")
+    im.src = entry.src
+    im.alt = entry.name || `历史底图 ${idx + 1}`
+    btn.append(im)
+    btn.addEventListener("click", () => {
+      if (kind === "cover") {
+        void loadCoverBackgroundFromSrc(entry.src, {
+          name: entry.name,
+          generatedImageId: entry.generatedImageId,
+          recordBgHistory: false,
+        })
+      } else {
+        void loadPromoBackgroundFromSrc(entry.src, {
+          name: entry.name,
+          generatedImageId: entry.generatedImageId,
+          recordBgHistory: false,
+        })
+      }
+    })
+    strip.append(btn)
+  })
+}
+
+function recordComposerHistorySnapshot(kind, coalesceKey = "") {
+  const stack = kind === "cover" ? state.coverHistory : state.promoHistory
+  const target = kind === "cover" ? state.cover : state.promo
+  if (!stack || !target) {
+    return
+  }
+  stack.record(target, { coalesceKey })
+  updateComposerUndoRedoButtons(kind)
+}
+
+function updateComposerUndoRedoButtons(kind) {
+  if (kind === "cover") {
+    if (refs.coverUndoBtn) refs.coverUndoBtn.disabled = !state.coverHistory?.canUndo()
+    if (refs.coverRedoBtn) refs.coverRedoBtn.disabled = !state.coverHistory?.canRedo()
+  } else {
+    if (refs.promoUndoBtn) refs.promoUndoBtn.disabled = !state.promoHistory?.canUndo()
+    if (refs.promoRedoBtn) refs.promoRedoBtn.disabled = !state.promoHistory?.canRedo()
+  }
+}
+
+function undoComposerHistory(kind) {
+  const stack = kind === "cover" ? state.coverHistory : state.promoHistory
+  const current = kind === "cover" ? state.cover : state.promo
+  if (!stack?.canUndo()) {
+    return
+  }
+  const prev = stack.undo(current)
+  if (!prev) {
+    return
+  }
+  state.suppressComposerHistoryRecord = true
+  try {
+    if (kind === "cover") {
+      state.cover = prev
+      state.coverCharSel.indices.clear()
+      syncCoverControlsFromState({ rebuildLists: true })
+      redrawCoverStage({ skipHistory: true })
+      flashCoverCanvasHud("↶ 已撤销上一步")
+    } else {
+      state.promo = prev
+      state.promoCharSel.indices.clear()
+      syncPromoControlsFromState()
+      redrawPromoStage({ skipHistory: true })
+      flashPromoCanvasHud("↶ 已撤销上一步")
+    }
+    updateComposerUndoRedoButtons(kind)
+    scheduleWorkspacePersist()
+  } finally {
+    state.suppressComposerHistoryRecord = false
+  }
+}
+
+function redoComposerHistory(kind) {
+  const stack = kind === "cover" ? state.coverHistory : state.promoHistory
+  const current = kind === "cover" ? state.cover : state.promo
+  if (!stack?.canRedo()) {
+    return
+  }
+  const next = stack.redo(current)
+  if (!next) {
+    return
+  }
+  state.suppressComposerHistoryRecord = true
+  try {
+    if (kind === "cover") {
+      state.cover = next
+      state.coverCharSel.indices.clear()
+      syncCoverControlsFromState({ rebuildLists: true })
+      redrawCoverStage({ skipHistory: true })
+      flashCoverCanvasHud("↷ 已重做")
+    } else {
+      state.promo = next
+      state.promoCharSel.indices.clear()
+      syncPromoControlsFromState()
+      redrawPromoStage({ skipHistory: true })
+      flashPromoCanvasHud("↷ 已重做")
+    }
+    updateComposerUndoRedoButtons(kind)
+    scheduleWorkspacePersist()
+  } finally {
+    state.suppressComposerHistoryRecord = false
+  }
+}
+
+function collectComposerTextItems(kind) {
+  if (kind === "cover") {
+    const c = state.cover
+    const items = [
+      { field: "title", label: "大标题", text: c.title?.text || "" },
+      { field: "productId", label: "产品 ID", text: c.productId?.text || "" },
+    ]
+    if (c.eyebrow?.enabled) items.push({ field: "eyebrow", label: "眉标", text: c.eyebrow.text || "" })
+    if (c.dualPill?.enabled) {
+      items.push({ field: "dualPillLeft", label: "卖点左签", text: c.dualPill.leftText || "" })
+      items.push({ field: "dualPillRight", label: "卖点长句", text: c.dualPill.rightText || "" })
+    }
+    ;(c.subtitles?.rows || []).forEach((r, idx) => {
+      items.push({ field: `subtitle:${idx}`, label: `小标题 ${idx + 1}`, text: r?.text || "" })
+    })
+    if (c.price?.enabled) {
+      items.push({ field: "priceTop", label: "价格说明", text: c.price.topTag || "" })
+      items.push({ field: "priceBottom", label: "出行标签", text: c.price.bottomTag || "" })
+    }
+    if (c.highlights?.style === "cards") {
+      ;(c.highlights.cards || []).forEach((card, idx) => {
+        items.push({ field: `cardTitle:${idx}`, label: `卡片 ${idx + 1}`, text: card?.title || "" })
+        items.push({ field: `cardDesc:${idx}`, label: `卡片内文 ${idx + 1}`, text: card?.desc || "" })
+      })
+    } else {
+      if (c.highlights?.badgeEnabled) {
+        items.push({ field: "hlBadge", label: "胶囊标题", text: c.highlights.badgeText || "" })
+      }
+      ;(c.highlights?.items || []).forEach((it, idx) => {
+        items.push({ field: `hlItem:${idx}`, label: `亮点 ${idx + 1}`, text: it || "" })
+      })
+    }
+    if (c.badge?.key && c.badge.key !== "none" && c.badge.customText) {
+      items.push({ field: "badgeCustom", label: "角标文案", text: c.badge.customText })
+    }
+    if (c.sticker?.enabled && c.sticker.caption) {
+      items.push({ field: "stickerCaption", label: "二维码说明", text: c.sticker.caption })
+    }
+    return items
+  }
+
+  const p = state.promo
+  const items = [
+    { field: "title", label: "大标题", text: p.title?.text || "" },
+    { field: "subtitle", label: "副标题", text: p.subtitle?.text || "" },
+  ]
+  if (p.cta?.enabled) items.push({ field: "cta", label: "按钮文案", text: p.cta.text || "" })
+  if (p.badge?.key && p.badge.key !== "none" && p.badge.customText) {
+    items.push({ field: "badgeCustom", label: "角标文案", text: p.badge.customText })
+  }
+  if (p.sticker?.enabled && p.sticker.caption) {
+    items.push({ field: "stickerCaption", label: "二维码说明", text: p.sticker.caption })
+  }
+  return items
+}
+
+function replaceComposerFieldTerm(kind, field, term, replacement) {
+  if (kind === "cover") {
+    const c = state.cover
+    if (field === "title") c.title.text = applyComplianceReplacement(c.title.text, term, replacement)
+    else if (field === "dualPillLeft") c.dualPill.leftText = applyComplianceReplacement(c.dualPill.leftText, term, replacement)
+    else if (field === "dualPillRight") c.dualPill.rightText = applyComplianceReplacement(c.dualPill.rightText, term, replacement)
+    else if (field.startsWith("subtitle:")) {
+      const idx = Number(field.split(":")[1])
+      if (c.subtitles.rows[idx]) {
+        c.subtitles.rows[idx].text = applyComplianceReplacement(c.subtitles.rows[idx].text, term, replacement)
+      }
+    } else if (field.startsWith("hlItem:")) {
+      const idx = Number(field.split(":")[1])
+      if (c.highlights.items[idx] !== undefined) {
+        c.highlights.items[idx] = applyComplianceReplacement(c.highlights.items[idx], term, replacement)
+      }
+    } else if (field.startsWith("cardTitle:")) {
+      const idx = Number(field.split(":")[1])
+      if (c.highlights.cards[idx]) {
+        c.highlights.cards[idx].title = applyComplianceReplacement(c.highlights.cards[idx].title, term, replacement)
+      }
+    } else if (field.startsWith("cardDesc:")) {
+      const idx = Number(field.split(":")[1])
+      if (c.highlights.cards[idx]) {
+        c.highlights.cards[idx].desc = applyComplianceReplacement(c.highlights.cards[idx].desc, term, replacement)
+      }
+    } else if (field === "badgeCustom" && c.badge) {
+      c.badge.customText = applyComplianceReplacement(c.badge.customText, term, replacement)
+    }
+    syncCoverControlsFromState({ rebuildLists: true })
+    redrawCoverStage()
+    scheduleWorkspacePersist()
+    return
+  }
+
+  const p = state.promo
+  if (field === "title") p.title.text = applyComplianceReplacement(p.title.text, term, replacement)
+  else if (field === "subtitle") p.subtitle.text = applyComplianceReplacement(p.subtitle.text, term, replacement)
+  else if (field === "cta") p.cta.text = applyComplianceReplacement(p.cta.text, term, replacement)
+  else if (field === "badgeCustom" && p.badge) {
+    p.badge.customText = applyComplianceReplacement(p.badge.customText, term, replacement)
+  }
+  syncPromoControlsFromState()
+  redrawPromoStage()
+  scheduleWorkspacePersist()
+}
+
+function sampleCanvasBoxLuminance(canvas, box) {
+  if (!canvas || !box) {
+    return 0.25
+  }
+  try {
+    const ctx = canvas.getContext("2d")
+    const sx = Math.max(0, Math.min(canvas.width - 2, Math.round(box.x || 0)))
+    const sy = Math.max(0, Math.min(canvas.height - 2, Math.round(box.y || 0)))
+    const sw = Math.max(2, Math.min(canvas.width - sx, Math.round(box.width || 60)))
+    const sh = Math.max(2, Math.min(canvas.height - sy, Math.round(box.height || 40)))
+    const data = ctx.getImageData(sx, sy, sw, sh).data
+    let sum = 0
+    let count = 0
+    for (let i = 0; i < data.length; i += 32) {
+      const r = data[i] / 255
+      const g = data[i + 1] / 255
+      const b = data[i + 2] / 255
+      const lin = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      sum += 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+      count += 1
+    }
+    return count ? sum / count : 0.25
+  } catch {
+    return 0.25
+  }
+}
+
+function scheduleComposerPreflightAudit(kind) {
+  const timerKey = kind === "cover" ? "coverPreflightTimer" : "promoPreflightTimer"
+  window.clearTimeout(state[timerKey])
+  state[timerKey] = window.setTimeout(() => {
+    const banner = kind === "cover" ? refs.coverPreflightBanner : refs.promoPreflightBanner
+    if (!banner) {
+      return
+    }
+    const compliance = scanTravelCompliance(collectComposerTextItems(kind))
+    const warnings = Array.isArray(compliance.warnings) ? compliance.warnings : []
+
+    // Sample background contrast on an offscreen background-only canvas so glyph pixels don't skew bg luminance!
+    let contrastAudit = { hasLowContrast: false, lowLayers: [] }
+    try {
+      const off = document.createElement("canvas")
+      if (kind === "cover") {
+        off.width = COVER_SPEC.width
+        off.height = COVER_SPEC.height
+        const octx = off.getContext("2d")
+        renderCoverCanvas(
+          octx,
+          {
+            ...state.cover,
+            title: { ...state.cover.title, text: "" },
+            dualPill: { ...state.cover.dualPill, enabled: false },
+            subtitles: { ...state.cover.subtitles, rows: [] },
+            price: { ...state.cover.price, enabled: false },
+            highlights: { ...state.cover.highlights, items: [], cards: [], badgeEnabled: false },
+          },
+          { ...currentCoverAssets(), logoImages: {} },
+          { includeGuides: false },
+        )
+        const layers = []
+        if (state.coverBoxes?.title) {
+          layers.push({
+            key: "title",
+            label: "大标题",
+            fgHex: state.cover.title.color,
+            bgLuminance: sampleCanvasBoxLuminance(off, state.coverBoxes.title),
+            effect: state.cover.title.effect,
+          })
+        }
+        if (state.coverBoxes?.highlights && state.cover.highlights.style === "divider") {
+          layers.push({
+            key: "highlights",
+            label: "底部亮点",
+            fgHex: resolveCoverHighlightsColor(state.cover),
+            bgLuminance: sampleCanvasBoxLuminance(off, state.coverBoxes.highlights),
+            effect: state.cover.title.effect,
+          })
+        }
+        contrastAudit = auditTextLayersContrast(layers)
+      } else {
+        off.width = PROMO_SPEC.width
+        off.height = PROMO_SPEC.height
+        const octx = off.getContext("2d")
+        renderPromoCanvas(
+          octx,
+          {
+            ...state.promo,
+            title: { ...state.promo.title, text: "" },
+            subtitle: { ...state.promo.subtitle, text: "" },
+            cta: { ...state.promo.cta, enabled: false },
+          },
+          { ...currentPromoAssets(), logoImages: {} },
+          { includeGuides: false },
+        )
+        const layers = []
+        if (state.promoBoxes?.title) {
+          layers.push({
+            key: "title",
+            label: "大标题",
+            fgHex: state.promo.title.color,
+            bgLuminance: sampleCanvasBoxLuminance(off, state.promoBoxes.title),
+            effect: state.promo.title.effect,
+          })
+        }
+        contrastAudit = auditTextLayersContrast(layers)
+      }
+    } catch {
+      // Ignore offscreen contrast probe failures
+    }
+
+    if (!compliance.blocked && !warnings.length && !contrastAudit.hasLowContrast) {
+      banner.classList.add("hidden")
+      banner.replaceChildren()
+      return
+    }
+
+    banner.classList.remove("hidden")
+    banner.replaceChildren()
+    const msgSpan = document.createElement("span")
+    const actionsDiv = document.createElement("div")
+    actionsDiv.className = "ps-preflight-actions"
+
+    if (compliance.blocked) {
+      msgSpan.textContent = `⚠ 合规拦截：${compliance.blockedReason || RESTRICTED_DESTINATION_ERROR}`
+    } else if (warnings.length > 0) {
+      const w = warnings[0]
+      msgSpan.textContent = `💡 《广告法》合规提醒：${w.label}含敏感极限词「${w.term}」，建议替换为「${w.replacement}」`
+      const fixBtn = document.createElement("button")
+      fixBtn.type = "button"
+      fixBtn.className = "ps-preflight-chip-btn"
+      fixBtn.textContent = `一键替换为「${w.replacement}」`
+      fixBtn.addEventListener("click", () => replaceComposerFieldTerm(kind, w.field, w.term, w.replacement))
+      actionsDiv.append(fixBtn)
+    } else if (contrastAudit.hasLowContrast) {
+      msgSpan.textContent = `☀ 可读性提示：${contrastAudit.summary || "部分文字与底图明暗接近，可能影响阅读"}`
+      const rescueBtn = document.createElement("button")
+      rescueBtn.type = "button"
+      rescueBtn.className = "ps-preflight-chip-btn"
+      rescueBtn.textContent = "✦ 一键分区护字增晰"
+      rescueBtn.addEventListener("click", () => runSmartTextColorRescue(kind))
+      actionsDiv.append(rescueBtn)
+    }
+
+    banner.append(msgSpan, actionsDiv)
+  }, 160)
+}
+
+function applySmartTravelCopyToComposer(kind) {
+  const input = kind === "cover" ? refs.coverSmartPasteInput : refs.promoSmartPasteInput
+  const raw = input?.value?.trim() || ""
+  if (!raw) {
+    setError("请先粘贴一段微信、携程或飞猪线路文案。")
+    input?.focus()
+    return
+  }
+  const parsed = parseTravelCopyToFields(raw)
+  setError("")
+
+  if (kind === "cover") {
+    const c = state.cover
+    if (parsed.price?.enabled && parsed.price.amount) {
+      applyCoverTemplatePreset(c, "showcase")
+    }
+    if (parsed.productId) {
+      c.productId.text = parsed.productId
+    }
+    if (parsed.title) {
+      c.title.text = parsed.title
+      c.title.charColors = []
+      c.title.charScales = []
+      c.title.charDecos = []
+      delete c.title.x
+    }
+    if (parsed.dualPill?.enabled) {
+      c.dualPill.enabled = true
+      c.dualPill.leftText = parsed.dualPill.leftText || "1v1定制"
+      c.dualPill.rightText = parsed.dualPill.rightText || c.dualPill.rightText
+      delete c.dualPill.x
+    }
+    if (Array.isArray(parsed.subtitles) && parsed.subtitles.length > 0) {
+      c.subtitles.rows = parsed.subtitles.slice(0, 3).map((t, idx) => ({
+        text: t,
+        fontSize: idx === 0 ? 48 : 38,
+      }))
+      delete c.subtitles.x
+    }
+    if (parsed.price?.enabled && parsed.price.amount) {
+      c.price.enabled = true
+      c.price.amount = parsed.price.amount
+      c.price.unit = parsed.price.unit || "元"
+      c.price.suffixTop = parsed.price.suffixTop || "起"
+      c.price.suffixBottom = parsed.price.suffixBottom || "人"
+      if (parsed.price.topTag) c.price.topTag = parsed.price.topTag
+      if (parsed.price.bottomTag) c.price.bottomTag = parsed.price.bottomTag
+      delete c.price.x
+    }
+    if (Array.isArray(parsed.highlights) && parsed.highlights.length >= 2) {
+      c.highlights.style = "divider"
+      c.highlights.items = parsed.highlights.slice(0, 5)
+      delete c.highlights.x
+    }
+    if (parsed.suggestedBgPrompt) {
+      c.bgPrompt = parsed.suggestedBgPrompt
+    }
+    state.coverCharSel.indices.clear()
+    syncCoverControlsFromState({ rebuildLists: true })
+    redrawCoverStage()
+    flashCoverCanvasHud(`✦ 已智能拆解填入 ${parsed.matchedFieldsCount || 4} 组信息`)
+    setStatusMessage("已从粘贴文案自动拆解并填入标题、产品 ID、卖点、价格与亮点！")
+    scheduleWorkspacePersist()
+    return
+  }
+
+  const p = state.promo
+  if (parsed.title) {
+    p.title.text = parsed.title
+    p.title.charColors = []
+    p.title.charScales = []
+    p.title.charDecos = []
+  }
+  if (parsed.dualPill?.rightText) {
+    p.subtitle.text = [parsed.dualPill.leftText, parsed.dualPill.rightText].filter(Boolean).join(" · ")
+  } else if (Array.isArray(parsed.subtitles) && parsed.subtitles.length > 0) {
+    p.subtitle.text = parsed.subtitles.join(" · ").slice(0, 96)
+  } else if (Array.isArray(parsed.highlights) && parsed.highlights.length > 0) {
+    p.subtitle.text = parsed.highlights.slice(0, 3).join(" · ").slice(0, 96)
+  }
+  if (parsed.suggestedBgPrompt) {
+    p.bgPrompt = parsed.suggestedBgPrompt
+  }
+  state.promoCharSel.indices.clear()
+  syncPromoControlsFromState()
+  redrawPromoStage()
+  flashPromoCanvasHud("✦ 已自动提炼标题与卖点")
+  setStatusMessage("已从粘贴文案自动提炼推广图标题、卖点副标题与画面提示词！")
+  scheduleWorkspacePersist()
+}
+
+function syncCoverToPromoWorkbench() {
+  state.promo = convertCoverToPromoState(state.cover, createDefaultPromoState())
+  if (state.coverBackgroundAsset) {
+    state.promoBackgroundAsset = { ...state.coverBackgroundAsset }
+    pushComposerBgHistory("promo", state.promoBackgroundAsset)
+  }
+  state.promoExtraBgAssets = state.coverExtraBgAssets.map((a) => (a ? { ...a } : null))
+  state.promoStickerAsset = state.coverStickerAsset ? { ...state.coverStickerAsset } : null
+  state.promoCharSel.indices.clear()
+  if (state.uiMode === "simple") {
+    applyUiMode("professional", { persist: true, sync: true })
+  }
+  setMode("promo")
+  syncPromoControlsFromState()
+  redrawPromoStage()
+  flashPromoCanvasHud("⇄ 已同步封面首图底图、标题局部配色与滤镜")
+  setStatusMessage("已将 3:4 封面首图一键同步转换为 16:9 推广图，可直接微调后下载 <500KB JPG！")
+  scheduleWorkspacePersist()
+}
+
+function syncPromoToCoverWorkbench() {
+  state.cover = convertPromoToCoverState(state.promo, createDefaultCoverState(state.cover.templateStyle))
+  if (state.promoBackgroundAsset) {
+    state.coverBackgroundAsset = { ...state.promoBackgroundAsset }
+    pushComposerBgHistory("cover", state.coverBackgroundAsset)
+  }
+  state.coverExtraBgAssets = state.promoExtraBgAssets.map((a) => (a ? { ...a } : null))
+  state.coverStickerAsset = state.promoStickerAsset ? { ...state.promoStickerAsset } : null
+  state.coverCharSel.indices.clear()
+  if (state.uiMode === "simple") {
+    applyUiMode("professional", { persist: true, sync: true })
+  }
+  setMode("cover")
+  syncCoverControlsFromState({ rebuildLists: true })
+  redrawCoverStage()
+  flashCoverCanvasHud("⇄ 已同步推广图底图、标题局部配色与滤镜")
+  setStatusMessage("已将 16:9 推广图一键同步转换为 3:4 封面首图！")
+  scheduleWorkspacePersist()
+}
+
+async function loadExtraCollageSlotFromSrc(kind, slotNumber, src, name = "collage-photo.jpg") {
+  const idx = slotNumber === 3 ? 1 : 0
+  const img = await loadImageElementFromSrc(src)
+  const arr = kind === "cover" ? state.coverExtraBgAssets : state.promoExtraBgAssets
+  arr[idx] = { name, src, imageEl: img }
+  if (kind === "cover") {
+    redrawCoverStage()
+    flashCoverCanvasHud(`已载入实拍副图 ${slotNumber}`)
+  } else {
+    redrawPromoStage()
+    flashPromoCanvasHud(`已载入实拍副图 ${slotNumber}`)
+  }
+  scheduleWorkspacePersist()
+}
+
+async function loadComposerStickerFromFile(kind, file) {
+  if (!file || !String(file.type || "").startsWith("image/")) {
+    setError("请选择有效的二维码或贴纸图片（PNG / JPG / WebP）。")
+    return
+  }
+  const dataUrl = await fileToDataURL(file)
+  const img = await loadImageElementFromSrc(dataUrl)
+  if (kind === "cover") {
+    state.coverStickerAsset = { name: file.name || "sticker.png", src: dataUrl, imageEl: img }
+    if (!state.cover.sticker) state.cover.sticker = {}
+    state.cover.sticker.enabled = true
+    syncCoverControlsFromState()
+    redrawCoverStage()
+    flashCoverCanvasHud("已挂载二维码/贴纸，可直接在画布拖动位置")
+  } else {
+    state.promoStickerAsset = { name: file.name || "sticker.png", src: dataUrl, imageEl: img }
+    if (!state.promo.sticker) state.promo.sticker = {}
+    state.promo.sticker.enabled = true
+    syncPromoControlsFromState()
+    redrawPromoStage()
+    flashPromoCanvasHud("已挂载二维码/贴纸，可直接在画布拖动位置")
+  }
+  scheduleWorkspacePersist()
+}
+
+function openComposerFromSimpleMode(targetMode) {
+  applyUiMode("professional", { persist: true, sync: true })
+  setMode(targetMode === "promo" ? "promo" : "cover")
+  setStatusMessage(
+    targetMode === "promo"
+      ? "已打开 1280×720 推广图工作台：支持 AI 底图或上传实拍图，自动嵌入 25px 合规亮证。"
+      : "已打开 1200×1600 封面首图工作台：支持一键粘贴线路文案填表、局部选字改色与实拍拼图。",
+  )
+}
+
+function resolveBestCleanSourceFromGalleryItem(item) {
+  const meta = item?.metadata || {}
+  return (
+    meta.composer_bg_url ||
+    item?.original_saved_image_url ||
+    item?.saved_image_url ||
+    item?.image_url ||
+    ""
+  )
+}
+
+async function sendCurrentResultToComposerBg(targetKind) {
+  const item = state.activeGalleryItemRecord
+  const candidate = selectedResultCandidate()
+  const cleanSrc =
+    (item && resolveBestCleanSourceFromGalleryItem(item)) ||
+    candidate?.original_saved_image_url ||
+    candidate?.saved_image_url ||
+    state.resultPreview?.src ||
+    ""
+  if (!cleanSrc) {
+    setError("当前没有可用作底图的图片。")
+    return
+  }
+  const genId = item?.id || item?.generated_image_id || candidate?.generated_image_id || null
+  const name = item?.saved_image_name || candidate?.saved_image_name || "gallery-photo.jpg"
+  if (state.uiMode === "simple") {
+    applyUiMode("professional", { persist: true, sync: true })
+  }
+  if (targetKind === "promo") {
+    setMode("promo")
+    await loadPromoBackgroundFromSrc(cleanSrc, { name, generatedImageId: genId })
+    flashPromoCanvasHud("已载入纯净底图")
+    setStatusMessage("已将所选图片设为 1280×720 推广图底图！")
+  } else {
+    setMode("cover")
+    await loadCoverBackgroundFromSrc(cleanSrc, { name, generatedImageId: genId })
+    flashCoverCanvasHud("已载入纯净底图")
+    setStatusMessage("已将所选图片设为 1200×1600 封面首图底图！")
+  }
+}
+
+async function reeditSavedComposerFromGalleryItem(item = state.activeGalleryItemRecord) {
+  const meta = item?.metadata || {}
+  const recipe = meta.composer_state
+  if (!recipe || typeof recipe !== "object") {
+    setError("该历史作品未包含图层配方，可使用「设为封面底图 / 设为推广底图」重新排字。")
+    return
+  }
+  const kind = meta.composer_kind === "promo" || item?.mode === "promo" ? "promo" : "cover"
+  const bgUrl = meta.composer_bg_url || item?.original_saved_image_url || ""
+  const extraUrls = Array.isArray(meta.composer_extra_bg_urls) ? meta.composer_extra_bg_urls : []
+
+  if (state.uiMode === "simple") {
+    applyUiMode("professional", { persist: true, sync: true })
+  }
+
+  if (kind === "promo") {
+    state.promo = { ...createDefaultPromoState(), ...JSON.parse(JSON.stringify(recipe)) }
+    state.promoExtraBgAssets = [null, null]
+    state.promoStickerAsset = null
+    setMode("promo")
+    if (bgUrl) {
+      await loadPromoBackgroundFromSrc(bgUrl, {
+        name: item?.saved_image_name || "restored-promo-bg.jpg",
+        generatedImageId: item?.source_generated_image_id || null,
+      }).catch(() => {})
+    }
+    for (const slotIdx of [0, 1]) {
+      if (extraUrls[slotIdx]) {
+        await loadExtraCollageSlotFromSrc("promo", slotIdx + 2, extraUrls[slotIdx]).catch(() => {})
+      }
+    }
+    if (extraUrls[2]) {
+      const sImg = await loadImageElementFromSrc(extraUrls[2]).catch(() => null)
+      if (sImg) state.promoStickerAsset = { name: "sticker.png", src: extraUrls[2], imageEl: sImg }
+    }
+    syncPromoControlsFromState()
+    redrawPromoStage()
+    flashPromoCanvasHud("✎ 已完整还原历史排版配方，可直接改字导出")
+    setStatusMessage("已还原该推广图的全部文字图层与无字原底图，可直接修改文字后 0 成本重新导出！")
+    return
+  }
+
+  state.cover = { ...createDefaultCoverState(recipe.templateStyle), ...JSON.parse(JSON.stringify(recipe)) }
+  state.coverExtraBgAssets = [null, null]
+  state.coverStickerAsset = null
+  setMode("cover")
+  if (bgUrl) {
+    await loadCoverBackgroundFromSrc(bgUrl, {
+      name: item?.saved_image_name || "restored-cover-bg.jpg",
+      generatedImageId: item?.source_generated_image_id || null,
+    }).catch(() => {})
+  }
+  for (const slotIdx of [0, 1]) {
+    if (extraUrls[slotIdx]) {
+      await loadExtraCollageSlotFromSrc("cover", slotIdx + 2, extraUrls[slotIdx]).catch(() => {})
+    }
+  }
+  if (extraUrls[2]) {
+    const sImg = await loadImageElementFromSrc(extraUrls[2]).catch(() => null)
+    if (sImg) state.coverStickerAsset = { name: "sticker.png", src: extraUrls[2], imageEl: sImg }
+  }
+  syncCoverControlsFromState({ rebuildLists: true })
+  redrawCoverStage()
+  flashCoverCanvasHud("✎ 已完整还原历史排版与报价，可直接改价导出")
+  setStatusMessage("已还原该封面首图的全部图层、渐变与无字原底图，改完价格或团期即可 0 成本秒出新图！")
+}
+
+async function openComposerGalleryPickerModal(kind, slotNumber = 0) {
+  if (!refs.composerGalleryPickerModal || !refs.composerGalleryPickerGrid) {
+    return
+  }
+  if (!Array.isArray(state.galleryItems) || state.galleryItems.length === 0) {
+    await refreshGallery().catch(() => {})
+  }
+  prepareModalOpen()
+  state.galleryPickerTarget = { kind, slotNumber }
+  refs.composerGalleryPickerGrid.replaceChildren()
+  const items = Array.isArray(state.galleryItems) ? state.galleryItems : []
+  if (!items.length) {
+    const empty = document.createElement("p")
+    empty.className = "empty-history"
+    empty.textContent = "作品库暂无图片，请先生成或上传本地图片。"
+    refs.composerGalleryPickerGrid.append(empty)
+  } else {
+    items.slice(0, 48).forEach((item) => {
+      const thumbSrc = item.saved_image_url || item.image_url || ""
+      const cleanSrc = resolveBestCleanSourceFromGalleryItem(item)
+      if (!thumbSrc || !cleanSrc) {
+        return
+      }
+      const card = document.createElement("button")
+      card.type = "button"
+      card.className = "ps-gallery-picker-item"
+      const im = document.createElement("img")
+      im.src = thumbSrc
+      im.alt = item.prompt || "作品库图片"
+      const cap = document.createElement("span")
+      cap.textContent = item.prompt || item.saved_image_name || "未命名作品"
+      card.append(im, cap)
+      card.addEventListener("click", async () => {
+        closeComposerGalleryPickerModal()
+        if (slotNumber >= 2) {
+          await loadExtraCollageSlotFromSrc(kind, slotNumber, cleanSrc, item.saved_image_name || "gallery-slot.jpg")
+        } else if (kind === "cover") {
+          await loadCoverBackgroundFromSrc(cleanSrc, {
+            name: item.saved_image_name || "gallery-cover.jpg",
+            generatedImageId: item.id || item.generated_image_id || null,
+          })
+        } else {
+          await loadPromoBackgroundFromSrc(cleanSrc, {
+            name: item.saved_image_name || "gallery-promo.jpg",
+            generatedImageId: item.id || item.generated_image_id || null,
+          })
+        }
+      })
+      refs.composerGalleryPickerGrid.append(card)
+    })
+  }
+  refs.composerGalleryPickerModal.classList.remove("hidden")
+  refs.composerGalleryPickerModal.setAttribute("aria-hidden", "false")
+  syncModalOpenState()
+}
+
+function closeComposerGalleryPickerModal() {
+  refs.composerGalleryPickerModal?.classList.add("hidden")
+  refs.composerGalleryPickerModal?.setAttribute("aria-hidden", "true")
+  syncModalOpenState()
+}
+
+async function openInpaintBrushModal(origin = "edit") {
+  if (!refs.inpaintBrushModal || !refs.inpaintBrushCanvas) {
+    return
+  }
+  let src = ""
+  let name = "clean-photo.png"
+  if (origin === "cover") {
+    src = state.coverBackgroundAsset?.src || ""
+    name = state.coverBackgroundAsset?.name || "cover-bg.png"
+  } else if (origin === "promo") {
+    src = state.promoBackgroundAsset?.src || ""
+    name = state.promoBackgroundAsset?.name || "promo-bg.png"
+  } else {
+    src = getAssetDisplaySrc(state.editImage) || getAssetDisplaySrc(state.lastResultImage) || ""
+    name = state.editImage?.name || state.lastResultImage?.name || "edit-source.png"
+  }
+  if (!src) {
+    setError("请先载入或上传一张照片，再打开画笔涂抹消除。")
+    return
+  }
+  try {
+    const img = await loadImageElementFromSrc(src)
+    prepareModalOpen()
+    const iw = img.naturalWidth || img.width || 800
+    const ih = img.naturalHeight || img.height || 600
+    refs.inpaintBrushCanvas.width = iw
+    refs.inpaintBrushCanvas.height = ih
+    state.inpaintBrush = {
+      open: true,
+      origin,
+      sourceAsset: { src, name, imageEl: img, width: iw, height: ih },
+      strokes: [],
+      currentStroke: null,
+      brushSize: Math.round(clampNumber(refs.inpaintBrushSizeRange?.value, 12, 140, 42)),
+    }
+    redrawInpaintBrushCanvas()
+    refs.inpaintBrushModal.classList.remove("hidden")
+    refs.inpaintBrushModal.setAttribute("aria-hidden", "false")
+    syncModalOpenState()
+  } catch (err) {
+    setError(err.message || "无法载入涂抹源图。")
+  }
+}
+
+function closeInpaintBrushModal() {
+  state.inpaintBrush.open = false
+  state.inpaintBrush.currentStroke = null
+  refs.inpaintBrushModal?.classList.add("hidden")
+  refs.inpaintBrushModal?.setAttribute("aria-hidden", "true")
+  syncModalOpenState()
+}
+
+function redrawInpaintBrushCanvas() {
+  const canvas = refs.inpaintBrushCanvas
+  const srcImg = state.inpaintBrush.sourceAsset?.imageEl
+  if (!canvas || !srcImg) {
+    return
+  }
+  const ctx = canvas.getContext("2d")
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(srcImg, 0, 0, canvas.width, canvas.height)
+
+  const allStrokes = [...state.inpaintBrush.strokes]
+  if (state.inpaintBrush.currentStroke) {
+    allStrokes.push(state.inpaintBrush.currentStroke)
+  }
+  if (!allStrokes.length) {
+    return
+  }
+  ctx.save()
+  ctx.lineCap = "round"
+  ctx.lineJoin = "round"
+  ctx.strokeStyle = "rgba(242, 95, 41, 0.58)"
+  ctx.fillStyle = "rgba(242, 95, 41, 0.58)"
+  allStrokes.forEach((stroke) => {
+    const pts = stroke.points || []
+    if (!pts.length) return
+    ctx.lineWidth = stroke.size
+    if (pts.length === 1) {
+      ctx.beginPath()
+      ctx.arc(pts[0].x, pts[0].y, stroke.size / 2, 0, Math.PI * 2)
+      ctx.fill()
+      return
+    }
+    ctx.beginPath()
+    ctx.moveTo(pts[0].x, pts[0].y)
+    for (let i = 1; i < pts.length; i += 1) {
+      ctx.lineTo(pts[i].x, pts[i].y)
+    }
+    ctx.stroke()
+  })
+  ctx.restore()
+}
+
+async function applyInpaintBrushToEditPanel({ runImmediately = false } = {}) {
+  const srcAsset = state.inpaintBrush.sourceAsset
+  if (!srcAsset?.imageEl) {
+    return
+  }
+  if (!state.inpaintBrush.strokes.length) {
+    setError("请先在图片上涂抹需要消除的路人、杂物或水印区域。")
+    return
+  }
+  // Build source PNG dataURL + OpenAI transparent-erased RGBA PNG mask (alpha=0 on painted strokes, alpha=255 elsewhere)
+  const w = srcAsset.width
+  const h = srcAsset.height
+  const srcCanvas = document.createElement("canvas")
+  srcCanvas.width = w
+  srcCanvas.height = h
+  srcCanvas.getContext("2d").drawImage(srcAsset.imageEl, 0, 0, w, h)
+  const srcDataUrl = srcCanvas.toDataURL("image/png")
+
+  const maskCanvas = document.createElement("canvas")
+  maskCanvas.width = w
+  maskCanvas.height = h
+  const mctx = maskCanvas.getContext("2d")
+  mctx.fillStyle = "rgba(0, 0, 0, 1)"
+  mctx.fillRect(0, 0, w, h)
+  mctx.globalCompositeOperation = "destination-out"
+  mctx.lineCap = "round"
+  mctx.lineJoin = "round"
+  state.inpaintBrush.strokes.forEach((stroke) => {
+    const pts = stroke.points || []
+    if (!pts.length) return
+    mctx.lineWidth = stroke.size
+    if (pts.length === 1) {
+      mctx.beginPath()
+      mctx.arc(pts[0].x, pts[0].y, stroke.size / 2, 0, Math.PI * 2)
+      mctx.fill()
+      return
+    }
+    mctx.beginPath()
+    mctx.moveTo(pts[0].x, pts[0].y)
+    for (let i = 1; i < pts.length; i += 1) {
+      mctx.lineTo(pts[i].x, pts[i].y)
+    }
+    mctx.stroke()
+  })
+  const maskDataUrl = maskCanvas.toDataURL("image/png")
+
+  closeInpaintBrushModal()
+  setMode("edit", { autoLoadLatest: false })
+  state.editImage = {
+    name: srcAsset.name || "inpaint-source.png",
+    type: "image/png",
+    dataUrl: srcDataUrl,
+    width: w,
+    height: h,
+    description: `${srcAsset.name || "inpaint-source.png"} · ${w}×${h}`,
+  }
+  state.editMaskImage = {
+    name: "brush-mask.png",
+    type: "image/png",
+    dataUrl: maskDataUrl,
+    width: w,
+    height: h,
+    description: `brush-mask.png · ${w}×${h} 网页画笔透明选区`,
+  }
+  const promptText =
+    refs.inpaintBrushPromptInput?.value?.trim() ||
+    "自然消除涂抹区域的路人、杂物或水印，无缝补全周围自然背景纹理，保持其余画面完全不变"
+  if (refs.editPromptInput) {
+    refs.editPromptInput.value = promptText
+  }
+  updateEditSourceUI()
+  updateEditMaskUI()
+  updatePromptCounters()
+  applySourcePreview(state.editImage, "待净化底图")
+  scheduleWorkspacePersist()
+
+  if (runImmediately) {
+    await submitEdit()
+  } else {
+    setStatusMessage("已将涂抹选区自动生成透明 Mask 载入编辑面板，点击「▶ 开始编辑」即可消除杂物！")
+  }
+}
+
+function bindInpaintBrushCanvasEvents() {
+  const canvas = refs.inpaintBrushCanvas
+  if (!canvas) {
+    return
+  }
+  const toPt = (event) => {
+    const r = canvas.getBoundingClientRect()
+    return {
+      x: ((event.clientX - r.left) * canvas.width) / Math.max(1, r.width),
+      y: ((event.clientY - r.top) * canvas.height) / Math.max(1, r.height),
+    }
+  }
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== undefined && event.button !== 0) return
+    event.preventDefault()
+    canvas.setPointerCapture?.(event.pointerId)
+    const scaleFactor = Math.max(1, canvas.width / 800)
+    state.inpaintBrush.currentStroke = {
+      size: Math.round((state.inpaintBrush.brushSize || 42) * scaleFactor),
+      points: [toPt(event)],
+    }
+    redrawInpaintBrushCanvas()
+  })
+  canvas.addEventListener("pointermove", (event) => {
+    if (!state.inpaintBrush.currentStroke) return
+    state.inpaintBrush.currentStroke.points.push(toPt(event))
+    redrawInpaintBrushCanvas()
+  })
+  const finishStroke = (event) => {
+    if (event?.pointerId !== undefined) {
+      try {
+        canvas.releasePointerCapture?.(event.pointerId)
+      } catch {
+        // Ignore
+      }
+    }
+    if (state.inpaintBrush.currentStroke) {
+      state.inpaintBrush.strokes.push(state.inpaintBrush.currentStroke)
+      state.inpaintBrush.currentStroke = null
+      redrawInpaintBrushCanvas()
+    }
+  }
+  canvas.addEventListener("pointerup", finishStroke)
+  canvas.addEventListener("pointercancel", finishStroke)
+}
+
+function buildComposerWorkspaceSnapshot() {
+  return {
+    promo: state.promo,
+    promoSourceTab: state.promoSourceTab,
+    promoBg: state.promoBackgroundAsset
+      ? {
+          name: state.promoBackgroundAsset.name,
+          src: state.promoBackgroundAsset.src,
+          generatedImageId: state.promoBackgroundAsset.generatedImageId || null,
+        }
+      : null,
+    promoExtraBgs: state.promoExtraBgAssets.map((a) => (a ? { name: a.name, src: a.src } : null)),
+    promoSticker: state.promoStickerAsset
+      ? { name: state.promoStickerAsset.name, src: state.promoStickerAsset.src }
+      : null,
+    cover: state.cover,
+    coverSourceTab: state.coverSourceTab,
+    coverBg: state.coverBackgroundAsset
+      ? {
+          name: state.coverBackgroundAsset.name,
+          src: state.coverBackgroundAsset.src,
+          generatedImageId: state.coverBackgroundAsset.generatedImageId || null,
+        }
+      : null,
+    coverExtraBgs: state.coverExtraBgAssets.map((a) => (a ? { name: a.name, src: a.src } : null)),
+    coverSticker: state.coverStickerAsset
+      ? { name: state.coverStickerAsset.name, src: state.coverStickerAsset.src }
+      : null,
+  }
+}
+
+async function restoreComposerWorkspaceSnapshot(composerDrafts) {
+  if (!composerDrafts || typeof composerDrafts !== "object") {
+    return
+  }
+  state.suppressComposerHistoryRecord = true
+  try {
+    if (composerDrafts.promo && typeof composerDrafts.promo === "object") {
+      state.promo = { ...createDefaultPromoState(), ...composerDrafts.promo }
+    }
+    if (composerDrafts.promoSourceTab) {
+      switchPromoSourceTab(composerDrafts.promoSourceTab)
+    }
+    if (composerDrafts.cover && typeof composerDrafts.cover === "object") {
+      state.cover = {
+        ...createDefaultCoverState(composerDrafts.cover.templateStyle),
+        ...composerDrafts.cover,
+      }
+    }
+    if (composerDrafts.coverSourceTab) {
+      switchCoverSourceTab(composerDrafts.coverSourceTab)
+    }
+    syncPromoControlsFromState()
+    syncCoverControlsFromState({ rebuildLists: true })
+  } finally {
+    state.suppressComposerHistoryRecord = false
+  }
+
+  // Restore images asynchronously without blocking initial shell interactivity
+  if (composerDrafts.promoBg?.src) {
+    loadPromoBackgroundFromSrc(composerDrafts.promoBg.src, {
+      name: composerDrafts.promoBg.name || "promo-bg.jpg",
+      generatedImageId: composerDrafts.promoBg.generatedImageId || null,
+    }).catch(() => {})
+  }
+  ;(composerDrafts.promoExtraBgs || []).forEach((slot, idx) => {
+    if (slot?.src) {
+      loadExtraCollageSlotFromSrc("promo", idx + 2, slot.src, slot.name).catch(() => {})
+    }
+  })
+  if (composerDrafts.promoSticker?.src) {
+    loadImageElementFromSrc(composerDrafts.promoSticker.src)
+      .then((img) => {
+        state.promoStickerAsset = { ...composerDrafts.promoSticker, imageEl: img }
+        redrawPromoStage({ skipHistory: true })
+      })
+      .catch(() => {})
+  }
+
+  if (composerDrafts.coverBg?.src) {
+    loadCoverBackgroundFromSrc(composerDrafts.coverBg.src, {
+      name: composerDrafts.coverBg.name || "cover-bg.jpg",
+      generatedImageId: composerDrafts.coverBg.generatedImageId || null,
+    }).catch(() => {})
+  }
+  ;(composerDrafts.coverExtraBgs || []).forEach((slot, idx) => {
+    if (slot?.src) {
+      loadExtraCollageSlotFromSrc("cover", idx + 2, slot.src, slot.name).catch(() => {})
+    }
+  })
+  if (composerDrafts.coverSticker?.src) {
+    loadImageElementFromSrc(composerDrafts.coverSticker.src)
+      .then((img) => {
+        state.coverStickerAsset = { ...composerDrafts.coverSticker, imageEl: img }
+        redrawCoverStage({ skipHistory: true })
+      })
+      .catch(() => {})
+  }
 }
 
 function serverShareableImageUrl(candidate = {}) {
@@ -8665,6 +10279,11 @@ function openSharedResult(shareId) {
     return
   }
   resetReviewStateForExternalResult()
+  state.activeGalleryItemRecord = share?.metadata ? share : null
+  if (state.activeMode === "cover" || state.activeMode === "promo") {
+    // Fix Dead Click Bug: #resultPanel is hidden while on Cover/Promo stage, so reveal result view cleanly!
+    setMode("generate", { autoLoadLatest: false })
+  }
   state.resultCandidates = [{
     saved_image_url: share.saved_image_url || "",
     saved_image_path: share.saved_image_path || "",
@@ -9143,6 +10762,11 @@ function openGalleryLikeImage(item, label = "作品库") {
     return
   }
   resetReviewStateForExternalResult()
+  state.activeGalleryItemRecord = item
+  if (state.activeMode === "cover" || state.activeMode === "promo") {
+    // Fix Dead Click Bug: #resultPanel is hidden while on Cover/Promo stage, so reveal result view cleanly!
+    setMode("generate", { autoLoadLatest: false })
+  }
   state.resultCandidates = [{
     saved_image_url: item.saved_image_url || "",
     saved_image_path: item.saved_image_path || "",
@@ -11410,6 +13034,23 @@ function resetWorkspaceForUserScope() {
   }
   state.promptMode = "free"
   state.selectedRecipeId = ""
+  state.activeGalleryItemRecord = null
+  if (typeof createDefaultPromoState === "function") {
+    state.promo = createDefaultPromoState()
+  }
+  if (typeof createDefaultCoverState === "function") {
+    state.cover = createDefaultCoverState()
+  }
+  state.promoBackgroundAsset = null
+  state.coverBackgroundAsset = null
+  state.promoExtraBgAssets = [null, null]
+  state.coverExtraBgAssets = [null, null]
+  state.promoStickerAsset = null
+  state.coverStickerAsset = null
+  state.promoBgHistory = []
+  state.coverBgHistory = []
+  state.promoHistory?.clear?.()
+  state.coverHistory?.clear?.()
   refs.promptModeInputs.forEach((input) => {
     input.checked = input.value === "free"
   })
@@ -11614,6 +13255,7 @@ function createWorkspaceSnapshot() {
       styleReferenceImage: state.styleReferenceImage,
       materialReferenceImage: state.materialReferenceImage,
     },
+    composerDrafts: buildComposerWorkspaceSnapshot(),
   }
 }
 
@@ -11852,6 +13494,7 @@ async function restoreWorkspaceState() {
 
   renderRawResponsePreview()
   renderResultCandidates()
+  void restoreComposerWorkspaceSnapshot(snapshot.composerDrafts)
   setMode(snapshot.activeMode || "generate", { autoLoadLatest: false })
   updateGenerateIntentUI()
   updateGenerateReferenceUI()
@@ -13857,6 +15500,16 @@ function updatePreviewAvailability() {
   refs.previewCompareButton.disabled = !canComparePreviews()
   refs.previewCompareModeButton.disabled = !canComparePreviews()
   refs.continueEditButton.disabled = !state.lastResultImage
+  if (refs.useAsCoverBgButton) {
+    refs.useAsCoverBgButton.disabled = !hasResult
+  }
+  if (refs.useAsPromoBgButton) {
+    refs.useAsPromoBgButton.disabled = !hasResult
+  }
+  if (refs.reeditComposerButton) {
+    const hasRecipe = Boolean(state.activeGalleryItemRecord?.metadata?.composer_state)
+    refs.reeditComposerButton.classList.toggle("hidden", !hasRecipe || !hasResult)
+  }
   const canRerunInSimple = state.uiMode !== "simple" || Boolean(state.lastRegenerationRequest)
   refs.startVariantButton.disabled = !state.lastResultImage || sharedResult || !canRerunInSimple
   if (refs.hoverVariantButton) {
@@ -14125,6 +15778,7 @@ function openPreview(target = "result", mode = "single") {
 }
 
 function clearResult() {
+  state.activeGalleryItemRecord = null
   refs.resultPreviewLabel.textContent = "输出"
   refs.resultImage.removeAttribute("src")
   refs.resultImage.classList.remove("visible")
@@ -17181,6 +18835,8 @@ function bindEvents() {
   refs.simpleChecklistCloseButton?.addEventListener("click", dismissSimpleChecklist)
   refs.simpleRefreshSharedResultsButton?.addEventListener("click", refreshSharedResults)
   refs.simpleGalleryRefreshButton?.addEventListener("click", refreshGallery)
+  refs.simpleOpenCoverCard?.addEventListener("click", () => openComposerFromSimpleMode("cover"))
+  refs.simpleOpenPromoCard?.addEventListener("click", () => openComposerFromSimpleMode("promo"))
   refs.navModeButtons.forEach((button) => {
     button.addEventListener("click", () => {
       setMode(button.dataset.mode || "generate")
@@ -17367,6 +19023,13 @@ function bindEvents() {
     refs.promoLogoVariantSelect,
     refs.promoLicensePosSelect,
     refs.promoLicenseToneSelect,
+    refs.promoMarketingBadgeSelect,
+    refs.promoMarketingBadgePosSelect,
+    refs.promoMarketingBadgeTextInput,
+    refs.promoStickerEnabled,
+    refs.promoStickerSizeRange,
+    refs.promoStickerQrFrameCheck,
+    refs.promoStickerCaptionInput,
     refs.promoShowGuidesCheckbox,
     refs.promoLinkGroupCheckbox,
   ].forEach((el) => {
@@ -17412,6 +19075,64 @@ function bindEvents() {
     state.promoCharSel.painted = false
     syncPromoControlsFromState()
     redrawPromoStage()
+    scheduleWorkspacePersist()
+  })
+  refs.promoQuickSyncToCoverBtn?.addEventListener("click", syncPromoToCoverWorkbench)
+  refs.promoSmartPasteApplyBtn?.addEventListener("click", () => applySmartTravelCopyToComposer("promo"))
+  refs.promoUndoBtn?.addEventListener("click", () => undoComposerHistory("promo"))
+  refs.promoRedoBtn?.addEventListener("click", () => redoComposerHistory("promo"))
+  refs.promoPickGalleryBgBtn?.addEventListener("click", () => void openComposerGalleryPickerModal("promo", 0))
+  refs.promoOpenBrushCleanBtn?.addEventListener("click", () => void openInpaintBrushModal("promo"))
+  refs.promoCollageLayoutBtns?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!state.promo.collage) state.promo.collage = { layoutKey: "single" }
+      state.promo.collage.layoutKey = btn.dataset.promoCollage || "single"
+      syncPromoControlsFromState()
+      redrawPromoStage()
+      scheduleWorkspacePersist()
+    })
+  })
+  refs.promoCollageSlot2UploadBtn?.addEventListener("click", () => refs.promoCollageSlot2Input?.click())
+  refs.promoCollageSlot2Input?.addEventListener("change", async () => {
+    const f = refs.promoCollageSlot2Input.files?.[0]
+    refs.promoCollageSlot2Input.value = ""
+    if (!f) return
+    try {
+      const dataUrl = await fileToDataURL(f)
+      await loadExtraCollageSlotFromSrc("promo", 2, dataUrl, f.name)
+    } catch (err) {
+      setError(err.message || "无法读取副图 2。")
+    }
+  })
+  refs.promoCollageSlot2GalleryBtn?.addEventListener("click", () => void openComposerGalleryPickerModal("promo", 2))
+  refs.promoCollageSlot2ClearBtn?.addEventListener("click", () => {
+    state.promoExtraBgAssets[0] = null
+    redrawPromoStage()
+    scheduleWorkspacePersist()
+  })
+  refs.promoCollageSlot3UploadBtn?.addEventListener("click", () => refs.promoCollageSlot3Input?.click())
+  refs.promoCollageSlot3Input?.addEventListener("change", async () => {
+    const f = refs.promoCollageSlot3Input.files?.[0]
+    refs.promoCollageSlot3Input.value = ""
+    if (!f) return
+    try {
+      const dataUrl = await fileToDataURL(f)
+      await loadExtraCollageSlotFromSrc("promo", 3, dataUrl, f.name)
+    } catch (err) {
+      setError(err.message || "无法读取副图 3。")
+    }
+  })
+  refs.promoCollageSlot3GalleryBtn?.addEventListener("click", () => void openComposerGalleryPickerModal("promo", 3))
+  refs.promoCollageSlot3ClearBtn?.addEventListener("click", () => {
+    state.promoExtraBgAssets[1] = null
+    redrawPromoStage()
+    scheduleWorkspacePersist()
+  })
+  refs.promoStickerUploadBtn?.addEventListener("click", () => refs.promoStickerInput?.click())
+  refs.promoStickerInput?.addEventListener("change", () => {
+    const f = refs.promoStickerInput.files?.[0]
+    refs.promoStickerInput.value = ""
+    if (f) void loadComposerStickerFromFile("promo", f)
   })
   bindPromoCanvasInteractions()
   bindTitleCharColorStudioEvents("promo")
@@ -17595,6 +19316,14 @@ function bindEvents() {
     refs.coverBadgeEnabled,
     refs.coverBadgeTextInput,
     refs.coverHighlightSizeNumber,
+    refs.coverHighlightColorPicker,
+    refs.coverMarketingBadgeSelect,
+    refs.coverMarketingBadgePosSelect,
+    refs.coverMarketingBadgeTextInput,
+    refs.coverStickerEnabled,
+    refs.coverStickerSizeRange,
+    refs.coverStickerQrFrameCheck,
+    refs.coverStickerCaptionInput,
     refs.coverShowGuidesCheckbox,
     refs.coverLinkGroupCheckbox,
   ].forEach((el) => {
@@ -17631,6 +19360,106 @@ function bindEvents() {
     state.coverCharSel.painted = false
     syncCoverControlsFromState({ rebuildLists: true })
     redrawCoverStage()
+    scheduleWorkspacePersist()
+  })
+  refs.coverQuickSyncToPromoBtn?.addEventListener("click", syncCoverToPromoWorkbench)
+  refs.coverSmartPasteApplyBtn?.addEventListener("click", () => applySmartTravelCopyToComposer("cover"))
+  refs.coverSmartPasteSampleBtn?.addEventListener("click", () => {
+    if (refs.coverSmartPasteInput) {
+      refs.coverSmartPasteInput.value =
+        "【初见意大利10日】ID:232945 4人私家团不含机票31800元起/人 1v1定制｜0鸡肋经典全含 比萨斜塔+托斯卡纳庄园+五渔村+罗马深度"
+    }
+    applySmartTravelCopyToComposer("cover")
+  })
+  refs.coverUndoBtn?.addEventListener("click", () => undoComposerHistory("cover"))
+  refs.coverRedoBtn?.addEventListener("click", () => redoComposerHistory("cover"))
+  refs.coverPickGalleryBgBtn?.addEventListener("click", () => void openComposerGalleryPickerModal("cover", 0))
+  refs.coverOpenBrushCleanBtn?.addEventListener("click", () => void openInpaintBrushModal("cover"))
+  refs.coverExportSquareBtn?.addEventListener("click", () => void downloadCoverImage("jpeg", "square-1x1"))
+  refs.coverExportStoryBtn?.addEventListener("click", () => void downloadCoverImage("jpeg", "story-9x16"))
+  refs.coverCollageLayoutBtns?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!state.cover.collage) state.cover.collage = { layoutKey: "single" }
+      state.cover.collage.layoutKey = btn.dataset.coverCollage || "single"
+      syncCoverControlsFromState()
+      redrawCoverStage()
+      scheduleWorkspacePersist()
+    })
+  })
+  refs.coverCollageSlot2UploadBtn?.addEventListener("click", () => refs.coverCollageSlot2Input?.click())
+  refs.coverCollageSlot2Input?.addEventListener("change", async () => {
+    const f = refs.coverCollageSlot2Input.files?.[0]
+    refs.coverCollageSlot2Input.value = ""
+    if (!f) return
+    try {
+      const dataUrl = await fileToDataURL(f)
+      await loadExtraCollageSlotFromSrc("cover", 2, dataUrl, f.name)
+    } catch (err) {
+      setError(err.message || "无法读取副图 2。")
+    }
+  })
+  refs.coverCollageSlot2GalleryBtn?.addEventListener("click", () => void openComposerGalleryPickerModal("cover", 2))
+  refs.coverCollageSlot2ClearBtn?.addEventListener("click", () => {
+    state.coverExtraBgAssets[0] = null
+    redrawCoverStage()
+    scheduleWorkspacePersist()
+  })
+  refs.coverCollageSlot3UploadBtn?.addEventListener("click", () => refs.coverCollageSlot3Input?.click())
+  refs.coverCollageSlot3Input?.addEventListener("change", async () => {
+    const f = refs.coverCollageSlot3Input.files?.[0]
+    refs.coverCollageSlot3Input.value = ""
+    if (!f) return
+    try {
+      const dataUrl = await fileToDataURL(f)
+      await loadExtraCollageSlotFromSrc("cover", 3, dataUrl, f.name)
+    } catch (err) {
+      setError(err.message || "无法读取副图 3。")
+    }
+  })
+  refs.coverCollageSlot3GalleryBtn?.addEventListener("click", () => void openComposerGalleryPickerModal("cover", 3))
+  refs.coverCollageSlot3ClearBtn?.addEventListener("click", () => {
+    state.coverExtraBgAssets[1] = null
+    redrawCoverStage()
+    scheduleWorkspacePersist()
+  })
+  refs.coverStickerUploadBtn?.addEventListener("click", () => refs.coverStickerInput?.click())
+  refs.coverStickerInput?.addEventListener("change", () => {
+    const f = refs.coverStickerInput.files?.[0]
+    refs.coverStickerInput.value = ""
+    if (f) void loadComposerStickerFromFile("cover", f)
+  })
+  refs.useAsCoverBgButton?.addEventListener("click", () => void sendCurrentResultToComposerBg("cover"))
+  refs.useAsPromoBgButton?.addEventListener("click", () => void sendCurrentResultToComposerBg("promo"))
+  refs.reeditComposerButton?.addEventListener("click", () => void reeditSavedComposerFromGalleryItem())
+  refs.closeComposerGalleryPickerBtn?.addEventListener("click", closeComposerGalleryPickerModal)
+  refs.composerGalleryPickerBackdrop?.addEventListener("click", closeComposerGalleryPickerModal)
+  bindInpaintBrushCanvasEvents()
+  refs.openEditBrushModalBtn?.addEventListener("click", (event) => {
+    event.stopPropagation()
+    void openInpaintBrushModal("edit")
+  })
+  refs.closeInpaintBrushModalBtn?.addEventListener("click", closeInpaintBrushModal)
+  refs.inpaintBrushBackdrop?.addEventListener("click", closeInpaintBrushModal)
+  refs.inpaintBrushSizeRange?.addEventListener("input", () => {
+    const sz = Math.round(clampNumber(refs.inpaintBrushSizeRange.value, 12, 140, 42))
+    state.inpaintBrush.brushSize = sz
+    if (refs.inpaintBrushSizeVal) {
+      refs.inpaintBrushSizeVal.textContent = `${sz}px`
+    }
+  })
+  refs.inpaintBrushUndoBtn?.addEventListener("click", () => {
+    state.inpaintBrush.strokes.pop()
+    redrawInpaintBrushCanvas()
+  })
+  refs.inpaintBrushClearBtn?.addEventListener("click", () => {
+    state.inpaintBrush.strokes = []
+    redrawInpaintBrushCanvas()
+  })
+  refs.inpaintBrushApplyToEditBtn?.addEventListener("click", () => {
+    void applyInpaintBrushToEditPanel({ runImmediately: false })
+  })
+  refs.inpaintBrushRunNowBtn?.addEventListener("click", () => {
+    void applyInpaintBrushToEditPanel({ runImmediately: true })
   })
   renderCoverDynamicLists()
   bindCoverCanvasInteractions()
@@ -18215,7 +20044,11 @@ function bindEvents() {
   })
 
   refs.maskDropzone.addEventListener("click", (event) => {
-    if (event.target === refs.clearEditMaskButton) {
+    if (
+      event.target === refs.clearEditMaskButton
+      || event.target === refs.openEditBrushModalBtn
+      || refs.openEditBrushModalBtn?.contains?.(event.target)
+    ) {
       return
     }
     if (latestFileReadInteractionBlocked(FILE_READ_CHANNELS.editMask)) {
@@ -18412,6 +20245,16 @@ function bindEvents() {
       if (activeSearch) {
         return
       }
+      if (refs.inpaintBrushModal && !refs.inpaintBrushModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeInpaintBrushModal()
+        return
+      }
+      if (refs.composerGalleryPickerModal && !refs.composerGalleryPickerModal.classList.contains("hidden")) {
+        event.preventDefault()
+        closeComposerGalleryPickerModal()
+        return
+      }
       if (refs.promptConfirmModal && !refs.promptConfirmModal.classList.contains("hidden")) {
         event.preventDefault()
         cancelPendingPromptConfirmation()
@@ -18472,6 +20315,29 @@ function bindEvents() {
 
     if (document.body.classList.contains("auth-gate") || document.body.classList.contains("modal-open")) {
       return
+    }
+
+    if (
+      (event.metaKey || event.ctrlKey)
+      && !event.altKey
+      && !isTypingElement(document.activeElement)
+      && (state.activeMode === "cover" || state.activeMode === "promo")
+    ) {
+      const k = event.key.toLowerCase()
+      if (k === "z") {
+        event.preventDefault()
+        if (event.shiftKey) {
+          redoComposerHistory(state.activeMode)
+        } else {
+          undoComposerHistory(state.activeMode)
+        }
+        return
+      }
+      if (k === "y" && !event.shiftKey) {
+        event.preventDefault()
+        redoComposerHistory(state.activeMode)
+        return
+      }
     }
 
     // macOS 上 Option+数字输出 "¡/™/£"，event.key 永远不等于数字，

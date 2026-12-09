@@ -30,6 +30,22 @@ export const LETTER_SPACING_PRESETS = Object.freeze({
   wide: 0.08,
 })
 
+export const CHAR_SCALE_PRESETS = Object.freeze([
+  Object.freeze({ scale: 1, label: "标准" }),
+  Object.freeze({ scale: 1.25, label: "大 1.25x" }),
+  Object.freeze({ scale: 1.42, label: "特大 1.4x" }),
+])
+
+export const CHAR_DECO_PRESETS = Object.freeze([
+  Object.freeze({ id: "none", label: "无底色", type: "none", bg: "" }),
+  Object.freeze({ id: "marker-gold", label: "鎏金半高荧光条", type: "marker", bg: "#F0B94B" }),
+  Object.freeze({ id: "marker-emerald", label: "翡翠半高荧光条", type: "marker", bg: "#00A876" }),
+  Object.freeze({ id: "marker-coral", label: "珊瑚半高荧光条", type: "marker", bg: "#F25F29" }),
+  Object.freeze({ id: "pill-orange", label: "活力橙圆角签", type: "pill", bg: "#E64106" }),
+  Object.freeze({ id: "pill-gold", label: "香槟金圆角签", type: "pill", bg: "#F0B94B" }),
+  Object.freeze({ id: "pill-dark", label: "暗夜黑圆角签", type: "pill", bg: "#181C22" }),
+])
+
 function clamp(value, min, max, fallback = min) {
   const n = Number(value)
   if (!Number.isFinite(n)) {
@@ -359,11 +375,392 @@ export function resolveLetterSpacingPx(fontSize, spacingKey = "normal") {
   return Math.round(fontSize * em * 10) / 10
 }
 
-export function measureStyledTextWidth(ctx, text, fontSize, spacingKey = "normal") {
+function normalizeSingleCharScale(raw) {
+  if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") {
+    return null
+  }
+  const s = Number(raw)
+  if (!Number.isFinite(s) || s < 0.7 || s > 2.0 || Math.abs(s - 1) < 0.04 - 1e-9) {
+    return null
+  }
+  const rounded = Math.round(s * 100) / 100
+  if (rounded < 0.7 || rounded > 2.0 || Math.abs(rounded - 1) < 0.04 - 1e-9) {
+    return null
+  }
+  return rounded
+}
+
+function normalizeSingleCharDeco(raw) {
+  if (!raw) {
+    return null
+  }
+  if (typeof raw === "string") {
+    const key = raw.trim()
+    if (!key || key === "none") {
+      return null
+    }
+    const preset = CHAR_DECO_PRESETS.find((p) => p.id === key)
+    if (!preset || (preset.type !== "marker" && preset.type !== "pill")) {
+      return null
+    }
+    const bg = normalizeHexColor(preset.bg, "")
+    return bg ? { type: preset.type, bg } : null
+  }
+  if (typeof raw === "object") {
+    if (raw.type === "none") {
+      return null
+    }
+    if (raw.type === "marker" || raw.type === "pill") {
+      const bg = normalizeHexColor(raw.bg, "")
+      if (bg) {
+        return { type: raw.type, bg }
+      }
+    }
+    if (typeof raw.id === "string") {
+      return normalizeSingleCharDeco(raw.id)
+    }
+  }
+  return null
+}
+
+function areCharStyleValuesEqual(a, b) {
+  if (a === b) {
+    return true
+  }
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") {
+    return false
+  }
+  return a.type === b.type && a.bg === b.bg
+}
+
+function cloneCharStyleValue(val) {
+  if (val && typeof val === "object") {
+    return { ...val }
+  }
+  return val ?? null
+}
+
+function createFontSizer(ctx, baseFontSize, fontWeight = "700", fontFamily = "") {
+  const origFont = typeof ctx?.font === "string" ? ctx.font : ""
+  const cleanFamily = String(fontFamily || "").trim()
+  const cleanWeight = String(fontWeight || "700").trim() || "700"
+
+  if (cleanFamily) {
+    return (px) => `${cleanWeight} ${px}px ${cleanFamily}`
+  }
+
+  const parsed = /^(.*?\b)(\d+(?:\.\d+)?)px(?:\s*\/\s*[^\s]+)?\s+(.+)$/i.exec(origFont.trim())
+  if (parsed) {
+    const prefix = parsed[1] || ""
+    const family = parsed[3]
+    return (px) => `${prefix}${px}px ${family}`
+  }
+
+  if (origFont) {
+    return (px) =>
+      px === Math.round(baseFontSize) ? origFont : `${cleanWeight} ${px}px sans-serif`
+  }
+
+  return (px) => `${cleanWeight} ${px}px sans-serif`
+}
+
+function resolveLineDecoGroups(lineChars, rawCharDecos) {
+  const src =
+    Array.isArray(rawCharDecos) || (rawCharDecos && typeof rawCharDecos === "object")
+      ? rawCharDecos
+      : null
+  const effective = lineChars.map((ch, idx) =>
+    !src || /\s/.test(ch) ? null : normalizeSingleCharDeco(src[idx]),
+  )
+
+  // Bridge internal whitespace runs sitting strictly between two identically decorated chars
+  for (let i = 1; i < lineChars.length - 1; ) {
+    if (!/\s/.test(lineChars[i])) {
+      i += 1
+      continue
+    }
+    let j = i
+    while (j < lineChars.length && /\s/.test(lineChars[j])) {
+      j += 1
+    }
+    if (j < lineChars.length) {
+      const left = effective[i - 1]
+      const right = effective[j]
+      if (left && right && left.type === right.type && left.bg === right.bg) {
+        for (let k = i; k < j; k += 1) {
+          effective[k] = { type: left.type, bg: left.bg }
+        }
+      }
+    }
+    i = j
+  }
+
+  const groups = []
+  const charGroupIds = new Array(lineChars.length).fill(-1)
+  let i = 0
+  while (i < lineChars.length) {
+    const d = effective[i]
+    if (!d) {
+      i += 1
+      continue
+    }
+    let j = i + 1
+    while (
+      j < lineChars.length &&
+      effective[j] &&
+      effective[j].type === d.type &&
+      effective[j].bg === d.bg
+    ) {
+      j += 1
+    }
+    const groupId = groups.length
+    groups.push({
+      groupId,
+      type: d.type,
+      bg: d.bg,
+      startIndex: i,
+      endIndex: j - 1,
+    })
+    for (let k = i; k < j; k += 1) {
+      charGroupIds[k] = groupId
+    }
+    i = j
+  }
+
+  return { effective, groups, charGroupIds }
+}
+
+function computeRichLineLayout(
+  ctx,
+  lineChars,
+  startX,
+  baseY,
+  {
+    fontSize = 64,
+    fontWeight = "700",
+    fontFamily = "",
+    letterSpacing = "normal",
+    baseColor = "#FFFFFF",
+    charColors = null,
+    charScales = null,
+    charDecos = null,
+  } = {},
+) {
+  const basePx = Math.round(fontSize)
+  const extraPx = resolveLetterSpacingPx(fontSize, letterSpacing)
+  const pillPadX = Math.round(fontSize * 0.12)
+  const fillHex = normalizeHexColor(baseColor, "#FFFFFF")
+
+  const scaleSrc =
+    Array.isArray(charScales) || (charScales && typeof charScales === "object")
+      ? charScales
+      : null
+  const scales = lineChars.map((ch, idx) =>
+    !scaleSrc || /\s/.test(ch) ? null : normalizeSingleCharScale(scaleSrc[idx]),
+  )
+  const charSizes = scales.map((s) => Math.round(fontSize * (s || 1)))
+  const maxScale = scales.reduce((acc, s) => (s && s > acc ? s : acc), 1)
+  const maxSz = Math.max(basePx, ...charSizes)
+  const lineAscentBoost = Math.max(0, Math.round((maxSz - basePx) * 0.82))
+
+  let runningColor = null
+  const resolvedColors = lineChars.map((ch, idx) => {
+    const rawOverride = Array.isArray(charColors) ? charColors[idx] : null
+    const resolved = /\s/.test(ch)
+      ? runningColor || fillHex
+      : normalizeHexColor(rawOverride, fillHex)
+    runningColor = resolved
+    return resolved
+  })
+
+  const { effective: effectiveDecos, groups: rawGroups, charGroupIds } = resolveLineDecoGroups(
+    lineChars,
+    charDecos,
+  )
+
+  const sizer = createFontSizer(ctx, fontSize, fontWeight, fontFamily)
+  const hadFont = Boolean(ctx && "font" in ctx)
+  const prevFont = hadFont ? ctx.font : undefined
+
+  let cursorX = startX
+  const positionedChars = []
+
+  try {
+    for (let i = 0; i < lineChars.length; i += 1) {
+      const dec = effectiveDecos[i]
+      const gid = charGroupIds[i]
+      const isPillStart =
+        dec?.type === "pill" && (i === 0 || charGroupIds[i - 1] !== gid)
+      if (isPillStart) {
+        cursorX += pillPadX
+      }
+
+      const sz = charSizes[i]
+      const font = sizer(sz)
+      if (ctx) {
+        ctx.font = font
+      }
+      const w = ctx ? ctx.measureText(lineChars[i]).width : 0
+      const yOffset = Math.round((maxSz - sz) * 0.82)
+      const charX = cursorX
+      cursorX += w
+
+      const isPillEnd =
+        dec?.type === "pill" &&
+        (i === lineChars.length - 1 || charGroupIds[i + 1] !== gid)
+
+      positionedChars.push({
+        ch: lineChars[i],
+        index: i,
+        x: charX,
+        endX: charX + w,
+        y: baseY + yOffset,
+        yOffset,
+        width: w,
+        sz,
+        font,
+        color: resolvedColors[i],
+        groupId: gid,
+        isPillStart,
+        isPillEnd,
+      })
+
+      if (isPillEnd) {
+        cursorX += pillPadX
+      }
+      if (i < lineChars.length - 1) {
+        cursorX += extraPx
+      }
+    }
+  } finally {
+    if (ctx) {
+      if (hadFont) {
+        ctx.font = prevFont
+      } else {
+        delete ctx.font
+      }
+    }
+  }
+
+  const decoGroups = rawGroups.map((g) => {
+    const first = positionedChars[g.startIndex]
+    const last = positionedChars[g.endIndex]
+    let groupMaxSz = basePx
+    for (let k = g.startIndex; k <= g.endIndex; k += 1) {
+      if (positionedChars[k].sz > groupMaxSz) {
+        groupMaxSz = positionedChars[k].sz
+      }
+    }
+    return {
+      ...g,
+      x: first.x,
+      endX: last.endX,
+      width: last.endX - first.x,
+      maxSz: groupMaxSz,
+      yOffset: Math.round((maxSz - groupMaxSz) * 0.82),
+    }
+  })
+
+  const segments = []
+  for (let i = 0; i < positionedChars.length; i += 1) {
+    const c = positionedChars[i]
+    const prev = segments[segments.length - 1]
+    const prevChar = i > 0 ? positionedChars[i - 1] : null
+    const hasPillJump = Boolean(prevChar?.isPillEnd || c.isPillStart)
+
+    if (prev && !hasPillJump && prev.color === c.color && prev.sz === c.sz) {
+      prev.chars.push(c.ch)
+      prev.text += c.ch
+      prev.endX = c.endX
+    } else {
+      segments.push({
+        text: c.ch,
+        chars: [c.ch],
+        x: c.x,
+        endX: c.endX,
+        y: c.y,
+        sz: c.sz,
+        font: c.font,
+        color: c.color,
+        darkText: isDarkTextColor(c.color),
+      })
+    }
+  }
+
+  const totalWidth = lineChars.length ? Math.max(1, Math.ceil(cursorX - startX)) : 0
+  return {
+    width: totalWidth,
+    maxScale,
+    maxSz,
+    lineAscentBoost,
+    extraPx,
+    pillPadX,
+    decoGroups,
+    segments,
+  }
+}
+
+function fillRoundedRect(ctx, rx, ry, rw, rh, radius) {
+  if (rw <= 0 || rh <= 0) {
+    return
+  }
+  const r = Math.max(0, Math.min(radius, rw / 2, rh / 2))
+  if (typeof ctx.beginPath === "function" && typeof ctx.fill === "function") {
+    ctx.beginPath()
+    if (typeof ctx.roundRect === "function") {
+      ctx.roundRect(rx, ry, rw, rh, r)
+    } else if (
+      typeof ctx.moveTo === "function" &&
+      typeof ctx.lineTo === "function" &&
+      typeof ctx.quadraticCurveTo === "function"
+    ) {
+      ctx.moveTo(rx + r, ry)
+      ctx.lineTo(rx + rw - r, ry)
+      ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + r)
+      ctx.lineTo(rx + rw, ry + rh - r)
+      ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - r, ry + rh)
+      ctx.lineTo(rx + r, ry + rh)
+      ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - r)
+      ctx.lineTo(rx, ry + r)
+      ctx.quadraticCurveTo(rx, ry, rx + r, ry)
+      if (typeof ctx.closePath === "function") {
+        ctx.closePath()
+      }
+    } else if (typeof ctx.rect === "function") {
+      ctx.rect(rx, ry, rw, rh)
+    }
+    ctx.fill()
+  } else if (typeof ctx.fillRect === "function") {
+    ctx.fillRect(rx, ry, rw, rh)
+  }
+}
+
+export function measureStyledTextWidth(
+  ctx,
+  text,
+  fontSize,
+  spacingKey = "normal",
+  richOptions = {},
+) {
   const str = String(text || "")
   if (!str) {
     return 0
   }
+  const opts = richOptions && typeof richOptions === "object" ? richOptions : {}
+  const hasScales = opts.charScales ? hasCustomCharScales(str, opts.charScales) : false
+  const hasDecos = opts.charDecos ? hasCustomCharDecos(str, opts.charDecos) : false
+
+  if (hasScales || hasDecos) {
+    return computeRichLineLayout(ctx, Array.from(str), 0, 0, {
+      fontSize,
+      fontWeight: opts.fontWeight || "700",
+      fontFamily: opts.fontFamily || "",
+      letterSpacing: spacingKey,
+      charScales: opts.charScales,
+      charDecos: opts.charDecos,
+    }).width
+  }
+
   const extraPx = resolveLetterSpacingPx(fontSize, spacingKey)
   if (extraPx === 0) {
     return Math.ceil(ctx.measureText(str).width)
@@ -371,6 +768,44 @@ export function measureStyledTextWidth(ctx, text, fontSize, spacingKey = "normal
   const chars = Array.from(str)
   const baseW = chars.reduce((acc, ch) => acc + ctx.measureText(ch).width, 0)
   return Math.max(1, Math.ceil(baseW + Math.max(0, chars.length - 1) * extraPx))
+}
+
+export function measureStyledLineMetrics(
+  ctx,
+  text,
+  fontSize,
+  spacingKey = "normal",
+  richOptions = {},
+) {
+  const str = String(text || "")
+  if (!str) {
+    return { width: 0, maxScale: 1, lineAscentBoost: 0 }
+  }
+  const opts = richOptions && typeof richOptions === "object" ? richOptions : {}
+  const hasScales = opts.charScales ? hasCustomCharScales(str, opts.charScales) : false
+  const hasDecos = opts.charDecos ? hasCustomCharDecos(str, opts.charDecos) : false
+
+  if (hasScales || hasDecos) {
+    const layout = computeRichLineLayout(ctx, Array.from(str), 0, 0, {
+      fontSize,
+      fontWeight: opts.fontWeight || "700",
+      fontFamily: opts.fontFamily || "",
+      letterSpacing: spacingKey,
+      charScales: opts.charScales,
+      charDecos: opts.charDecos,
+    })
+    return {
+      width: layout.width,
+      maxScale: layout.maxScale,
+      lineAscentBoost: layout.lineAscentBoost,
+    }
+  }
+
+  return {
+    width: measureStyledTextWidth(ctx, str, fontSize, spacingKey),
+    maxScale: 1,
+    lineAscentBoost: 0,
+  }
 }
 
 function fillOrStrokeTrackedText(ctx, mode, text, x, y, extraPx) {
@@ -401,11 +836,144 @@ export function drawStyledTextLine(
   {
     color = "#FFFFFF",
     charColors = null,
+    charScales = null,
+    charDecos = null,
     fontSize = 64,
+    fontWeight = "700",
+    fontFamily = "",
     effect = "soft-shadow", // "soft-shadow" | "strong-shadow" | "outline" | "none"
     letterSpacing = "normal", // "tight" | "normal" | "wide"
   } = {},
 ) {
+  const str = String(text || "")
+  if (!str) {
+    return
+  }
+
+  const hasScales = charScales ? hasCustomCharScales(str, charScales) : false
+  const hasDecos = charDecos ? hasCustomCharDecos(str, charDecos) : false
+
+  if (hasScales || hasDecos) {
+    const lineChars = Array.from(str)
+    const layout = computeRichLineLayout(ctx, lineChars, x, y, {
+      fontSize,
+      fontWeight,
+      fontFamily,
+      letterSpacing,
+      baseColor: color,
+      charColors,
+      charScales,
+      charDecos,
+    })
+    if (!layout.segments.length) {
+      return
+    }
+
+    const hadFont = Boolean(ctx && "font" in ctx)
+    const prevFont = hadFont ? ctx.font : undefined
+    const hadAlpha = Boolean(ctx && "globalAlpha" in ctx)
+    const prevAlpha = hadAlpha ? ctx.globalAlpha : undefined
+    const baseAlpha = Number.isFinite(ctx.globalAlpha) ? ctx.globalAlpha : 1
+
+    ctx.save()
+    try {
+      // Pass 0: Background Decorations (half-height marker highlighter bars & rounded solid pills)
+      if (layout.decoGroups.length > 0) {
+        ctx.shadowColor = "transparent"
+        ctx.shadowBlur = 0
+        ctx.shadowOffsetX = 0
+        ctx.shadowOffsetY = 0
+        for (const group of layout.decoGroups) {
+          if (group.type === "marker") {
+            const barH = Math.round(group.maxSz * 0.44)
+            const barY = y + group.yOffset + Math.round(group.maxSz * 0.58)
+            ctx.globalAlpha = Number((baseAlpha * 0.78).toFixed(4))
+            ctx.fillStyle = group.bg
+            fillRoundedRect(ctx, group.x, barY, group.width, barH, 6)
+          } else if (group.type === "pill") {
+            const padX = layout.pillPadX
+            const pillH = Math.round(group.maxSz * 1.14)
+            const pillY = y + group.yOffset - Math.round(group.maxSz * 0.06)
+            const radius = Math.round(group.maxSz * 0.24)
+            ctx.globalAlpha = Number((baseAlpha * 0.94).toFixed(4))
+            ctx.fillStyle = group.bg
+            fillRoundedRect(ctx, group.x - padX, pillY, group.width + padX * 2, pillH, radius)
+          }
+        }
+        if (hadAlpha) {
+          ctx.globalAlpha = prevAlpha
+        } else {
+          delete ctx.globalAlpha
+        }
+      }
+
+      // Pass 1: Shadows / Anti-Clash Outline Strokes across all segments
+      if (effect === "outline") {
+        ctx.lineJoin = "round"
+        ctx.miterLimit = 2
+        for (const seg of layout.segments) {
+          ctx.font = seg.font
+          ctx.lineWidth = Math.max(2.6, Math.round(seg.sz * 0.065 * 10) / 10)
+          ctx.strokeStyle = seg.darkText ? "rgba(255, 255, 255, 0.92)" : "rgba(12, 18, 26, 0.86)"
+          ctx.shadowColor = seg.darkText ? "rgba(255, 255, 255, 0.45)" : "rgba(0, 0, 0, 0.45)"
+          ctx.shadowBlur = Math.max(6, Math.round(seg.sz * 0.14))
+          ctx.shadowOffsetX = 0
+          ctx.shadowOffsetY = 2
+          fillOrStrokeTrackedText(ctx, "stroke", seg.text, seg.x, seg.y, layout.extraPx)
+        }
+      } else if (effect === "strong-shadow") {
+        for (const seg of layout.segments) {
+          ctx.font = seg.font
+          ctx.fillStyle = seg.color
+          ctx.shadowColor = seg.darkText ? "rgba(255, 255, 255, 0.85)" : "rgba(4, 10, 18, 0.68)"
+          ctx.shadowBlur = Math.max(18, Math.round(seg.sz * 0.28))
+          ctx.shadowOffsetX = 0
+          ctx.shadowOffsetY = Math.max(3, Math.round(seg.sz * 0.05))
+          fillOrStrokeTrackedText(ctx, "fill", seg.text, seg.x, seg.y, layout.extraPx)
+
+          ctx.shadowColor = seg.darkText ? "rgba(255, 255, 255, 0.92)" : "rgba(4, 10, 18, 0.78)"
+          ctx.shadowBlur = Math.max(5, Math.round(seg.sz * 0.07))
+          ctx.shadowOffsetY = 2
+          fillOrStrokeTrackedText(ctx, "fill", seg.text, seg.x, seg.y, layout.extraPx)
+        }
+      } else if (effect !== "none") {
+        for (const seg of layout.segments) {
+          ctx.font = seg.font
+          ctx.fillStyle = seg.color
+          ctx.shadowColor = seg.darkText ? "rgba(255, 255, 255, 0.68)" : "rgba(6, 12, 20, 0.46)"
+          ctx.shadowBlur = Math.max(10, Math.round(seg.sz * 0.16))
+          ctx.shadowOffsetX = 0
+          ctx.shadowOffsetY = Math.max(2, Math.round(seg.sz * 0.03))
+          fillOrStrokeTrackedText(ctx, "fill", seg.text, seg.x, seg.y, layout.extraPx)
+        }
+      }
+
+      // Pass 2: Crisp Foreground Glyph Fills across all segments with shadowColor = "transparent"
+      ctx.shadowColor = "transparent"
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetX = 0
+      ctx.shadowOffsetY = 0
+      for (const seg of layout.segments) {
+        ctx.font = seg.font
+        ctx.fillStyle = seg.color
+        fillOrStrokeTrackedText(ctx, "fill", seg.text, seg.x, seg.y, layout.extraPx)
+      }
+    } finally {
+      if (hadFont) {
+        ctx.font = prevFont
+      } else {
+        delete ctx.font
+      }
+      if (hadAlpha) {
+        ctx.globalAlpha = prevAlpha
+      } else {
+        delete ctx.globalAlpha
+      }
+      ctx.restore()
+    }
+    return
+  }
+
   const fillHex = normalizeHexColor(color, "#FFFFFF")
   const extraPx = resolveLetterSpacingPx(fontSize, letterSpacing)
   const runs = buildLineColorRuns(text, fillHex, charColors)
@@ -592,22 +1160,120 @@ export function applyColorToCharIndices(text, charColors, indices, hexColor, bas
   return next
 }
 
-export function reconcileCharColorsOnTextEdit(oldText, oldCharColors, newText, baseColor = null) {
+export function normalizeCharScales(text, charScales) {
+  const chars = toCodePointChars(text)
+  const src = Array.isArray(charScales)
+    ? charScales
+    : charScales && typeof charScales === "object"
+      ? charScales
+      : null
+  return chars.map((ch, idx) => {
+    if (!src || /\s/.test(ch)) {
+      return null
+    }
+    return normalizeSingleCharScale(src[idx])
+  })
+}
+
+export function hasCustomCharScales(text, charScales) {
+  return normalizeCharScales(text, charScales).some((v) => v !== null)
+}
+
+export function applyScaleToCharIndices(text, charScales, indices, scaleValue) {
+  const next = normalizeCharScales(text, charScales)
+  const chars = toCodePointChars(text)
+  const resolved = normalizeSingleCharScale(scaleValue)
+
+  for (const rawIdx of indices || []) {
+    const idx = Number(rawIdx)
+    if (Number.isInteger(idx) && idx >= 0 && idx < chars.length && !/\s/.test(chars[idx])) {
+      next[idx] = resolved
+    }
+  }
+  return next
+}
+
+export function normalizeCharDecos(text, charDecos) {
+  const chars = toCodePointChars(text)
+  const src = Array.isArray(charDecos)
+    ? charDecos
+    : charDecos && typeof charDecos === "object"
+      ? charDecos
+      : null
+  return chars.map((ch, idx) => {
+    if (!src || /\s/.test(ch)) {
+      return null
+    }
+    return normalizeSingleCharDeco(src[idx])
+  })
+}
+
+export function hasCustomCharDecos(text, charDecos) {
+  return normalizeCharDecos(text, charDecos).some(Boolean)
+}
+
+export function applyDecoToCharIndices(text, charDecos, indices, decoInput) {
+  const next = normalizeCharDecos(text, charDecos)
+  const chars = toCodePointChars(text)
+  const resolved = normalizeSingleCharDeco(decoInput)
+
+  for (const rawIdx of indices || []) {
+    const idx = Number(rawIdx)
+    if (Number.isInteger(idx) && idx >= 0 && idx < chars.length && !/\s/.test(chars[idx])) {
+      next[idx] = resolved ? { ...resolved } : null
+    }
+  }
+  return next
+}
+
+function findUniqueSubarrayOffset(haystack, hStart, hEnd, needle, nStart, nEnd) {
+  const hayLen = hEnd - hStart
+  const needleLen = nEnd - nStart
+  if (needleLen < 2 || needleLen > hayLen) {
+    return -1
+  }
+  let foundOffset = -1
+  for (let offset = 0; offset <= hayLen - needleLen; offset += 1) {
+    let ok = true
+    for (let k = 0; k < needleLen; k += 1) {
+      if (haystack[hStart + offset + k] !== needle[nStart + k]) {
+        ok = false
+        break
+      }
+    }
+    if (ok) {
+      if (foundOffset !== -1) {
+        return -1
+      }
+      foundOffset = offset
+    }
+  }
+  return foundOffset
+}
+
+export function reconcileCharArrayOnTextEdit(oldText, oldArr, newText, normalizeFn = null) {
   const oldChars = toCodePointChars(oldText)
   const newChars = toCodePointChars(newText)
-  const prev = normalizeCharColors(oldText, oldCharColors, baseColor)
+  const norm =
+    typeof normalizeFn === "function"
+      ? normalizeFn
+      : (t, arr) =>
+          toCodePointChars(t).map((ch, idx) =>
+            Array.isArray(arr) && !/\s/.test(ch) ? cloneCharStyleValue(arr[idx]) : null,
+          )
+  const prev = norm(oldText, oldArr)
 
   if (!newChars.length) {
     return []
   }
-  if (!prev.some(Boolean)) {
+  if (!prev.some((v) => v !== null && v !== undefined)) {
     return new Array(newChars.length).fill(null)
   }
   if (
     oldChars.length === newChars.length &&
     oldChars.every((ch, idx) => ch === newChars[idx])
   ) {
-    return prev
+    return prev.map(cloneCharStyleValue)
   }
 
   let prefixLen = 0
@@ -627,43 +1293,99 @@ export function reconcileCharColorsOnTextEdit(oldText, oldCharColors, newText, b
 
   const next = new Array(newChars.length).fill(null)
   for (let i = 0; i < prefixLen; i += 1) {
-    next[i] = prev[i]
+    next[i] = cloneCharStyleValue(prev[i])
   }
   for (let i = 0; i < suffixLen; i += 1) {
-    next[newChars.length - 1 - i] = prev[oldChars.length - 1 - i]
+    next[newChars.length - 1 - i] = cloneCharStyleValue(prev[oldChars.length - 1 - i])
   }
 
-  // Determine whether replaced/inserted middle span sits inside a uniform custom-colored phrase (e.g. "13年" -> "14年")
-  const deletedColors = []
-  for (let i = prefixLen; i < oldChars.length - suffixLen; i += 1) {
+  const oldMidStart = prefixLen
+  const oldMidEnd = oldChars.length - suffixLen
+  const newMidStart = prefixLen
+  const newMidEnd = newChars.length - suffixLen
+
+  // Preserve exact styles when wrapping both ends (e.g. "「" + old + "」") or trimming both ends
+  const oldInNewOffset = findUniqueSubarrayOffset(
+    newChars,
+    newMidStart,
+    newMidEnd,
+    oldChars,
+    oldMidStart,
+    oldMidEnd,
+  )
+  if (oldInNewOffset !== -1) {
+    for (let k = 0; k < oldMidEnd - oldMidStart; k += 1) {
+      next[newMidStart + oldInNewOffset + k] = cloneCharStyleValue(prev[oldMidStart + k])
+    }
+    return norm(newText, next)
+  }
+
+  const newInOldOffset = findUniqueSubarrayOffset(
+    oldChars,
+    oldMidStart,
+    oldMidEnd,
+    newChars,
+    newMidStart,
+    newMidEnd,
+  )
+  if (newInOldOffset !== -1) {
+    for (let k = 0; k < newMidEnd - newMidStart; k += 1) {
+      next[newMidStart + k] = cloneCharStyleValue(prev[oldMidStart + newInOldOffset + k])
+    }
+    return norm(newText, next)
+  }
+
+  // Determine whether replaced/inserted middle span sits inside a uniform styled phrase (e.g. "13年" -> "14年")
+  const deletedVals = []
+  for (let i = oldMidStart; i < oldMidEnd; i += 1) {
     if (!/\s/.test(oldChars[i])) {
-      deletedColors.push(prev[i])
+      deletedVals.push(prev[i])
     }
   }
-  let inheritedMidColor = null
-  if (deletedColors.length > 0) {
-    const first = deletedColors[0]
-    if (first && deletedColors.every((c) => c === first)) {
-      inheritedMidColor = first
+  let inheritedMidVal = null
+  if (deletedVals.length > 0) {
+    const first = deletedVals[0]
+    if (
+      first !== null &&
+      first !== undefined &&
+      deletedVals.every((v) => areCharStyleValuesEqual(v, first))
+    ) {
+      inheritedMidVal = first
     }
   } else if (
     prefixLen > 0 &&
     suffixLen > 0 &&
-    prev[prefixLen - 1] &&
-    prev[prefixLen - 1] === prev[oldChars.length - suffixLen]
+    prev[prefixLen - 1] !== null &&
+    prev[prefixLen - 1] !== undefined &&
+    areCharStyleValuesEqual(prev[prefixLen - 1], prev[oldChars.length - suffixLen])
   ) {
-    inheritedMidColor = prev[prefixLen - 1]
+    inheritedMidVal = prev[prefixLen - 1]
   }
 
-  if (inheritedMidColor) {
-    for (let i = prefixLen; i < newChars.length - suffixLen; i += 1) {
+  if (inheritedMidVal !== null) {
+    for (let i = newMidStart; i < newMidEnd; i += 1) {
       if (!/\s/.test(newChars[i])) {
-        next[i] = inheritedMidColor
+        next[i] = cloneCharStyleValue(inheritedMidVal)
       }
     }
   }
 
-  return normalizeCharColors(newText, next, baseColor)
+  return norm(newText, next)
+}
+
+export function reconcileCharColorsOnTextEdit(oldText, oldCharColors, newText, baseColor = null) {
+  return reconcileCharArrayOnTextEdit(oldText, oldCharColors, newText, (t, arr) =>
+    normalizeCharColors(t, arr, baseColor),
+  )
+}
+
+export function reconcileAllCharStylesOnTextEdit(oldText, prevStyles, newText, baseColor = null) {
+  const styles = prevStyles && typeof prevStyles === "object" ? prevStyles : {}
+  return {
+    charColors: reconcileCharColorsOnTextEdit(oldText, styles.charColors, newText, baseColor),
+    charScales: reconcileCharArrayOnTextEdit(oldText, styles.charScales, newText, normalizeCharScales),
+    charDecos: reconcileCharArrayOnTextEdit(oldText, styles.charDecos, newText, normalizeCharDecos),
+  }
 }
 
 export function utf16SelectionToCodePointIndices(text, selectionStart, selectionEnd) {
@@ -702,30 +1424,53 @@ export function utf16SelectionToCodePointIndices(text, selectionStart, selection
   return indices
 }
 
-export function splitStyledTextLines(
-  text,
-  charColors = null,
-  { trimMode = "both", dropEmpty = true, keepSingleEmpty = false } = {},
-) {
+export function splitStyledTextLines(text, charColors = null, options = {}) {
+  const opts = options && typeof options === "object" ? options : {}
+  const { trimMode = "both", dropEmpty = true, keepSingleEmpty = false } = opts
+  const includeRich =
+    Boolean(opts.includeRichStyles) ||
+    Object.prototype.hasOwnProperty.call(opts, "charScales") ||
+    Object.prototype.hasOwnProperty.call(opts, "charDecos")
+
   const chars = toCodePointChars(text)
   const normColors = normalizeCharColors(text, charColors)
+  const normScales = includeRich ? normalizeCharScales(text, opts.charScales) : null
+  const normDecos = includeRich ? normalizeCharDecos(text, opts.charDecos) : null
 
   const rawLines = []
   let curChars = []
   let curColors = []
+  let curScales = []
+  let curDecos = []
   for (let i = 0; i < chars.length; i += 1) {
     if (chars[i] === "\n") {
-      rawLines.push({ chars: curChars, colors: curColors })
+      rawLines.push({
+        chars: curChars,
+        colors: curColors,
+        scales: curScales,
+        decos: curDecos,
+      })
       curChars = []
       curColors = []
+      curScales = []
+      curDecos = []
     } else {
       curChars.push(chars[i])
       curColors.push(normColors[i])
+      if (includeRich) {
+        curScales.push(normScales[i])
+        curDecos.push(normDecos[i])
+      }
     }
   }
-  rawLines.push({ chars: curChars, colors: curColors })
+  rawLines.push({
+    chars: curChars,
+    colors: curColors,
+    scales: curScales,
+    decos: curDecos,
+  })
 
-  const trimmed = rawLines.map(({ chars: lc, colors: lcol }) => {
+  const trimmed = rawLines.map(({ chars: lc, colors: lcol, scales: lsc, decos: ldec }) => {
     let s = 0
     let e = lc.length
     if (trimMode === "both" || trimMode === "start") {
@@ -736,6 +1481,14 @@ export function splitStyledTextLines(
     if (trimMode === "both" || trimMode === "end") {
       while (e > s && /\s/.test(lc[e - 1])) {
         e -= 1
+      }
+    }
+    if (includeRich) {
+      return {
+        text: lc.slice(s, e).join(""),
+        charColors: lcol.slice(s, e),
+        charScales: lsc.slice(s, e),
+        charDecos: ldec.slice(s, e),
       }
     }
     return {
@@ -749,6 +1502,9 @@ export function splitStyledTextLines(
   }
   const nonEmpty = trimmed.filter((item) => item.text.length > 0)
   if (!nonEmpty.length && keepSingleEmpty) {
+    if (includeRich) {
+      return [{ text: "", charColors: [], charScales: [], charDecos: [] }]
+    }
     return [{ text: "", charColors: [] }]
   }
   return nonEmpty
@@ -856,4 +1612,29 @@ export function recommendSmartTextColorForRegion(ctx, canvasWidth, canvasHeight,
     busy: false,
     summary: "检测到深色氛围背景 → 已自动配【暖象牙白 + 香槟流金 + 立体托字影】",
   }
+}
+
+export function recommendMultiZoneTextColors(ctx, canvasWidth, canvasHeight, zoneBoxes = {}) {
+  if (!zoneBoxes || typeof zoneBoxes !== "object") {
+    return {}
+  }
+  const recommendations = {}
+  for (const [zoneKey, box] of Object.entries(zoneBoxes)) {
+    if (!box || typeof box !== "object") {
+      continue
+    }
+    if (
+      (box.width !== undefined && Number(box.width) <= 0) ||
+      (box.height !== undefined && Number(box.height) <= 0)
+    ) {
+      continue
+    }
+    recommendations[zoneKey] = recommendSmartTextColorForRegion(
+      ctx,
+      canvasWidth,
+      canvasHeight,
+      box,
+    )
+  }
+  return recommendations
 }

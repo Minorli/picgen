@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from typing import Annotated, Any, Literal
 
@@ -693,6 +694,57 @@ class PromoBackgroundGenerateRequest(BaseModel):
         return value.strip()
 
 
+_MAX_COMPOSER_STATE_CHARS = 131_072
+_INLINE_DATA_URL_PREFIXES = ("data:image/", "data:application/", "data:octet-stream")
+_SAFE_TEMPLATE_STYLE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _strip_composer_inline_data_urls(node: Any, *, _depth: int = 0) -> Any:
+    if _depth > 24:
+        raise ValueError("排版配方层级过深")
+    if isinstance(node, str):
+        trimmed = node.lstrip()
+        lower_head = trimmed[:32].lower()
+        if lower_head.startswith(_INLINE_DATA_URL_PREFIXES) or (
+            lower_head.startswith("data:") and len(trimmed) > 256
+        ):
+            return ""
+        return node
+    if isinstance(node, dict):
+        return {
+            str(key): _strip_composer_inline_data_urls(val, _depth=_depth + 1)
+            for key, val in node.items()
+        }
+    if isinstance(node, list):
+        return [_strip_composer_inline_data_urls(item, _depth=_depth + 1) for item in node]
+    return node
+
+
+def _validate_composer_state_payload(value: dict[str, Any] | None) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    cleaned = _strip_composer_inline_data_urls(value)
+    if not isinstance(cleaned, dict):
+        raise ValueError("排版配方格式无效")
+    try:
+        encoded = json.dumps(cleaned, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("排版配方格式无效") from exc
+    if len(encoded) > _MAX_COMPOSER_STATE_CHARS:
+        raise ValueError("排版配方数据过大")
+    return cleaned
+
+
+def _normalize_composer_url_list(values: list[str], *, max_item_length: int, label: str) -> list[str]:
+    normalized: list[str] = []
+    for item in values:
+        cleaned = item.strip()
+        if len(cleaned) > max_item_length:
+            raise ValueError(f"{label}单条数据过大")
+        normalized.append(cleaned)
+    return normalized
+
+
 class PromoSaveRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -701,11 +753,39 @@ class PromoSaveRequest(BaseModel):
     subtitle: str = Field(default="", max_length=240)
     cta_text: str = Field(default="找 6 人游定制 →", max_length=120)
     source_generated_image_id: int | None = Field(default=None, ge=1, le=_SQLITE_MAX_INT)
+    composer_state: dict[str, Any] | None = Field(default=None)
+    background_image_url: str = Field(default="", max_length=1024)
+    background_data_url: str = Field(default="", max_length=16_000_000)
+    extra_bg_urls: list[str] = Field(default_factory=list, max_length=4)
+    extra_bg_data_urls: list[str] = Field(default_factory=list, max_length=4)
 
-    @field_validator("image_data_url", "title", "subtitle", "cta_text", mode="after")
+    @field_validator(
+        "image_data_url",
+        "title",
+        "subtitle",
+        "cta_text",
+        "background_image_url",
+        "background_data_url",
+        mode="after",
+    )
     @classmethod
     def _strip_promo_save_text(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("composer_state", mode="after")
+    @classmethod
+    def _validate_promo_composer_state(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        return _validate_composer_state_payload(value)
+
+    @field_validator("extra_bg_urls", mode="after")
+    @classmethod
+    def _validate_promo_extra_bg_urls(cls, value: list[str]) -> list[str]:
+        return _normalize_composer_url_list(value, max_item_length=1024, label="附加底图链接")
+
+    @field_validator("extra_bg_data_urls", mode="after")
+    @classmethod
+    def _validate_promo_extra_bg_data_urls(cls, value: list[str]) -> list[str]:
+        return _normalize_composer_url_list(value, max_item_length=16_000_000, label="附加底图图像")
 
 
 class CoverBackgroundGenerateRequest(BaseModel):
@@ -737,8 +817,13 @@ class CoverSaveRequest(BaseModel):
     subtitle_summary: str = Field(default="", max_length=400)
     highlights_summary: str = Field(default="", max_length=500)
     price_text: str = Field(default="", max_length=120)
-    template_style: Literal["editorial", "showcase"] = "editorial"
+    template_style: str = Field(default="editorial", max_length=64)
     source_generated_image_id: int | None = Field(default=None, ge=1, le=_SQLITE_MAX_INT)
+    composer_state: dict[str, Any] | None = Field(default=None)
+    background_image_url: str = Field(default="", max_length=1024)
+    background_data_url: str = Field(default="", max_length=16_000_000)
+    extra_bg_urls: list[str] = Field(default_factory=list, max_length=4)
+    extra_bg_data_urls: list[str] = Field(default_factory=list, max_length=4)
 
     @field_validator(
         "image_data_url",
@@ -747,11 +832,36 @@ class CoverSaveRequest(BaseModel):
         "subtitle_summary",
         "highlights_summary",
         "price_text",
+        "background_image_url",
+        "background_data_url",
         mode="after",
     )
     @classmethod
     def _strip_cover_save_text(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("template_style", mode="after")
+    @classmethod
+    def _validate_cover_template_style(cls, value: str) -> str:
+        cleaned = value.strip() or "editorial"
+        if not _SAFE_TEMPLATE_STYLE_RE.fullmatch(cleaned):
+            raise ValueError("封面模板风格参数无效")
+        return cleaned
+
+    @field_validator("composer_state", mode="after")
+    @classmethod
+    def _validate_cover_composer_state(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        return _validate_composer_state_payload(value)
+
+    @field_validator("extra_bg_urls", mode="after")
+    @classmethod
+    def _validate_cover_extra_bg_urls(cls, value: list[str]) -> list[str]:
+        return _normalize_composer_url_list(value, max_item_length=1024, label="附加底图链接")
+
+    @field_validator("extra_bg_data_urls", mode="after")
+    @classmethod
+    def _validate_cover_extra_bg_data_urls(cls, value: list[str]) -> list[str]:
+        return _normalize_composer_url_list(value, max_item_length=16_000_000, label="附加底图图像")
 
 
 class UserPreferencesRequest(BaseModel):

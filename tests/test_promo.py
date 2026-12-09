@@ -317,3 +317,394 @@ console.log(JSON.stringify({
     assert res["vDiff"] < 1e-4
     assert res["zoomOutNeedsBackdrop"] is True
     assert res["zoomOutZoom"] == 0.72
+
+
+def test_promo_composer_fonts_auto_license_rich_title_collage_badge_and_sticker_via_node() -> None:
+    script = """
+import * as m from './static/promo-composer.mjs';
+
+function makeMockCtx(bgRgb = [14, 28, 46]) {
+  const ops = [];
+  const stack = [];
+  const state = {
+    font: '400 25px sans-serif',
+    fillStyle: '#000000',
+    strokeStyle: '#000000',
+    globalAlpha: 1,
+    shadowColor: 'transparent',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    filter: 'none',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    lineWidth: 1,
+  };
+  const parseFontPx = () => {
+    const match = /(\\d+(?:\\.\\d+)?)px/.exec(String(state.font || ''));
+    return match ? Number(match[1]) : 25;
+  };
+  return {
+    ops,
+    get font() { return state.font; },
+    set font(v) { state.font = v; },
+    get fillStyle() { return state.fillStyle; },
+    set fillStyle(v) { state.fillStyle = v; },
+    get strokeStyle() { return state.strokeStyle; },
+    set strokeStyle(v) { state.strokeStyle = v; },
+    get globalAlpha() { return state.globalAlpha; },
+    set globalAlpha(v) { state.globalAlpha = v; },
+    get shadowColor() { return state.shadowColor; },
+    set shadowColor(v) { state.shadowColor = v; },
+    get shadowBlur() { return state.shadowBlur; },
+    set shadowBlur(v) { state.shadowBlur = v; },
+    get shadowOffsetX() { return state.shadowOffsetX; },
+    set shadowOffsetX(v) { state.shadowOffsetX = v; },
+    get shadowOffsetY() { return state.shadowOffsetY; },
+    set shadowOffsetY(v) { state.shadowOffsetY = v; },
+    get filter() { return state.filter; },
+    set filter(v) { state.filter = v; },
+    get textAlign() { return state.textAlign; },
+    set textAlign(v) { state.textAlign = v; },
+    get textBaseline() { return state.textBaseline; },
+    set textBaseline(v) { state.textBaseline = v; },
+    get lineWidth() { return state.lineWidth; },
+    set lineWidth(v) { state.lineWidth = v; },
+    save() { stack.push({ ...state }); },
+    restore() {
+      const prev = stack.pop();
+      if (prev) Object.assign(state, prev);
+    },
+    clearRect() {},
+    fillRect(x, y, w, h) {
+      ops.push({ op: 'fillRect', x, y, w, h, fillStyle: state.fillStyle });
+    },
+    strokeRect(x, y, w, h) {
+      ops.push({ op: 'strokeRect', x, y, w, h, strokeStyle: state.strokeStyle });
+    },
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    arcTo() {},
+    quadraticCurveTo() {},
+    roundRect(x, y, w, h, r) {
+      ops.push({ op: 'roundRect', x, y, w, h, r, fillStyle: state.fillStyle });
+    },
+    rect() {},
+    clip() {},
+    fill() {
+      ops.push({ op: 'fill', fillStyle: state.fillStyle, globalAlpha: state.globalAlpha });
+    },
+    stroke() {
+      ops.push({ op: 'stroke', strokeStyle: state.strokeStyle });
+    },
+    setLineDash() {},
+    translate() {},
+    scale() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+    measureText(str) {
+      const sz = parseFontPx();
+      let units = 0;
+      for (const ch of Array.from(String(str || ''))) {
+        units += ch.charCodeAt(0) > 255 ? 1.0 : 0.56;
+      }
+      return { width: units * sz };
+    },
+    fillText(text, x, y) {
+      ops.push({
+        op: 'fillText',
+        text,
+        x,
+        y,
+        font: state.font,
+        fillStyle: state.fillStyle,
+      });
+    },
+    strokeText(text, x, y) {
+      ops.push({
+        op: 'strokeText',
+        text,
+        x,
+        y,
+        font: state.font,
+        strokeStyle: state.strokeStyle,
+      });
+    },
+    drawImage(img, dx, dy, dw, dh) {
+      ops.push({ op: 'drawImage', id: img?.id || null, dx, dy, dw, dh });
+    },
+    getImageData(sx, sy, sw, sh) {
+      ops.push({ op: 'getImageData', sx, sy, sw, sh });
+      const data = new Uint8ClampedArray(sw * sh * 4);
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = bgRgb[0];
+        data[i + 1] = bgRgb[1];
+        data[i + 2] = bgRgb[2];
+        data[i + 3] = 255;
+      }
+      return { data };
+    },
+  };
+}
+
+// 1. 5 Commercial-Free Fonts & Default State
+const def = m.createDefaultPromoState();
+const fontKeys = Object.keys(m.PROMO_FONT_FAMILIES);
+const normalizedFonts = {
+  sans: m.normalizePromoFontKey('sans'),
+  serif: m.normalizePromoFontKey('serif'),
+  xiaowei: m.normalizePromoFontKey('xiaowei'),
+  huangyou: m.normalizePromoFontKey('huangyou'),
+  shufa: m.normalizePromoFontKey('shufa'),
+  fallback: m.normalizePromoFontKey('unknown-font'),
+  protoGuard: m.normalizePromoFontKey('__proto__'),
+};
+
+// 2. License Auto-Contrast: bright snow vs dark aurora + explicit overrides
+const snowState = m.createDefaultPromoState();
+snowState.adjustments.maskMode = 'none';
+const snowCtx = makeMockCtx([245, 250, 255]); // lum ~ 0.98 > 0.60 -> dark license text
+const snowBoxes = m.renderPromoCanvas(snowCtx, snowState, {}, { includeGuides: false });
+const snowLicDraw = snowCtx.ops.find((o) => o.op === 'fillText' && o.text === m.PROMO_SPEC.license.text);
+const snowLicSample = snowCtx.ops.filter((o) => o.op === 'getImageData').pop();
+
+const auroraState = m.createDefaultPromoState();
+auroraState.adjustments.maskMode = 'none';
+delete auroraState.license.tone; // omitted tone must also default to auto
+const auroraCtx = makeMockCtx([14, 28, 46]); // lum ~ 0.10 <= 0.60 -> light license text
+const auroraBoxes = m.renderPromoCanvas(auroraCtx, auroraState, {}, { includeGuides: false });
+const auroraLicDraw = auroraCtx.ops.find((o) => o.op === 'fillText' && o.text === m.PROMO_SPEC.license.text);
+
+const forcedLightOnSnow = m.createDefaultPromoState();
+forcedLightOnSnow.license.tone = 'light';
+const forcedCtx = makeMockCtx([245, 250, 255]);
+m.renderPromoCanvas(forcedCtx, forcedLightOnSnow, {}, { includeGuides: false });
+const forcedLicDraw = forcedCtx.ops.find((o) => o.op === 'fillText' && o.text === m.PROMO_SPEC.license.text);
+
+// 3. Title charScales (1.42x) + charDecos (pill & marker) measurement & rendering
+const baseMeasureCtx = makeMockCtx();
+const baseState = m.createDefaultPromoState();
+baseState.title.fontFamily = 'shufa';
+const baseBoxes = m.measurePromoLayers(baseMeasureCtx, baseState);
+
+const richState = m.createDefaultPromoState();
+richState.title.fontFamily = 'shufa';
+// "定制旅行这件事\\n我们做了13年" -> line 0: 0..6, '\\n': 7, line 1: 8..14 ("13" at 12,13)
+richState.title.charScales = [];
+richState.title.charScales[12] = 1.42;
+richState.title.charScales[13] = 1.42;
+richState.title.charDecos = [];
+richState.title.charDecos[0] = 'marker-gold';
+richState.title.charDecos[1] = 'marker-gold';
+richState.title.charDecos[12] = 'pill-orange';
+richState.title.charDecos[13] = 'pill-orange';
+richState.title.charDecos[14] = 'pill-orange';
+
+const richCtx = makeMockCtx();
+const richBoxes = m.renderPromoCanvas(richCtx, richState, {}, { includeGuides: false });
+const boosted13Draw = richCtx.ops.find((o) => o.op === 'fillText' && o.text === '13');
+const pillFillOp = richCtx.ops.find((o) => o.op === 'fill' && o.fillStyle === '#E64106');
+const markerFillOp = richCtx.ops.find((o) => o.op === 'fill' && o.fillStyle === '#F0B94B');
+
+// Also test pill on longest line increases measured width
+const singleLineBase = m.createDefaultPromoState();
+singleLineBase.title.text = '冰岛极光私家团';
+const singleBaseBox = m.measurePromoLayers(makeMockCtx(), singleLineBase).title;
+const singleLineBoost = m.createDefaultPromoState();
+singleLineBoost.title.text = '冰岛极光私家团';
+singleLineBoost.title.charScales = [1.42, 1.42, null, null, null, null, null];
+singleLineBoost.title.charDecos = [null, null, null, null, 'pill-orange', 'pill-orange', 'pill-orange'];
+const singleBoostBox = m.measurePromoLayers(makeMockCtx(), singleLineBoost).title;
+
+// 4. Collage hero-right-2, Badge non-overlap with top Logo, and QR Sticker hit-testing
+const fullState = m.createDefaultPromoState();
+fullState.collage = {
+  layoutKey: 'hero-right-2',
+  gapPx: 8,
+  gapColor: 'rgba(255,255,255,0.88)',
+  slots: [{ label: '主图' }, { zoom: 1.1 }, { zoom: 1.2 }],
+};
+fullState.logo = { position: 'top-left', variant: 'badge-white' };
+fullState.badge = { key: 'private-group', position: 'top-left', customText: '', scale: 1 };
+fullState.sticker = {
+  enabled: true,
+  position: 'bottom-right',
+  size: 128,
+  qrFrame: true,
+  caption: '扫码咨询定制师',
+};
+const fullCtx = makeMockCtx();
+const fullBoxes = m.renderPromoCanvas(
+  fullCtx,
+  fullState,
+  {
+    backgroundImage: { id: 'hero-bg', width: 1280, height: 720 },
+    extraBgImages: [
+      { id: 'sub-bg-1', width: 800, height: 600 },
+      { id: 'sub-bg-2', width: 800, height: 600 },
+    ],
+    stickerImage: { id: 'wechat-qr', width: 240, height: 240 },
+  },
+  { includeGuides: true },
+);
+const drawnImageIds = fullCtx.ops.filter((o) => o.op === 'drawImage').map((o) => o.id);
+
+// Top-right logo + top-right badge non-overlap, plus opposite-corner non-offset check
+const trState = m.createDefaultPromoState();
+trState.logo = { position: 'top-right', variant: 'plain-white' };
+trState.badge = { key: 'early-bird', position: 'top-right', customText: '', scale: 1 };
+const trBoxes = m.renderPromoCanvas(makeMockCtx(), trState, {}, { includeGuides: false });
+
+const oppState = m.createDefaultPromoState();
+oppState.logo = { position: 'top-left', variant: 'badge-white' };
+oppState.badge = { key: 'visa-free', position: 'top-right', customText: '', scale: 1 };
+const oppBoxes = m.renderPromoCanvas(makeMockCtx(), oppState, {}, { includeGuides: false });
+
+const hits = {
+  sticker: m.hitTestPromoLayer(
+    fullBoxes,
+    fullBoxes.sticker.x + fullBoxes.sticker.width / 2,
+    fullBoxes.sticker.y + fullBoxes.sticker.height / 2,
+  ),
+  badge: m.hitTestPromoLayer(
+    fullBoxes,
+    fullBoxes.badge.x + fullBoxes.badge.width / 2,
+    fullBoxes.badge.y + fullBoxes.badge.height / 2,
+  ),
+  cta: m.hitTestPromoLayer(
+    fullBoxes,
+    fullBoxes.cta.x + fullBoxes.cta.width / 2,
+    fullBoxes.cta.y + fullBoxes.cta.height / 2,
+  ),
+  title: m.hitTestPromoLayer(
+    fullBoxes,
+    fullBoxes.title.x + 20,
+    fullBoxes.title.y + 20,
+  ),
+  miss: m.hitTestPromoLayer(fullBoxes, 10, 10),
+};
+
+console.log(JSON.stringify({
+  fontKeys,
+  fontStacks: m.PROMO_FONT_FAMILIES,
+  normalizedFonts,
+  defaultLicenseTone: def.license.tone,
+  defaultTitleScales: def.title.charScales,
+  defaultTitleDecos: def.title.charDecos,
+  defaultCollage: def.collage,
+  defaultBadge: def.badge,
+  defaultSticker: def.sticker,
+  snowResolvedTone: snowBoxes.license.resolvedTone,
+  snowLicFill: snowLicDraw?.fillStyle,
+  snowSampleRect: snowLicSample
+    ? {
+        sx: snowLicSample.sx,
+        sy: snowLicSample.sy,
+        sw: snowLicSample.sw,
+        sh: snowLicSample.sh,
+      }
+    : null,
+  snowLicenseBox: snowBoxes.license,
+  auroraResolvedTone: auroraBoxes.license.resolvedTone,
+  auroraLicFill: auroraLicDraw?.fillStyle,
+  forcedLicFill: forcedLicDraw?.fillStyle,
+  baseTitleH: baseBoxes.title.height,
+  richTitleH: richBoxes.title.height,
+  singleBaseW: singleBaseBox.width,
+  singleBoostW: singleBoostBox.width,
+  singleBaseH: singleBaseBox.height,
+  singleBoostH: singleBoostBox.height,
+  hasLineCharScales: Array.isArray(richBoxes.title.lineCharScales) && richBoxes.title.lineCharScales.length === 2,
+  hasLineCharDecos: Array.isArray(richBoxes.title.lineCharDecos) && richBoxes.title.lineCharDecos.length === 2,
+  boosted13Font: boosted13Draw?.font || '',
+  hasPillFill: Boolean(pillFillOp),
+  hasMarkerFill: Boolean(markerFillOp),
+  drawnImageIds,
+  tlLogoBox: fullBoxes.logo,
+  tlBadgeBox: fullBoxes.badge,
+  trLogoBox: trBoxes.logo,
+  trBadgeBox: trBoxes.badge,
+  oppBadgeBox: oppBoxes.badge,
+  stickerBox: fullBoxes.sticker,
+  hits,
+}));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT_DIR,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    res = json.loads(proc.stdout.strip())
+
+    # 1. 5 Commercial-free font families
+    assert res["fontKeys"] == ["sans", "serif", "xiaowei", "huangyou", "shufa"]
+    assert '"PicGen ZCOOL XiaoWei"' in res["fontStacks"]["xiaowei"]
+    assert '"PicGen ZCOOL HuangYou"' in res["fontStacks"]["huangyou"]
+    assert '"PicGen Ma Shan Zheng"' in res["fontStacks"]["shufa"]
+    assert res["normalizedFonts"] == {
+        "sans": "sans",
+        "serif": "serif",
+        "xiaowei": "xiaowei",
+        "huangyou": "huangyou",
+        "shufa": "shufa",
+        "fallback": "sans",
+        "protoGuard": "sans",
+    }
+
+    # 2. Default state & Auto-contrast license on bright snow vs dark aurora
+    assert res["defaultLicenseTone"] == "auto"
+    assert res["defaultTitleScales"] == []
+    assert res["defaultTitleDecos"] == []
+    assert res["defaultCollage"]["layoutKey"] == "single"
+    assert res["defaultBadge"]["key"] == "none"
+    assert res["defaultSticker"] == {
+        "enabled": False,
+        "position": "bottom-right",
+        "size": 128,
+        "qrFrame": True,
+        "caption": "扫码咨询定制师",
+    }
+    assert res["snowResolvedTone"] == "dark"
+    assert res["snowLicFill"] == "rgba(24, 30, 40, 0.74)"
+    assert res["snowSampleRect"] == {
+        "sx": res["snowLicenseBox"]["x"],
+        "sy": res["snowLicenseBox"]["y"] - 18,
+        "sw": res["snowLicenseBox"]["width"],
+        "sh": 32,
+    }
+    assert res["auroraResolvedTone"] == "light"
+    assert res["auroraLicFill"] == "rgba(255, 255, 255, 0.68)"
+    assert res["forcedLicFill"] == "rgba(255, 255, 255, 0.68)"
+
+    # 3. Title per-character size boost (charScales) + highlight bar/pill (charDecos)
+    assert res["richTitleH"] > res["baseTitleH"]
+    assert res["singleBoostW"] > res["singleBaseW"]
+    assert res["singleBoostH"] > res["singleBaseH"]
+    assert res["hasLineCharScales"] is True
+    assert res["hasLineCharDecos"] is True
+    assert "119px" in res["boosted13Font"]
+    assert '"PicGen Ma Shan Zheng"' in res["boosted13Font"]
+    assert res["hasPillFill"] is True
+    assert res["hasMarkerFill"] is True
+
+    # 4. Collage hero-right-2, Marketing badge non-overlap with top logo, and QR sticker hit-testing
+    assert res["drawnImageIds"] == ["hero-bg", "sub-bg-1", "sub-bg-2", "wechat-qr"]
+    assert res["tlBadgeBox"]["y"] == 76 + res["tlLogoBox"]["height"] + 14
+    assert res["tlBadgeBox"]["y"] >= res["tlLogoBox"]["y"] + res["tlLogoBox"]["height"] + 14
+    assert res["trBadgeBox"]["y"] == 76 + res["trLogoBox"]["height"] + 14
+    assert res["trBadgeBox"]["x"] + res["trBadgeBox"]["width"] == 1220
+    assert res["oppBadgeBox"]["y"] == 76
+    assert res["stickerBox"]["x"] + res["stickerBox"]["width"] == 1220
+    assert res["stickerBox"]["y"] + res["stickerBox"]["height"] == 653
+    assert res["hits"] == {
+        "sticker": "sticker",
+        "badge": "badge",
+        "cta": "cta",
+        "title": "title",
+        "miss": None,
+    }
