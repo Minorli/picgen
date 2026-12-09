@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.89">
+    <link rel="stylesheet" href="styles.css?v=0.1.90">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -117,7 +117,7 @@
               <button id="openReleaseNotesButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-history"></use></svg>
                 <span>更新日志</span>
-                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.89</span>
+                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.90</span>
               </button>
               <button id="bugReportButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-exclamation-circle"></use></svg>
@@ -246,6 +246,23 @@
             </aside>
 
             <section id="simpleScenarioPicker" class="simple-scenario-picker">
+              <div id="simpleComposerQuickCards" class="simple-composer-hero-bar" aria-label="零乱码像素级封面与推广图直达">
+                <button id="simpleOpenCoverCard" class="simple-composer-hero-card" type="button">
+                  <div class="simple-composer-hero-copy">
+                    <strong>✦ 封面首图 1200×1600（商城 / 小红书 3:4）</strong>
+                    <span>AI 底图或上传实拍拼图 · 标题局部选字改色 · 0秒改价不乱码</span>
+                  </div>
+                  <span class="simple-composer-hero-tag">立即排版 →</span>
+                </button>
+                <button id="simpleOpenPromoCard" class="simple-composer-hero-card" type="button">
+                  <div class="simple-composer-hero-copy">
+                    <strong>✦ 推广图 1280×720（合规亮证 &lt;500KB）</strong>
+                    <span>固定 25px 许可文号与 6人游® Logo · 视频封面 / 投放横图秒出</span>
+                  </div>
+                  <span class="simple-composer-hero-tag">立即排版 →</span>
+                </button>
+              </div>
+
               <div class="simple-global-library">
                 <header class="simple-section-header simple-library-header">
                   <div>
@@ -260,7 +277,7 @@
 
               <div class="simple-tools-divider">
                 <h3>专项制图与改图工具</h3>
-                <span>路线地图 · 车型选车 · 榜单长图 · 局部改字去字 · 自由描述</span>
+                <span>封面首图 · 推广横图 · 路线地图 · 车型选车 · 榜单长图 · 局部改字去字</span>
               </div>
               <div id="simpleScenarioGrid" class="simple-scenario-grid" aria-live="polite"></div>
               <input id="simpleEditImageInput" class="hidden" type="file" accept="image/*">
@@ -620,10 +637,11 @@
                 <input id="editMaskInput" type="file" accept="image/*" hidden>
                 <div class="upload-icon" aria-hidden="true">◩</div>
                 <div>
-                  <p id="maskDropzoneTitle" class="dropzone-title">可选：上传透明区域 mask</p>
-                  <p id="maskDropzoneSubtitle" class="dropzone-subtitle">透明区域会被模型重新生成；留空则按整图编辑。</p>
+                  <p id="maskDropzoneTitle" class="dropzone-title">可选：局部消除 / 局部重绘选区</p>
+                  <p id="maskDropzoneSubtitle" class="dropzone-subtitle">可直接用网页画笔涂抹要去掉的路人/水印，也可上传透明 PNG mask。</p>
                   <p id="editMaskMeta" class="helper-text"></p>
                 </div>
+                <button id="openEditBrushModalBtn" class="ghost-button small-button" type="button">✎ 画笔涂抹选区</button>
                 <button id="clearEditMaskButton" class="icon-button hidden" type="button" aria-label="移除 mask">×</button>
               </div>
 
@@ -791,8 +809,25 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
             <section id="coverPanel" class="studio-card command-card promo-panel cover-panel hidden">
               <div class="section-title">
                 <h2>封面首图</h2>
-                <span class="soft-label">1200×1600 · 3:4 竖版封面</span>
+                <div class="ps-stage-history-btns">
+                  <button id="coverQuickSyncToPromoBtn" class="ghost-button small-button" type="button" title="将当前底图、标题局部配色与明暗滤镜一键同步至 16:9 推广图">⇄ 同步到推广图</button>
+                  <span class="soft-label">1200×1600 · 3:4</span>
+                </div>
               </div>
+
+              <details id="coverSmartPasteDetails" class="ps-smart-paste-drawer">
+                <summary>
+                  <span>✦ 懒人一键填表：粘贴微信 / 携程线路文案自动拆解 18 项信息</span>
+                  <small>点击展开 ▾</small>
+                </summary>
+                <div class="ps-smart-paste-body">
+                  <textarea id="coverSmartPasteInput" rows="2" maxlength="1500" placeholder="粘贴如：【初见意大利10日】ID:232945 4人私家团不含机票31800元起/人 1v1定制｜0鸡肋经典 比萨斜塔+托斯卡纳+五渔村"></textarea>
+                  <div class="ps-smart-paste-actions">
+                    <button id="coverSmartPasteApplyBtn" class="primary-button small-button" type="button">✦ 一键拆解并填入下方</button>
+                    <button id="coverSmartPasteSampleBtn" class="ghost-button small-button" type="button">填入示例体验</button>
+                  </div>
+                </div>
+              </details>
 
               <div class="cover-preset-bar" role="group" aria-label="封面首图版式母版">
                 <button id="coverPresetEditorialBtn" class="cover-preset-btn active" type="button" data-cover-preset="editorial">
@@ -853,6 +888,43 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <span>底图画面缩放 (<output id="coverBgZoomValue">100%</output>) · 也可直接在右侧画布滚轮缩放</span>
                   <input id="coverBgZoomInput" type="range" min="0.5" max="3" step="0.02" value="1">
                 </label>
+                <div class="ps-bg-quick-tools">
+                  <button id="coverPickGalleryBgBtn" class="ghost-button small-button" type="button">▣ 从作品库选底图</button>
+                  <button id="coverOpenBrushCleanBtn" class="ghost-button small-button" type="button" title="涂抹去除照片角落路人、杂物或水印">✎ 涂抹去路人/杂物</button>
+                </div>
+                <div id="coverBgHistoryStrip" class="ps-bg-history-strip hidden" aria-label="最近使用的封面底图记录"></div>
+              </div>
+
+              <div class="ps-collage-bar" aria-label="封面多图实拍拼图版式">
+                <div class="ps-collage-head">
+                  <span>▣ 实拍多图拼图（风景 + 真实签约酒店/专车）</span>
+                  <div id="coverCollageLayoutPills" class="ps-preset-pills" role="group">
+                    <button class="ps-preset-pill active" type="button" data-cover-collage="single">单图全屏</button>
+                    <button class="ps-preset-pill" type="button" data-cover-collage="hero-bottom-2">上主景+下双图</button>
+                    <button class="ps-preset-pill" type="button" data-cover-collage="hero-right-2">左主景+右双图</button>
+                    <button class="ps-preset-pill" type="button" data-cover-collage="split-2">上下双景</button>
+                  </div>
+                </div>
+                <div id="coverCollageSlotsBox" class="ps-collage-slots-box hidden">
+                  <div class="ps-collage-slot-card">
+                    <strong>实拍副图 ②（如奢华酒店）</strong>
+                    <input id="coverCollageSlot2Input" type="file" accept="image/*" hidden>
+                    <div class="ps-collage-slot-btns">
+                      <button id="coverCollageSlot2UploadBtn" class="ghost-button small-button" type="button">上传图片</button>
+                      <button id="coverCollageSlot2GalleryBtn" class="ghost-button small-button" type="button">作品库选</button>
+                      <button id="coverCollageSlot2ClearBtn" class="text-button" type="button">清空</button>
+                    </div>
+                  </div>
+                  <div id="coverCollageSlot3Card" class="ps-collage-slot-card">
+                    <strong>实拍副图 ③（如专车/餐饮）</strong>
+                    <input id="coverCollageSlot3Input" type="file" accept="image/*" hidden>
+                    <div class="ps-collage-slot-btns">
+                      <button id="coverCollageSlot3UploadBtn" class="ghost-button small-button" type="button">上传图片</button>
+                      <button id="coverCollageSlot3GalleryBtn" class="ghost-button small-button" type="button">作品库选</button>
+                      <button id="coverCollageSlot3ClearBtn" class="text-button" type="button">清空</button>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <section class="promo-layer-card ps-tone-card" aria-label="封面照片明暗与局部渐变调节">
@@ -988,6 +1060,18 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                     </div>
                   </div>
                   <div id="coverTitleCharStrip" class="ps-char-strip" role="group" aria-label="封面大标题单字点选条"></div>
+                  <div id="coverTitleCharRichRow" class="ps-char-rich-row hidden" aria-label="选中单字字号放大与荧光垫条">
+                    <span class="ps-char-rich-label">选中字号</span>
+                    <button class="ps-char-mini-pill active" type="button" data-cover-char-scale="1">标准</button>
+                    <button class="ps-char-mini-pill" type="button" data-cover-char-scale="1.25">大 1.25×</button>
+                    <button class="ps-char-mini-pill" type="button" data-cover-char-scale="1.42">特大 1.4×</button>
+                    <span class="ps-char-rich-label">字底荧光</span>
+                    <button class="ps-char-mini-pill active" type="button" data-cover-char-deco="none">无底</button>
+                    <button class="ps-char-mini-pill" type="button" data-cover-char-deco="marker-gold">鎏金条</button>
+                    <button class="ps-char-mini-pill" type="button" data-cover-char-deco="marker-emerald">翡翠条</button>
+                    <button class="ps-char-mini-pill" type="button" data-cover-char-deco="pill-orange">橙底签</button>
+                    <button class="ps-char-mini-pill" type="button" data-cover-char-deco="pill-dark">黑金签</button>
+                  </div>
                 </div>
                 <div class="ps-color-palette-row">
                   <button id="coverTitleColorScopeBtn" class="ps-palette-scope-btn" type="button" disabled>整行主色</button>
@@ -1009,8 +1093,11 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                     <span>字体 / 对齐</span>
                     <div class="promo-inline-selects">
                       <select id="coverTitleFontSelect" aria-label="封面大标题字体">
-                        <option value="serif" selected>思源宋体</option>
-                        <option value="sans">思源黑体</option>
+                        <option value="serif" selected>思源宋体（高定杂志）</option>
+                        <option value="sans">思源黑体（现代稳重）</option>
+                        <option value="xiaowei">站酷小薇（人文秘境）</option>
+                        <option value="huangyou">站酷庆科（爆款海报）</option>
+                        <option value="shufa">东方行楷（国风手书）</option>
                       </select>
                       <select id="coverTitleAlignSelect" aria-label="封面大标题对齐">
                         <option value="center" selected>居中</option>
@@ -1063,6 +1150,8 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                         <select id="coverDualPillThemeSelect">
                           <option value="bronze" selected>暖棕金（爆款默认）</option>
                           <option value="forest">秘境森绿</option>
+                          <option value="coral">活力丹霞橙</option>
+                          <option value="navy">静谧深海蓝</option>
                           <option value="dark">磨砂暗夜黑</option>
                         </select>
                       </label>
@@ -1087,8 +1176,11 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <label>
                     <span>小标题字体</span>
                     <select id="coverSubtitleFontSelect">
-                      <option value="serif" selected>思源宋体</option>
-                      <option value="sans">思源黑体</option>
+                      <option value="serif" selected>思源宋体（高定杂志）</option>
+                      <option value="sans">思源黑体（现代稳重）</option>
+                      <option value="xiaowei">站酷小薇（人文秘境）</option>
+                      <option value="huangyou">站酷庆科（爆款海报）</option>
+                      <option value="shufa">东方行楷（国风手书）</option>
                     </select>
                   </label>
                   <label>
@@ -1168,6 +1260,14 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                     <button id="coverAddHighlightItemBtn" class="ghost-button small-button" type="button">＋ 添加亮点</button>
                   </div>
                   <div id="coverHighlightItemsList" class="cover-dynamic-list"></div>
+                  <div class="ps-color-palette-row">
+                    <span class="ps-palette-label">底部亮点色</span>
+                    <div id="coverHighlightSwatchBar" class="ps-swatch-bar" role="group" aria-label="封面底部亮点预设色卡"></div>
+                    <label class="ps-free-color-chip" title="单独指定底部亮点颜色（解决上亮天空黑字 + 下暗地面白字场景）">
+                      <input id="coverHighlightColorPicker" type="color" value="#FAF4E4" aria-label="自由选择封面底部亮点颜色">
+                      <span id="coverHighlightColorHex">同主标题</span>
+                    </label>
+                  </div>
                 </div>
 
                 <div id="coverHighlightCardsPane" class="cover-highlight-pane hidden">
@@ -1178,13 +1278,84 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <div id="coverHighlightCardsList" class="cover-dynamic-list"></div>
                 </div>
               </section>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <strong>⑥ 高定营销角标 / 朱砂印章与企微二维码（选填）</strong>
+                  <span class="promo-safe-tag">可拖放</span>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>官方矢量角标 / 东方闲章</span>
+                    <select id="coverMarketingBadgeSelect">
+                      <option value="none" selected>不显示角标</option>
+                      <option value="private-group">私家小团 · 2人成行</option>
+                      <option value="all-inclusive">一价全包 · 0自费</option>
+                      <option value="early-bird">早鸟立减 · 限时特惠</option>
+                      <option value="visa-free">免签直飞 · 说走就走</option>
+                      <option value="cinnabar-seal">东方朱砂印章「秘境私享」</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>角标位置 / 自定义字</span>
+                    <div class="promo-inline-selects">
+                      <select id="coverMarketingBadgePosSelect" aria-label="封面角标位置">
+                        <option value="top-right" selected>右上</option>
+                        <option value="top-left">左上</option>
+                        <option value="bottom-right">右下</option>
+                        <option value="bottom-left">左下</option>
+                      </select>
+                      <input id="coverMarketingBadgeTextInput" type="text" maxlength="16" placeholder="选填改字">
+                    </div>
+                  </label>
+                </div>
+                <div class="promo-grid-2">
+                  <label class="promo-inline-check">
+                    <input id="coverStickerEnabled" type="checkbox">
+                    <span>挂载顾问企微二维码 / 贴纸图</span>
+                  </label>
+                  <div class="ps-collage-slot-btns">
+                    <input id="coverStickerInput" type="file" accept="image/*" hidden>
+                    <button id="coverStickerUploadBtn" class="ghost-button small-button" type="button">上传二维码/贴纸</button>
+                  </div>
+                </div>
+                <div id="coverStickerFields" class="promo-grid-2 hidden">
+                  <label>
+                    <span>二维码尺寸 (<output id="coverStickerSizeVal">152px</output>)</span>
+                    <input id="coverStickerSizeRange" type="range" min="72" max="260" step="4" value="152">
+                  </label>
+                  <label>
+                    <span class="cover-inline-label-check">
+                      <input id="coverStickerQrFrameCheck" type="checkbox" checked>
+                      <span>白底圆角框说明</span>
+                    </span>
+                    <input id="coverStickerCaptionInput" type="text" maxlength="14" value="扫码咨询定制师" placeholder="扫码咨询定制师">
+                  </label>
+                </div>
+              </section>
             </section>
 
             <section id="promoPanel" class="studio-card command-card promo-panel hidden">
               <div class="section-title">
                 <h2>推广图</h2>
-                <span class="soft-label">1280×720 · &lt;500KB JPG</span>
+                <div class="ps-stage-history-btns">
+                  <button id="promoQuickSyncToCoverBtn" class="ghost-button small-button" type="button" title="将当前底图、标题局部配色与明暗滤镜一键同步至 3:4 封面首图">⇄ 同步到封面首图</button>
+                  <span class="soft-label">1280×720 · &lt;500KB</span>
+                </div>
               </div>
+
+              <details id="promoSmartPasteDetails" class="ps-smart-paste-drawer">
+                <summary>
+                  <span>✦ 懒人一键填表：粘贴微信 / 携程线路文案自动提取标题与卖点</span>
+                  <small>点击展开 ▾</small>
+                </summary>
+                <div class="ps-smart-paste-body">
+                  <textarea id="promoSmartPasteInput" rows="2" maxlength="1500" placeholder="粘贴线路摘要，自动提炼推广图大标题、背书副标题与画面提示词..."></textarea>
+                  <div class="ps-smart-paste-actions">
+                    <button id="promoSmartPasteApplyBtn" class="primary-button small-button" type="button">✦ 一键拆解并填入下方</button>
+                  </div>
+                </div>
+              </details>
 
               <div class="promo-source-tabs" role="tablist" aria-label="推广图底图来源">
                 <button id="promoSourceAiTab" class="promo-source-tab active" type="button" data-promo-source="ai">✦ 提示词生成底图</button>
@@ -1234,6 +1405,43 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <span>底图画面缩放 (<output id="promoBgZoomValue">100%</output>) · 也可直接在右侧画布滚轮缩放</span>
                   <input id="promoBgZoomInput" type="range" min="0.5" max="3" step="0.02" value="1">
                 </label>
+                <div class="ps-bg-quick-tools">
+                  <button id="promoPickGalleryBgBtn" class="ghost-button small-button" type="button">▣ 从作品库选底图</button>
+                  <button id="promoOpenBrushCleanBtn" class="ghost-button small-button" type="button" title="涂抹去除照片角落路人、杂物或水印">✎ 涂抹去路人/杂物</button>
+                </div>
+                <div id="promoBgHistoryStrip" class="ps-bg-history-strip hidden" aria-label="最近使用的推广图底图记录"></div>
+              </div>
+
+              <div class="ps-collage-bar" aria-label="推广图多图实拍拼图版式">
+                <div class="ps-collage-head">
+                  <span>▣ 实拍多图拼图（主景 + 真实酒店/专车）</span>
+                  <div id="promoCollageLayoutPills" class="ps-preset-pills" role="group">
+                    <button class="ps-preset-pill active" type="button" data-promo-collage="single">单图全屏</button>
+                    <button class="ps-preset-pill" type="button" data-promo-collage="hero-right-2">左主景+右双图</button>
+                    <button class="ps-preset-pill" type="button" data-promo-collage="hero-bottom-2">上主景+下双图</button>
+                    <button class="ps-preset-pill" type="button" data-promo-collage="split-2">左右双景</button>
+                  </div>
+                </div>
+                <div id="promoCollageSlotsBox" class="ps-collage-slots-box hidden">
+                  <div class="ps-collage-slot-card">
+                    <strong>实拍副图 ②（如奢华酒店）</strong>
+                    <input id="promoCollageSlot2Input" type="file" accept="image/*" hidden>
+                    <div class="ps-collage-slot-btns">
+                      <button id="promoCollageSlot2UploadBtn" class="ghost-button small-button" type="button">上传图片</button>
+                      <button id="promoCollageSlot2GalleryBtn" class="ghost-button small-button" type="button">作品库选</button>
+                      <button id="promoCollageSlot2ClearBtn" class="text-button" type="button">清空</button>
+                    </div>
+                  </div>
+                  <div id="promoCollageSlot3Card" class="ps-collage-slot-card">
+                    <strong>实拍副图 ③（如专车/餐饮）</strong>
+                    <input id="promoCollageSlot3Input" type="file" accept="image/*" hidden>
+                    <div class="ps-collage-slot-btns">
+                      <button id="promoCollageSlot3UploadBtn" class="ghost-button small-button" type="button">上传图片</button>
+                      <button id="promoCollageSlot3GalleryBtn" class="ghost-button small-button" type="button">作品库选</button>
+                      <button id="promoCollageSlot3ClearBtn" class="text-button" type="button">清空</button>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <section class="promo-layer-card ps-tone-card" aria-label="推广图照片明暗与局部渐变调节">
@@ -1331,6 +1539,18 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                     </div>
                   </div>
                   <div id="promoTitleCharStrip" class="ps-char-strip" role="group" aria-label="推广图大标题单字点选条"></div>
+                  <div id="promoTitleCharRichRow" class="ps-char-rich-row hidden" aria-label="推广图选中单字字号放大与荧光垫条">
+                    <span class="ps-char-rich-label">选中字号</span>
+                    <button class="ps-char-mini-pill active" type="button" data-promo-char-scale="1">标准</button>
+                    <button class="ps-char-mini-pill" type="button" data-promo-char-scale="1.25">大 1.25×</button>
+                    <button class="ps-char-mini-pill" type="button" data-promo-char-scale="1.42">特大 1.4×</button>
+                    <span class="ps-char-rich-label">字底荧光</span>
+                    <button class="ps-char-mini-pill active" type="button" data-promo-char-deco="none">无底</button>
+                    <button class="ps-char-mini-pill" type="button" data-promo-char-deco="marker-gold">鎏金条</button>
+                    <button class="ps-char-mini-pill" type="button" data-promo-char-deco="marker-emerald">翡翠条</button>
+                    <button class="ps-char-mini-pill" type="button" data-promo-char-deco="pill-orange">橙底签</button>
+                    <button class="ps-char-mini-pill" type="button" data-promo-char-deco="pill-dark">黑金签</button>
+                  </div>
                 </div>
                 <div class="ps-color-palette-row">
                   <button id="promoTitleColorScopeBtn" class="ps-palette-scope-btn" type="button" disabled>整行主色</button>
@@ -1352,8 +1572,11 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                     <span>字体 / 对齐</span>
                     <div class="promo-inline-selects">
                       <select id="promoTitleFontSelect" aria-label="推广图大标题字体">
-                        <option value="sans" selected>思源黑体</option>
-                        <option value="serif">思源宋体</option>
+                        <option value="sans" selected>思源黑体（现代稳重）</option>
+                        <option value="serif">思源宋体（高定杂志）</option>
+                        <option value="xiaowei">站酷小薇（人文秘境）</option>
+                        <option value="huangyou">站酷庆科（爆款海报）</option>
+                        <option value="shufa">东方行楷（国风手书）</option>
                       </select>
                       <select id="promoTitleAlignSelect" aria-label="推广图大标题对齐">
                         <option value="left" selected>居左</option>
@@ -1409,8 +1632,11 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <label>
                     <span>字体</span>
                     <select id="promoSubtitleFontSelect">
-                      <option value="sans" selected>思源黑体</option>
-                      <option value="serif">思源宋体</option>
+                      <option value="sans" selected>思源黑体（现代稳重）</option>
+                      <option value="serif">思源宋体（高定杂志）</option>
+                      <option value="xiaowei">站酷小薇（人文秘境）</option>
+                      <option value="huangyou">站酷庆科（爆款海报）</option>
+                      <option value="shufa">东方行楷（国风手书）</option>
                     </select>
                   </label>
                 </div>
@@ -1444,8 +1670,11 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <label>
                     <span>字体</span>
                     <select id="promoCtaFontSelect">
-                      <option value="sans" selected>思源黑体</option>
-                      <option value="serif">思源宋体</option>
+                      <option value="sans" selected>思源黑体（现代稳重）</option>
+                      <option value="serif">思源宋体（高定杂志）</option>
+                      <option value="xiaowei">站酷小薇（人文秘境）</option>
+                      <option value="huangyou">站酷庆科（爆款海报）</option>
+                      <option value="shufa">东方行楷（国风手书）</option>
                     </select>
                   </label>
                 </div>
@@ -1494,12 +1723,66 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                     <label>
                       <span>亮证字色对比</span>
                       <select id="promoLicenseToneSelect">
-                        <option value="light" selected>浅灰白（深底默认）</option>
-                        <option value="auto">智能对比度</option>
+                        <option value="auto" selected>智能对比度（随底图切换）</option>
+                        <option value="light">浅灰白（深底固定）</option>
                         <option value="dark">深炭灰（白雪/浅沙底）</option>
                       </select>
                     </label>
                   </div>
+                </div>
+              </section>
+
+              <section class="promo-layer-card">
+                <div class="promo-card-header">
+                  <strong>⑤ 高定营销角标 / 朱砂印章与企微二维码（选填）</strong>
+                  <span class="promo-safe-tag">可拖放</span>
+                </div>
+                <div class="promo-grid-2">
+                  <label>
+                    <span>官方矢量角标 / 东方闲章</span>
+                    <select id="promoMarketingBadgeSelect">
+                      <option value="none" selected>不显示角标</option>
+                      <option value="private-group">私家小团 · 2人成行</option>
+                      <option value="all-inclusive">一价全包 · 0自费</option>
+                      <option value="early-bird">早鸟立减 · 限时特惠</option>
+                      <option value="visa-free">免签直飞 · 说走就走</option>
+                      <option value="cinnabar-seal">东方朱砂印章「秘境私享」</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>角标位置 / 自定义字</span>
+                    <div class="promo-inline-selects">
+                      <select id="promoMarketingBadgePosSelect" aria-label="推广图角标位置">
+                        <option value="top-right" selected>右上</option>
+                        <option value="top-left">左上</option>
+                        <option value="bottom-right">右下</option>
+                      </select>
+                      <input id="promoMarketingBadgeTextInput" type="text" maxlength="16" placeholder="选填改字">
+                    </div>
+                  </label>
+                </div>
+                <div class="promo-grid-2">
+                  <label class="promo-inline-check">
+                    <input id="promoStickerEnabled" type="checkbox">
+                    <span>挂载顾问企微二维码 / 贴纸图</span>
+                  </label>
+                  <div class="ps-collage-slot-btns">
+                    <input id="promoStickerInput" type="file" accept="image/*" hidden>
+                    <button id="promoStickerUploadBtn" class="ghost-button small-button" type="button">上传二维码/贴纸</button>
+                  </div>
+                </div>
+                <div id="promoStickerFields" class="promo-grid-2 hidden">
+                  <label>
+                    <span>二维码尺寸 (<output id="promoStickerSizeVal">128px</output>)</span>
+                    <input id="promoStickerSizeRange" type="range" min="72" max="240" step="4" value="128">
+                  </label>
+                  <label>
+                    <span class="cover-inline-label-check">
+                      <input id="promoStickerQrFrameCheck" type="checkbox" checked>
+                      <span>白底圆角框说明</span>
+                    </span>
+                    <input id="promoStickerCaptionInput" type="text" maxlength="14" value="扫码咨询定制师" placeholder="扫码咨询定制师">
+                  </label>
                 </div>
               </section>
             </section>
@@ -1537,9 +1820,13 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <button id="coverZoomResetButton" class="promo-zoom-reset-btn" type="button" title="点击恢复 100% 铺满居中">100%</button>
                 </div>
                 <div class="promo-layout-presets">
-                  <button id="coverCenterAlignButton" class="ghost-button small-button" type="button">一键水平居中对齐</button>
+                  <button id="coverUndoBtn" class="ghost-button small-button" type="button" title="撤销上一步修改 (Ctrl+Z)" disabled>↶ 撤销</button>
+                  <button id="coverRedoBtn" class="ghost-button small-button" type="button" title="重做 (Ctrl+Y)" disabled>↷ 重做</button>
+                  <button id="coverCenterAlignButton" class="ghost-button small-button" type="button">水平居中</button>
                 </div>
               </div>
+
+              <div id="coverPreflightBanner" class="ps-preflight-banner hidden" role="status" aria-live="polite"></div>
 
               <div class="cover-stage-viewport">
                 <div id="coverCanvasWrap" class="promo-canvas-wrap cover-canvas-wrap">
@@ -1553,8 +1840,10 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <span>导出规格：<strong>1200 × 1600 px（3:4 标准首图）</strong> · 自动剥离参考线并嵌入官方 Logo 与产品 ID</span>
                 </div>
                 <div class="promo-export-actions">
-                  <button id="coverDownloadJpgButton" class="primary-button" type="button">⬇ 下载高清 JPG</button>
-                  <button id="coverDownloadPngButton" class="ghost-button" type="button">下载无损 PNG</button>
+                  <button id="coverDownloadJpgButton" class="primary-button" type="button">⬇ 下载 3:4 首图 JPG</button>
+                  <button id="coverDownloadPngButton" class="ghost-button" type="button">下载 PNG</button>
+                  <button id="coverExportSquareBtn" class="ghost-button" type="button" title="一稿多出：自动适配导出 1080×1080 朋友圈/社群方图">⬇ 1:1 方图</button>
+                  <button id="coverExportStoryBtn" class="ghost-button" type="button" title="一稿多出：自动避让右侧点赞栏与底部文案导出 1080×1920 视频号/抖音竖版封面">⬇ 9:16 视频号</button>
                   <button id="coverSaveGalleryButton" class="ghost-button promo-save-gallery-btn" type="button">⊕ 保存至作品库</button>
                   <button id="coverResetDefaultButton" class="ghost-button" type="button">重置排版</button>
                 </div>
@@ -1592,11 +1881,15 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <button id="promoZoomResetButton" class="promo-zoom-reset-btn" type="button" title="点击恢复 100% 铺满居中">100%</button>
                 </div>
                 <div class="promo-layout-presets">
-                  <button id="promoPresetLeftButton" class="ghost-button small-button" type="button">左对齐标准位</button>
-                  <button id="promoPresetCenterButton" class="ghost-button small-button" type="button">居中对称位</button>
-                  <button id="promoPresetRightButton" class="ghost-button small-button" type="button">右对齐位</button>
+                  <button id="promoUndoBtn" class="ghost-button small-button" type="button" title="撤销上一步修改 (Ctrl+Z)" disabled>↶ 撤销</button>
+                  <button id="promoRedoBtn" class="ghost-button small-button" type="button" title="重做 (Ctrl+Y)" disabled>↷ 重做</button>
+                  <button id="promoPresetLeftButton" class="ghost-button small-button" type="button">左对齐</button>
+                  <button id="promoPresetCenterButton" class="ghost-button small-button" type="button">居中</button>
+                  <button id="promoPresetRightButton" class="ghost-button small-button" type="button">右对齐</button>
                 </div>
               </div>
+
+              <div id="promoPreflightBanner" class="ps-preflight-banner hidden" role="status" aria-live="polite"></div>
 
               <div id="promoCanvasWrap" class="promo-canvas-wrap">
                 <canvas id="promoEditorCanvas" width="1280" height="720" tabindex="0" aria-label="1280x720 推广图交互合成画布"></canvas>
@@ -1700,7 +1993,10 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   </div>
                   <div id="resultActions" class="result-actions hidden">
                     <a id="downloadButton" class="primary-button result-primary-action disabled-link" href="#" download="picgen-output.png" aria-disabled="true">下载带 6 人游 LOGO 成品</a>
+                    <button id="reeditComposerButton" class="primary-button hidden" type="button">✎ 重新编辑文字/改价</button>
                     <button id="continueEditButton" class="ghost-button emphasized-action" type="button" disabled>继续编辑</button>
+                    <button id="useAsCoverBgButton" class="ghost-button" type="button" disabled>设为封面底图</button>
+                    <button id="useAsPromoBgButton" class="ghost-button" type="button" disabled>设为推广底图</button>
                     <button id="startVariantButton" class="ghost-button" type="button" disabled>基于结果延展</button>
                     <button id="previewCompareButton" class="ghost-button pro-only-action" type="button" disabled>前后对比</button>
                     <button id="proShareResultButton" class="ghost-button pro-only-action" type="button" disabled>分享</button>
@@ -2218,6 +2514,59 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       </section>
     </div>
 
+    <div id="inpaintBrushModal" class="ps-business-modal hidden" aria-hidden="true">
+      <div id="inpaintBrushBackdrop" class="preview-modal-backdrop"></div>
+      <section class="ps-business-dialog" role="dialog" aria-modal="true" aria-labelledby="inpaintBrushTitle">
+        <header class="release-notes-header">
+          <div>
+            <h2 id="inpaintBrushTitle">✎ 画笔涂抹消除路人 / 杂物 / 水印</h2>
+            <p class="helper-text">直接在照片上涂抹要消除或局部重绘的区域，自动生成精确透明 Mask（未涂抹区域 100% 原像素保留）。</p>
+          </div>
+          <button id="closeInpaintBrushModalBtn" class="ghost-button" type="button">关闭</button>
+        </header>
+        <div class="ps-business-dialog-body">
+          <div class="ps-brush-canvas-stage">
+            <canvas id="inpaintBrushCanvas" width="800" height="600" aria-label="局部涂抹选区画布"></canvas>
+          </div>
+          <div class="ps-brush-toolbar">
+            <label>
+              <span>笔刷粗细 (<output id="inpaintBrushSizeVal">42px</output>)</span>
+              <input id="inpaintBrushSizeRange" type="range" min="12" max="140" step="2" value="42">
+            </label>
+            <div class="ps-stage-history-btns">
+              <button id="inpaintBrushUndoBtn" class="ghost-button small-button" type="button">↶ 撤销一笔</button>
+              <button id="inpaintBrushClearBtn" class="ghost-button small-button" type="button">清空重涂</button>
+            </div>
+          </div>
+          <label class="prompt-field">
+            <span>消除 / 修改说明</span>
+            <input id="inpaintBrushPromptInput" type="text" maxlength="500" value="自然消除涂抹区域的路人、杂物或水印，无缝补全周围自然背景纹理，保持其余画面完全不变">
+          </label>
+        </div>
+        <footer class="release-notes-footer">
+          <span class="helper-text">提示：可先应用选区到编辑面板核对，也可直接发起单次消除任务</span>
+          <div class="release-notes-actions">
+            <button id="inpaintBrushApplyToEditBtn" class="ghost-button" type="button">✓ 应用选区到编辑面板</button>
+            <button id="inpaintBrushRunNowBtn" class="primary-button" type="button">▶ 立即消除杂物</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+
+    <div id="composerGalleryPickerModal" class="ps-business-modal hidden" aria-hidden="true">
+      <div id="composerGalleryPickerBackdrop" class="preview-modal-backdrop"></div>
+      <section class="ps-business-dialog" role="dialog" aria-modal="true" aria-labelledby="composerGalleryPickerTitle">
+        <header class="release-notes-header">
+          <div>
+            <h2 id="composerGalleryPickerTitle">▣ 从作品库选择底图 / 实拍副图</h2>
+            <p class="helper-text">点击任意作品即可直接载入画布（优先自动提取无字无标纯净原图）。</p>
+          </div>
+          <button id="closeComposerGalleryPickerBtn" class="ghost-button" type="button">关闭</button>
+        </header>
+        <div id="composerGalleryPickerGrid" class="ps-gallery-picker-grid" aria-live="polite"></div>
+      </section>
+    </div>
+
     <div id="releaseNotesModal" class="release-notes-modal hidden" aria-hidden="true">
       <div id="releaseNotesBackdrop" class="preview-modal-backdrop"></div>
       <section class="release-notes-dialog" role="dialog" aria-modal="true" aria-labelledby="releaseNotesTitle">
@@ -2225,7 +2574,7 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
           <div>
             <div class="release-notes-eyebrow-row">
               <span id="releaseNotesKicker" class="release-notes-kicker">新版本已就绪</span>
-              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.89</span>
+              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.90</span>
             </div>
             <h2 id="releaseNotesTitle">本次更新亮点</h2>
             <p id="releaseNotesSubtitle" class="helper-text">仅在上线实用新功能时提醒一次，随时可在右上角账号菜单回看。</p>
@@ -2483,6 +2832,6 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.89" type="module"></script>
+    <script src="app.js?v=0.1.90" type="module"></script>
   </body>
 </html>

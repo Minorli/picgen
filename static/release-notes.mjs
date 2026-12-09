@@ -1,7 +1,7 @@
-export const CURRENT_CLIENT_VERSION = "0.1.89"
+export const CURRENT_CLIENT_VERSION = "0.1.90"
 
 // Existing active users upgrading from versions before `last_seen_version` was tracked
-// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.89 upgrades).
+// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.90 upgrades).
 export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
 
 /**
@@ -11,6 +11,28 @@ export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
  *   but remains browsable anytime in the Account Menu's "更新日志".
  */
 export const RELEASE_NOTES = Object.freeze([
+  Object.freeze({
+    version: "0.1.90",
+    date: "2026-12-09",
+    notable: true,
+    badge: "全能营销套件",
+    title: "封面首图 & 推广图重磅升级：一键拆文案填表、作品二次改价、实拍多图拼版与涂抹去路人",
+    cta: Object.freeze({
+      label: "去体验全能封面工作台 →",
+      uiMode: "professional",
+      mode: "cover",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "懒人秒出全套",
+        text: "粘贴微信/携程线路文案一键自动拆填 ID、标题、双拼卖点、价格与亮点；草稿防刷丢且支持 Ctrl+Z 30 步撤销，保存入库后随时可「✎ 重新编辑文字/改价」，并支持一键互转推广图或导出 1:1 朋友圈方图 / 9:16 视频号封面。",
+      }),
+      Object.freeze({
+        tag: "富排字+拼图+去杂",
+        text: "标题选字支持局部放大与鎏金荧光底条，新增站酷小薇/站酷庆科/东方行楷 3 款商用字体、酒店/专车实拍多图拼版、东方朱砂印章与顾问二维码贴纸、网页画笔涂抹去路人，以及《广告法》极限词柔光提醒一键合规替换。",
+      }),
+    ]),
+  }),
   Object.freeze({
     version: "0.1.89",
     date: "2026-12-09",

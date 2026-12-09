@@ -2,11 +2,19 @@ import {
   buildCanvasToneFilter,
   createDefaultImageAdjustments,
   drawStyledTextLine,
+  measureStyledLineMetrics,
   measureStyledTextWidth,
   normalizeHexColor,
   renderLocalGradientAndVignette,
   splitStyledTextLines,
-} from "./canvas-effects.mjs?v=0.1.89"
+} from "./canvas-effects.mjs?v=0.1.90"
+import {
+  computeCustomStickerRect,
+  computeMarketingBadgeRect,
+  renderCollageBackground,
+  renderCustomSticker,
+  renderMarketingBadge,
+} from "./composer-enhancements.mjs?v=0.1.90"
 
 export const PROMO_SPEC = Object.freeze({
   width: 1280,
@@ -40,6 +48,9 @@ export const PROMO_SPEC = Object.freeze({
 export const PROMO_FONT_FAMILIES = Object.freeze({
   sans: '"Source Han Sans SC", "Source Han Sans CN", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
   serif: '"Source Han Serif SC", "Source Han Serif CN", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", serif',
+  xiaowei: '"PicGen ZCOOL XiaoWei", "ZCOOL XiaoWei", "Source Han Serif SC", "Noto Serif CJK SC", serif',
+  huangyou: '"PicGen ZCOOL HuangYou", "ZCOOL QingKe HuangYou", "Source Han Sans SC", "Noto Sans CJK SC", sans-serif',
+  shufa: '"PicGen Ma Shan Zheng", "Ma Shan Zheng", "Kaiti SC", "STKaiti", "Source Han Serif SC", serif',
 })
 
 export const PROMO_LOGO_VARIANTS = Object.freeze({
@@ -104,7 +115,7 @@ export function clampCtaFontSize(size) {
 }
 
 export function normalizePromoFontKey(value) {
-  return value === "serif" ? "serif" : "sans"
+  return Object.prototype.hasOwnProperty.call(PROMO_FONT_FAMILIES, value) ? value : "sans"
 }
 
 export function normalizeLogoPosition(value) {
@@ -147,6 +158,8 @@ export function createDefaultPromoState() {
       fontFamily: "sans",
       color: "#FFFFFF",
       charColors: [],
+      charScales: [],
+      charDecos: [],
       align: "left",
       shadow: true,
       effect: "soft-shadow", // "soft-shadow" | "strong-shadow" | "outline" | "none"
@@ -179,7 +192,26 @@ export function createDefaultPromoState() {
     },
     license: {
       position: "bottom-left", // "bottom-left" | "bottom-right"
-      tone: "light", // "light" | "dark"
+      tone: "auto", // "auto" | "light" | "dark"
+    },
+    collage: {
+      layoutKey: "single",
+      gapPx: 8,
+      gapColor: "rgba(255,255,255,0.88)",
+      slots: [],
+    },
+    badge: {
+      key: "none",
+      position: "top-right",
+      customText: "",
+      scale: 1,
+    },
+    sticker: {
+      enabled: false,
+      position: "bottom-right",
+      size: 128,
+      qrFrame: true,
+      caption: "扫码咨询定制师",
     },
   }
 }
@@ -354,29 +386,95 @@ function drawRoundedRectPath(ctx, x, y, w, h, r) {
   ctx.closePath()
 }
 
+function resolveAdjustedPromoBadge(promoState, logoRect) {
+  const rawBadge = promoState?.badge
+  if (!rawBadge || typeof rawBadge !== "object") {
+    return rawBadge
+  }
+  const badgePos = String(rawBadge.position || "top-right")
+  if (badgePos === "custom") {
+    return rawBadge
+  }
+  const logoPos = normalizeLogoPosition(promoState?.logo?.position)
+  if (
+    (badgePos === "top-left" && logoPos === "top-left") ||
+    (badgePos === "top-right" && logoPos === "top-right")
+  ) {
+    const baseRect = computeMarketingBadgeRect(
+      PROMO_SPEC.width,
+      PROMO_SPEC.height,
+      PROMO_SPEC.safeBox,
+      rawBadge,
+    )
+    if (baseRect) {
+      return {
+        ...rawBadge,
+        position: "custom",
+        x: baseRect.x,
+        y: PROMO_SPEC.safeBox.y0 + logoRect.height + 14,
+      }
+    }
+  }
+  return rawBadge
+}
+
 export function measurePromoLayers(ctx, promoState) {
   const boxes = {}
 
   // 1. Main Title
   const titleFontSize = clampTitleFontSize(promoState.title?.fontSize)
   const titleFontKey = normalizePromoFontKey(promoState.title?.fontFamily)
-  const titleWeight = titleFontKey === "serif" ? "700" : "700"
+  const titleWeight = "700"
   const titleSpacing = promoState.title?.letterSpacing || "normal"
   const parsedTitleLines = splitStyledTextLines(
     promoState.title?.text || "",
     promoState.title?.charColors,
-    { trimMode: "end", dropEmpty: true, keepSingleEmpty: true },
+    {
+      trimMode: "end",
+      dropEmpty: true,
+      keepSingleEmpty: true,
+      charScales: promoState.title?.charScales,
+      charDecos: promoState.title?.charDecos,
+    },
   )
   const titleLines = parsedTitleLines.map((item) => item.text)
   const titleLineCharColors = parsedTitleLines.map((item) => item.charColors)
+  const titleLineCharScales = parsedTitleLines.map((item) => item.charScales)
+  const titleLineCharDecos = parsedTitleLines.map((item) => item.charDecos)
   ctx.save()
-  ctx.font = `${titleWeight} ${titleFontSize}px ${PROMO_FONT_FAMILIES[titleFontKey]}`
+  const titleFontFamily = PROMO_FONT_FAMILIES[titleFontKey]
+  ctx.font = `${titleWeight} ${titleFontSize}px ${titleFontFamily}`
   const titleLineHeight = Math.round(titleFontSize * 1.22)
-  const titleWidths = titleLines.map((line) =>
-    measureStyledTextWidth(ctx, line || " ", titleFontSize, titleSpacing),
+  const titleLineMetrics = titleLines.map((line, idx) =>
+    measureStyledLineMetrics(ctx, line || " ", titleFontSize, titleSpacing, {
+      fontWeight: titleWeight,
+      fontFamily: titleFontFamily,
+      charScales: titleLineCharScales[idx],
+      charDecos: titleLineCharDecos[idx],
+    }),
   )
+  const titleWidths = titleLineMetrics.map((m) => m.width)
+  const titleLineOffsetsY = []
+  const titleLineHeights = []
+  let titleCursorY = 0
+  titleLineMetrics.forEach((m, idx) => {
+    const lineMaxSz = Math.round(titleFontSize * (m.maxScale || 1))
+    const hasPill =
+      Array.isArray(titleLineCharDecos[idx]) &&
+      titleLineCharDecos[idx].some((d) => d?.type === "pill")
+    const topPad = hasPill ? Math.round(lineMaxSz * 0.06) : 0
+    titleCursorY += topPad
+    titleLineOffsetsY.push(titleCursorY)
+    const visualBottom = Math.round(lineMaxSz * (hasPill ? 1.08 : 1.06))
+    titleLineHeights.push(topPad + visualBottom)
+    if (idx < titleLineMetrics.length - 1) {
+      titleCursorY += Math.round(lineMaxSz * 1.22) + (hasPill ? Math.round(lineMaxSz * 0.06) : 0)
+    } else {
+      titleCursorY += visualBottom
+    }
+  })
   const titleW = Math.min(PROMO_SPEC.safeBox.width, Math.max(40, ...titleWidths))
-  const titleH = Math.max(titleFontSize, (titleLines.length - 1) * titleLineHeight + Math.round(titleFontSize * 1.06))
+  const titleH = Math.max(titleFontSize, titleCursorY)
   const clampedTitle = clampBoxToSafeArea(promoState.title?.x ?? 88, promoState.title?.y ?? 208, titleW, titleH)
   boxes.title = {
     x: clampedTitle.x,
@@ -388,8 +486,13 @@ export function measurePromoLayers(ctx, promoState) {
     fontWeight: titleWeight,
     letterSpacing: titleSpacing,
     lineHeight: titleLineHeight,
+    lineHeights: titleLineHeights,
+    lineOffsetsY: titleLineOffsetsY,
+    lineWidths: titleWidths,
     lines: titleLines,
     lineCharColors: titleLineCharColors,
+    lineCharScales: titleLineCharScales,
+    lineCharDecos: titleLineCharDecos,
   }
   ctx.restore()
 
@@ -476,6 +579,25 @@ export function measurePromoLayers(ctx, promoState) {
   }
   ctx.restore()
 
+  // 5. Optional Vector Corner Badge & Custom Sticker / QR Rects
+  const probeVariant =
+    promoState.logo?.variant && promoState.logo.variant !== "auto"
+      ? promoState.logo.variant
+      : "badge-white"
+  const probeLogoRect = computeLogoPlacementRect(promoState.logo?.position, probeVariant)
+  boxes.badge = computeMarketingBadgeRect(
+    PROMO_SPEC.width,
+    PROMO_SPEC.height,
+    PROMO_SPEC.safeBox,
+    resolveAdjustedPromoBadge(promoState, probeLogoRect),
+  )
+  boxes.sticker = computeCustomStickerRect(
+    PROMO_SPEC.width,
+    PROMO_SPEC.height,
+    PROMO_SPEC.safeBox,
+    promoState.sticker,
+  )
+
   return boxes
 }
 
@@ -519,60 +641,90 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
   const toneFilter = buildCanvasToneFilter(adj)
   const blurOverscan = Math.ceil((Number(adj.bgBlur) || 0) * 2.5)
 
-  // 1. Background Layer (AI / Uploaded image OR refined dark aurora placeholder) + Global Photo Tone Filter
+  // 1. Background Layer (Multi-Photo Collage Grid OR Single AI/Uploaded Image + Aurora Placeholder)
   const bgImg = assets.backgroundImage
-  ctx.save()
-  if (toneFilter !== "none" && "filter" in ctx) {
-    ctx.filter = toneFilter
-  }
-  if (bgImg && (bgImg.naturalWidth || bgImg.width)) {
-    const iw = bgImg.naturalWidth || bgImg.width
-    const ih = bgImg.naturalHeight || bgImg.height
-    const { dx, dy, dw, dh, needsBackdrop } = computeCoverImageDrawRect(
-      iw,
-      ih,
-      promoState.bgZoom,
-      promoState.bgPanX,
-      promoState.bgPanY,
-    )
-    ctx.imageSmoothingEnabled = true
-    ctx.imageSmoothingQuality = "high"
-    if (needsBackdrop) {
-      const backdropRect = computeCoverImageDrawRect(iw, ih, 1.08, 0, 0)
-      ctx.save()
-      ctx.fillStyle = "#0b1526"
-      ctx.fillRect(0, 0, cw, ch)
-      if ("filter" in ctx) {
-        ctx.filter = "blur(26px) brightness(0.68) saturate(1.08)"
-      }
-      ctx.drawImage(bgImg, backdropRect.dx, backdropRect.dy, backdropRect.dw, backdropRect.dh)
-      ctx.restore()
+  if (promoState.collage?.layoutKey && promoState.collage.layoutKey !== "single") {
+    const rawSlots = Array.isArray(promoState.collage.slots) ? promoState.collage.slots : []
+    const slots = [
+      {
+        ...(rawSlots[0] || {}),
+        image: bgImg || rawSlots[0]?.image || null,
+        zoom: promoState.bgZoom,
+        panX: promoState.bgPanX,
+        panY: promoState.bgPanY,
+      },
+    ]
+    for (let i = 1; i <= 2; i += 1) {
+      const srcSlot = rawSlots[i] || {}
+      slots.push({
+        ...srcSlot,
+        image: assets.extraBgImages?.[i - 1] || srcSlot.image || null,
+      })
     }
-    ctx.drawImage(
-      bgImg,
-      dx - blurOverscan,
-      dy - blurOverscan,
-      dw + blurOverscan * 2,
-      dh + blurOverscan * 2,
-    )
+    renderCollageBackground(ctx, {
+      width: cw,
+      height: ch,
+      layoutKey: promoState.collage.layoutKey,
+      slots,
+      gapPx: promoState.collage.gapPx ?? 8,
+      gapColor: promoState.collage.gapColor,
+      toneFilter,
+      includePlaceholders: includeGuides,
+    })
   } else {
-    const z = clampBgZoom(promoState.bgZoom)
-    const cxGlow = cw * 0.68 + clampNumber(promoState.bgPanX, -1, 1, 0) * 180
-    const cyGlow = ch * 0.28 + clampNumber(promoState.bgPanY, -1, 1, 0) * 110
-    const grad = ctx.createLinearGradient(0, 0, cw, ch)
-    grad.addColorStop(0, "#0b192e")
-    grad.addColorStop(0.48, "#103c4a")
-    grad.addColorStop(1, "#1d2536")
-    ctx.fillStyle = grad
-    ctx.fillRect(-blurOverscan, -blurOverscan, cw + blurOverscan * 2, ch + blurOverscan * 2)
-    const aurora = ctx.createRadialGradient(cxGlow, cyGlow, 28, cxGlow, cyGlow, Math.round(520 * z))
-    aurora.addColorStop(0, "rgba(38, 224, 166, 0.34)")
-    aurora.addColorStop(0.6, "rgba(56, 132, 214, 0.14)")
-    aurora.addColorStop(1, "rgba(16, 28, 48, 0)")
-    ctx.fillStyle = aurora
-    ctx.fillRect(-blurOverscan, -blurOverscan, cw + blurOverscan * 2, ch + blurOverscan * 2)
+    ctx.save()
+    if (toneFilter !== "none" && "filter" in ctx) {
+      ctx.filter = toneFilter
+    }
+    if (bgImg && (bgImg.naturalWidth || bgImg.width)) {
+      const iw = bgImg.naturalWidth || bgImg.width
+      const ih = bgImg.naturalHeight || bgImg.height
+      const { dx, dy, dw, dh, needsBackdrop } = computeCoverImageDrawRect(
+        iw,
+        ih,
+        promoState.bgZoom,
+        promoState.bgPanX,
+        promoState.bgPanY,
+      )
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = "high"
+      if (needsBackdrop) {
+        const backdropRect = computeCoverImageDrawRect(iw, ih, 1.08, 0, 0)
+        ctx.save()
+        ctx.fillStyle = "#0b1526"
+        ctx.fillRect(0, 0, cw, ch)
+        if ("filter" in ctx) {
+          ctx.filter = "blur(26px) brightness(0.68) saturate(1.08)"
+        }
+        ctx.drawImage(bgImg, backdropRect.dx, backdropRect.dy, backdropRect.dw, backdropRect.dh)
+        ctx.restore()
+      }
+      ctx.drawImage(
+        bgImg,
+        dx - blurOverscan,
+        dy - blurOverscan,
+        dw + blurOverscan * 2,
+        dh + blurOverscan * 2,
+      )
+    } else {
+      const z = clampBgZoom(promoState.bgZoom)
+      const cxGlow = cw * 0.68 + clampNumber(promoState.bgPanX, -1, 1, 0) * 180
+      const cyGlow = ch * 0.28 + clampNumber(promoState.bgPanY, -1, 1, 0) * 110
+      const grad = ctx.createLinearGradient(0, 0, cw, ch)
+      grad.addColorStop(0, "#0b192e")
+      grad.addColorStop(0.48, "#103c4a")
+      grad.addColorStop(1, "#1d2536")
+      ctx.fillStyle = grad
+      ctx.fillRect(-blurOverscan, -blurOverscan, cw + blurOverscan * 2, ch + blurOverscan * 2)
+      const aurora = ctx.createRadialGradient(cxGlow, cyGlow, 28, cxGlow, cyGlow, Math.round(520 * z))
+      aurora.addColorStop(0, "rgba(38, 224, 166, 0.34)")
+      aurora.addColorStop(0.6, "rgba(56, 132, 214, 0.14)")
+      aurora.addColorStop(1, "rgba(16, 28, 48, 0)")
+      ctx.fillStyle = aurora
+      ctx.fillRect(-blurOverscan, -blurOverscan, cw + blurOverscan * 2, ch + blurOverscan * 2)
+    }
+    ctx.restore()
   }
-  ctx.restore()
 
   // Measure copy layers ahead of gradient mask so "text-cushion" auto-follows text!
   const boxes = measurePromoLayers(ctx, promoState)
@@ -603,21 +755,35 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
     const t = boxes.title
     const align = promoState.title?.align || "left"
     const tColor = normalizeHexColor(promoState.title?.color, "#FFFFFF")
+    const titleFontFamily = PROMO_FONT_FAMILIES[t.fontKey]
     ctx.save()
-    ctx.font = `${t.fontWeight} ${t.fontSize}px ${PROMO_FONT_FAMILIES[t.fontKey]}`
+    ctx.font = `${t.fontWeight} ${t.fontSize}px ${titleFontFamily}`
     ctx.textBaseline = "top"
     t.lines.forEach((line, idx) => {
-      const lw = measureStyledTextWidth(ctx, line, t.fontSize, t.letterSpacing)
+      const lw = line
+        ? (t.lineWidths?.[idx] ??
+          measureStyledTextWidth(ctx, line, t.fontSize, t.letterSpacing, {
+            fontWeight: t.fontWeight,
+            fontFamily: titleFontFamily,
+            charScales: t.lineCharScales?.[idx],
+            charDecos: t.lineCharDecos?.[idx],
+          }))
+        : 0
       let drawX = t.x
       if (align === "center") {
         drawX = t.x + Math.round((t.width - lw) / 2)
       } else if (align === "right") {
         drawX = t.x + Math.round(t.width - lw)
       }
-      drawStyledTextLine(ctx, line, drawX, t.y + idx * t.lineHeight, {
+      const lineY = t.y + (t.lineOffsetsY?.[idx] ?? idx * t.lineHeight)
+      drawStyledTextLine(ctx, line, drawX, lineY, {
         color: tColor,
         charColors: t.lineCharColors?.[idx] || null,
+        charScales: t.lineCharScales?.[idx] || null,
+        charDecos: t.lineCharDecos?.[idx] || null,
         fontSize: t.fontSize,
+        fontWeight: t.fontWeight,
+        fontFamily: titleFontFamily,
         effect: titleEffect,
         letterSpacing: t.letterSpacing,
       })
@@ -687,26 +853,50 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
   // 5. Locked 25px Source Han Sans Compliance License (Bottom-Left or Bottom-Right)
   if (boxes.license) {
     const lic = boxes.license
-    let tone = promoState.license?.tone || "light"
+    const rawTone = promoState.license?.tone
+    let tone = rawTone === "light" || rawTone === "dark" ? rawTone : "auto"
     if (tone === "auto") {
-      const lum = sampleRegionAverageLuminance(ctx, lic.x, lic.y, lic.width, lic.height)
-      tone = lum > 0.72 ? "dark" : "light"
+      const lum = sampleRegionAverageLuminance(ctx, lic.x, lic.y - 18, lic.width, 32)
+      tone = lum > 0.6 ? "dark" : "light"
     }
+    lic.resolvedTone = tone
     ctx.save()
     ctx.font = `400 ${PROMO_SPEC.license.fontSize}px ${PROMO_FONT_FAMILIES.sans}`
     ctx.textBaseline = "top"
     if (tone === "dark") {
+      ctx.shadowColor = "rgba(255, 255, 255, 0.85)"
+      ctx.shadowBlur = 4
+      ctx.lineWidth = 2.5
+      ctx.lineJoin = "round"
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)"
+      ctx.strokeText(lic.text, lic.x, lic.y)
       ctx.fillStyle = "rgba(24, 30, 40, 0.74)"
     } else {
-      ctx.shadowColor = "rgba(0, 0, 0, 0.45)"
+      ctx.shadowColor = "rgba(0, 0, 0, 0.62)"
       ctx.shadowBlur = 4
+      ctx.lineWidth = 2.5
+      ctx.lineJoin = "round"
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.45)"
+      ctx.strokeText(lic.text, lic.x, lic.y)
       ctx.fillStyle = "rgba(255, 255, 255, 0.68)"
     }
     ctx.fillText(lic.text, lic.x, lic.y)
     ctx.restore()
   }
 
-  // 6. Designer Red Safety Frame Overlay & Selection Handles (ONLY on interactive preview, NEVER exported!)
+  // 6. Optional Vector Marketing Corner Badge & Custom Sticker / WeChat QR Layer
+  const adjustedBadge = resolveAdjustedPromoBadge(promoState, logoRect)
+  boxes.badge = renderMarketingBadge(ctx, cw, ch, safeBox, adjustedBadge)
+  boxes.sticker = renderCustomSticker(
+    ctx,
+    cw,
+    ch,
+    safeBox,
+    promoState.sticker,
+    assets.stickerImage || null,
+  )
+
+  // 7. Designer Red Safety Frame Overlay & Selection Handles (ONLY on interactive preview, NEVER exported!)
   if (includeGuides && promoState.showGuides !== false) {
     ctx.save()
     ctx.fillStyle = "rgba(196, 28, 28, 0.24)"
@@ -767,7 +957,7 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
 }
 
 export function hitTestPromoLayer(boxes, canvasX, canvasY) {
-  for (const key of ["cta", "subtitle", "title"]) {
+  for (const key of ["sticker", "badge", "cta", "subtitle", "title"]) {
     const b = boxes?.[key]
     if (!b) {
       continue

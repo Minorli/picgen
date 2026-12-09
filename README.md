@@ -1,6 +1,6 @@
 # PicGen Console
 
-> **当前版本：`v0.1.89`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
+> **当前版本：`v0.1.90`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
 
 **PicGen Console** 是一套面向企业与高定旅行视觉创作团队的本地/私有云 AI 图像工作台与可观测网关。它将 OpenAI 兼容的 `/v1/images/generations`、`/v1/images/edits`、`/v1/responses`（含 `image_generation` 工具）与 `/v1/files` 接口封装为具备**账号组织权限、防许愿提示词编译、品牌规范自动叠标、1280×720 推广图实时图层合成、真 GIS 行程路线地图重绘、AI 版权/文字双检、部门群协作与全链路审计**的生产级平台。
 
@@ -196,14 +196,14 @@ docker compose up -d
 或使用单容器运行：
 
 ```bash
-docker build -t minorli/picgen:0.1.89 .
+docker build -t minorli/picgen:0.1.90 .
 docker run -d --name picgen \
   -p 8000:8000 \
   -e PICGEN_ADMIN_PASSWORD="your-strong-admin-password" \
   -e PICGEN_DEFAULT_API_KEY="sk-your-upstream-key" \
   -v picgen-data:/app/data \
   --restart unless-stopped \
-  minorli/picgen:0.1.89
+  minorli/picgen:0.1.90
 ```
 
 构建并推送多标签镜像到镜像仓库：
@@ -211,7 +211,7 @@ docker run -d --name picgen \
 ```bash
 ./scripts/docker-build-push.sh --tag minorli/picgen:latest
 # 或覆盖参数：
-IMAGE=minorli/picgen VERSION=0.1.89 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
+IMAGE=minorli/picgen VERSION=0.1.90 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
 ```
 
 容器镜像设计要点：
@@ -510,6 +510,7 @@ data/
 
 ### 近期核心里程碑
 
+- **`v0.1.90`**：上线 **旅行营销全能傻瓜化合成套件（12 大高频场景全量落地）**——① IndexedDB 跨刷新草稿持久化 + 30 步 `Ctrl+Z` / `Ctrl+Y` 撤销重做；② 作品库历史封面/推广图保存完整图层配方与纯净无字底图，支持 `✎ 重新编辑文字/改价` 0 成本秒改；③ `封面首图 (3:4)` ⇄ `推广图 (16:9)` 一键双向互转 + 一键智能重排导出 `1:1 朋友圈方图 (1080×1080)` 与 `9:16 视频号封面 (1080×1920)`；④ 简洁模式直通卡片 + 作品库选底图弹窗 + 底图切换胶片条；⑤ 微信/携程线路文案「✦ 懒人一键填表」；⑥ 上中下三区独立智能配字色 + 底部亮点独立选色 + WCAG 低反差护字提醒；⑦ 大标题选字局部字号放大（`1.25×` / `1.42×`）与鎏金/翡翠荧光笔及实心胶囊底纹（PS 三通道无串色合成）；⑧ 内置思源宋体/黑体、站酷小薇、站酷庆科、东方行楷 5 款 SIL OFL 免费商用 WebFont；⑨ 酒店/专车实拍多图拼版（上主下双/左主右双/双景拼图）；⑩ 东方朱砂印章「秘境私享」等矢量角标与可拖动顾问微信二维码贴纸；⑪ 网页画笔交互式涂抹去路人/杂物（自动生成透明蒙版联动局部编辑）；⑫ 《广告法》极限词柔光黄牌提醒一键合规替换与涉敏目的地导出硬拦截对齐。
 - **`v0.1.89`**：为「封面首图」与「推广图」大标题新增 **精致逐字局部选色与双通道护字渲染系统**——标题下方内置可视化单字点选条（支持点选、鼠标滑动扫选及输入框直接划词双向同步），配合 12 色高定色板与自由拾色器可为标题任意关键词单独上亮色（不选字则改整行主色）；编辑增删标题前后文字时自动锚定保留已设局部色，画布采用底影/描边先行、清晰字面后叠的 PS 双通道合成确保相邻异色字边缘零串色。
 - **`v0.1.88`**：为「封面首图」与「推广图」同步上线 **傻瓜化 PS 级明暗、局部渐变与自由色彩系统（`canvas-effects.mjs`）**——内置一键护字调色预设（压暗衬白字 / 柔雾衬黑字 / 电影暗调 / 柔焦去杂）、整体明暗/对比/饱和三滑杆、分区及**跟随文字自动移动的局部渐变遮罩**（支持局部压暗与柔白晨雾提亮）、**12 款高定色卡 + 自由拾色器 + `✦ 智能配字色`**，以及反差描边、立体托字重影与字距疏朗调节。
 - **`v0.1.87`**：在专业模式「推广图」左侧上线 **「封面首图」`1200×1600`（`3:4`）图层合成工作台**——支持 AI 无字摄影底图生成与本地上传/粘贴、`50%–300%` 滚轮焦点缩放与默认 1:1 直拖取景；内置 **「秘境杂志款」**（宋刻大字 + 多行动态增删小标题 + 底部描边胶囊与竖线分隔亮点）与 **「爆款商城款」**（双拼胶囊卖点条 + 可选大字报价块 + 底部并排白帽描边背书卡）双母版，自动锁定左上角 6人游® Logo 与右上角 `ID: xxxxxx`。
@@ -524,7 +525,7 @@ data/
 
 ### 项目文档导航
 
-- 📜 **完整版本演进历史（`0.1.55` – `0.1.89`）**：[`CHANGELOG.md`](CHANGELOG.md)
+- 📜 **完整版本演进历史（`0.1.55` – `0.1.90`）**：[`CHANGELOG.md`](CHANGELOG.md)
 - ✅ **历次双模式实测与工程验收记录**：[`ACCEPTANCE-REPORT.md`](ACCEPTANCE-REPORT.md)
 - 🎨 **Arco Design 设计令牌与视觉规范映射说明**：[`ARCO-STYLE-NOTES.md`](ARCO-STYLE-NOTES.md)
 - 🛡️ **仓库常驻工程纪律与生产运维守则**：[`AGENTS.md`](AGENTS.md)
