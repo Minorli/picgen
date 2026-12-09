@@ -105,16 +105,22 @@ const planSecondDevice = m.resolveUnreadReleasePlan({
 
 // 6. Silent maintenance patch (notable: false) -> NO popup, marks read silently
 const customCatalog = [
-  { version: '0.1.89', date: '2026-12-10', notable: false, title: '底层安全小修', highlights: [] },
+  { version: '9.9.9', date: '2026-12-30', notable: false, title: '底层安全小修', highlights: [] },
   ...m.RELEASE_NOTES,
 ];
 const planSilentPatch = m.resolveUnreadReleasePlan({
-  currentVersion: '0.1.89',
-  serverLastSeen: '0.1.88',
-  localLastSeen: '0.1.88',
+  currentVersion: '9.9.9',
+  serverLastSeen: m.CURRENT_CLIENT_VERSION,
+  localLastSeen: m.CURRENT_CLIENT_VERSION,
   isFirstRunNewUser: false,
   catalog: customCatalog,
 });
+const expectedLegacyNotableCount = Math.min(
+  3,
+  m.RELEASE_NOTES.filter(
+    (x) => x.notable && m.compareSemver(x.version, m.LEGACY_EXISTING_USER_BASELINE) > 0,
+  ).length,
+);
 
 // 7. Stale open-tab server version detector
 const newerTrue = m.detectNewerServerVersion({ clientVersion: '0.1.86', serverVersion: '0.1.87' });
@@ -127,6 +133,7 @@ console.log(JSON.stringify({
   cmpEqual,
   planNewUser,
   legacyCount: planLegacyVeteran.missedNotable.length,
+  expectedLegacyNotableCount,
   legacyShouldOpen: planLegacyVeteran.shouldAutoOpen,
   singleVersions: planSingleStep.missedNotable.map((x) => x.version),
   secondDeviceOpen: planSecondDevice.shouldAutoOpen,
@@ -153,13 +160,14 @@ console.log(JSON.stringify({
     assert res["planNewUser"]["markSilentlyAs"] == "0.1.86"
 
     assert res["legacyShouldOpen"] is True
+    assert res["legacyCount"] == res["expectedLegacyNotableCount"]
     assert res["legacyCount"] == 3
 
     assert res["singleVersions"] == ["0.1.86"]
     assert res["secondDeviceOpen"] is False
 
     assert res["silentOpen"] is False
-    assert res["silentMark"] == "0.1.89"
+    assert res["silentMark"] == "9.9.9"
 
     assert res["newerTrue"] is True
     assert res["newerSame"] is False

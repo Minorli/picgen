@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.88">
+    <link rel="stylesheet" href="styles.css?v=0.1.89">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -117,7 +117,7 @@
               <button id="openReleaseNotesButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-history"></use></svg>
                 <span>更新日志</span>
-                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.88</span>
+                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.89</span>
               </button>
               <button id="bugReportButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-exclamation-circle"></use></svg>
@@ -978,8 +978,19 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                   <button id="coverSmartColorBtn" class="ghost-button small-button ps-smart-color-btn" type="button" title="自动检测文字下方背景明暗并匹配最清晰的字色与护字效果">✦ 智能配字色</button>
                 </div>
                 <textarea id="coverTitleInput" rows="2" maxlength="60" placeholder="输入1-2行封面大标题">傣族风情 边境探秘</textarea>
+                <div id="coverTitleCharBox" class="ps-char-color-box" aria-label="封面大标题局部选字改色">
+                  <div class="ps-char-color-head">
+                    <span id="coverTitleCharHint" class="ps-char-color-hint">✦ 局部改色：点选或滑动单字后点色卡（不选则改整行）</span>
+                    <div class="ps-char-color-actions">
+                      <button id="coverTitleCharDefaultBtn" class="ps-char-action-btn hidden" type="button" title="将选中单字恢复为整行主色">恢复主色</button>
+                      <button id="coverTitleCharClearSelBtn" class="ps-char-action-btn hidden" type="button" title="退出单字选择，切回整行统一改色">取消选字</button>
+                      <button id="coverTitleCharResetAllBtn" class="ps-char-action-btn is-reset hidden" type="button" title="清除全部局部颜色，整行恢复同一颜色">统一同色</button>
+                    </div>
+                  </div>
+                  <div id="coverTitleCharStrip" class="ps-char-strip" role="group" aria-label="封面大标题单字点选条"></div>
+                </div>
                 <div class="ps-color-palette-row">
-                  <span class="ps-palette-label">标题颜色</span>
+                  <button id="coverTitleColorScopeBtn" class="ps-palette-scope-btn" type="button" disabled>整行主色</button>
                   <div id="coverTitleSwatchBar" class="ps-swatch-bar" role="group" aria-label="封面大标题预设色卡"></div>
                   <label class="ps-free-color-chip" title="点击打开自由取色盘或屏幕吸管">
                     <input id="coverTitleColorPicker" type="color" value="#FAF4E4" aria-label="自由选择封面大标题颜色">
@@ -1310,8 +1321,19 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
                 </div>
                 <textarea id="promoTitleInput" rows="2" maxlength="80" placeholder="输入1-2行大标题，回车换行">定制旅行这件事
 我们做了13年</textarea>
+                <div id="promoTitleCharBox" class="ps-char-color-box" aria-label="推广图大标题局部选字改色">
+                  <div class="ps-char-color-head">
+                    <span id="promoTitleCharHint" class="ps-char-color-hint">✦ 局部改色：点选或滑动单字后点色卡（不选则改整行）</span>
+                    <div class="ps-char-color-actions">
+                      <button id="promoTitleCharDefaultBtn" class="ps-char-action-btn hidden" type="button" title="将选中单字恢复为整行主色">恢复主色</button>
+                      <button id="promoTitleCharClearSelBtn" class="ps-char-action-btn hidden" type="button" title="退出单字选择，切回整行统一改色">取消选字</button>
+                      <button id="promoTitleCharResetAllBtn" class="ps-char-action-btn is-reset hidden" type="button" title="清除全部局部颜色，整行恢复同一颜色">统一同色</button>
+                    </div>
+                  </div>
+                  <div id="promoTitleCharStrip" class="ps-char-strip" role="group" aria-label="推广图大标题单字点选条"></div>
+                </div>
                 <div class="ps-color-palette-row">
-                  <span class="ps-palette-label">标题颜色</span>
+                  <button id="promoTitleColorScopeBtn" class="ps-palette-scope-btn" type="button" disabled>整行主色</button>
                   <div id="promoTitleSwatchBar" class="ps-swatch-bar" role="group" aria-label="推广图大标题预设色卡"></div>
                   <label class="ps-free-color-chip" title="点击打开自由取色盘或屏幕吸管">
                     <input id="promoTitleColorPicker" type="color" value="#FFFFFF" aria-label="自由选择推广图大标题颜色">
@@ -2203,7 +2225,7 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
           <div>
             <div class="release-notes-eyebrow-row">
               <span id="releaseNotesKicker" class="release-notes-kicker">新版本已就绪</span>
-              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.88</span>
+              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.89</span>
             </div>
             <h2 id="releaseNotesTitle">本次更新亮点</h2>
             <p id="releaseNotesSubtitle" class="helper-text">仅在上线实用新功能时提醒一次，随时可在右上角账号菜单回看。</p>
@@ -2461,6 +2483,6 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.88" type="module"></script>
+    <script src="app.js?v=0.1.89" type="module"></script>
   </body>
 </html>

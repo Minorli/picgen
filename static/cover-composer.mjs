@@ -4,10 +4,12 @@ import {
   drawStyledTextLine,
   isDarkTextColor,
   measureStyledTextWidth,
+  normalizeCharColors,
   normalizeHexColor,
   renderLocalGradientAndVignette,
-} from "./canvas-effects.mjs?v=0.1.88"
-import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.88"
+  splitStyledTextLines,
+} from "./canvas-effects.mjs?v=0.1.89"
+import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.89"
 
 export const COVER_SPEC = Object.freeze({
   width: 1200,
@@ -115,6 +117,7 @@ export function createDefaultCoverState(preset = "editorial") {
       fontSize: 104,
       fontFamily: "serif",
       color: "#FAF4E4",
+      charColors: [],
       align: "center",
       shadow: true,
       effect: "soft-shadow", // "soft-shadow" | "strong-shadow" | "outline" | "none"
@@ -186,13 +189,16 @@ export function applyCoverTemplatePreset(coverState, presetKey) {
     if (coverState.bgPrompt.includes("西双版纳")) {
       coverState.bgPrompt = "晴朗蓝天下的意大利比萨斜塔与绿茵草坪，阳光明媚通透，旅行度假大片"
     }
+    const prevText = coverState.title?.text || ""
+    const nextText = prevText === "傣族风情 边境探秘" ? "初见意大利10日" : prevText || "初见意大利10日"
     coverState.title = {
       ...coverState.title,
-      text: coverState.title?.text === "傣族风情 边境探秘" ? "初见意大利10日" : coverState.title?.text || "初见意大利10日",
+      text: nextText,
       y: 186,
       fontSize: 122,
       fontFamily: "serif",
       color: "#FFFFFF",
+      charColors: nextText === prevText ? normalizeCharColors(nextText, coverState.title?.charColors, "#FFFFFF") : [],
       align: "center",
     }
     delete coverState.title.x
@@ -226,13 +232,16 @@ export function applyCoverTemplatePreset(coverState, presetKey) {
     coverState.templateStyle = "editorial"
     coverState.compositionHint = "editorial-sandwich"
     coverState.scrimMode = "editorial"
+    const prevText = coverState.title?.text || ""
+    const nextText = prevText === "初见意大利10日" ? "傣族风情 边境探秘" : prevText || "傣族风情 边境探秘"
     coverState.title = {
       ...coverState.title,
-      text: coverState.title?.text === "初见意大利10日" ? "傣族风情 边境探秘" : coverState.title?.text || "傣族风情 边境探秘",
+      text: nextText,
       y: 304,
       fontSize: 104,
       fontFamily: "serif",
       color: "#FAF4E4",
+      charColors: nextText === prevText ? normalizeCharColors(nextText, coverState.title?.charColors, "#FAF4E4") : [],
       align: "center",
     }
     delete coverState.title.x
@@ -457,10 +466,13 @@ export function measureCoverLayers(ctx, coverState) {
   const maxSafeW = COVER_SPEC.safeBox.width
 
   // 1. Main Title
-  const rawTitleLines = String(coverState.title?.text || "")
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
+  const parsedTitleLines = splitStyledTextLines(
+    coverState.title?.text || "",
+    coverState.title?.charColors,
+    { trimMode: "both", dropEmpty: true },
+  )
+  const rawTitleLines = parsedTitleLines.map((item) => item.text)
+  const titleLineCharColors = parsedTitleLines.map((item) => item.charColors)
   if (rawTitleLines.length) {
     const requestedSize = clampCoverTitleSize(coverState.title?.fontSize)
     const fontKey = normalizeCoverFontKey(coverState.title?.fontFamily)
@@ -492,6 +504,7 @@ export function measureCoverLayers(ctx, coverState) {
       letterSpacing: titleSpacing,
       lineHeight,
       lines: rawTitleLines,
+      lineCharColors: titleLineCharColors,
     }
     ctx.restore()
   } else {
@@ -982,6 +995,7 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
       }
       drawStyledTextLine(ctx, line, drawX, t.y + idx * t.lineHeight, {
         color: tColor,
+        charColors: t.lineCharColors?.[idx] || null,
         fontSize: t.fontSize,
         effect: titleEffect,
         letterSpacing: t.letterSpacing,
