@@ -79,9 +79,9 @@ const planNewUser = m.resolveUnreadReleasePlan({
   isFirstRunNewUser: true,
 });
 
-// 3. Existing veteran user with no recorded last_seen_version yet -> consolidated 0.1.84..0.1.86 card
+// 3. Existing veteran user with no recorded last_seen_version yet -> consolidated top-3 notable card
 const planLegacyVeteran = m.resolveUnreadReleasePlan({
-  currentVersion: '0.1.86',
+  currentVersion: m.CURRENT_CLIENT_VERSION,
   serverLastSeen: '',
   localLastSeen: '',
   isFirstRunNewUser: false,
@@ -105,13 +105,13 @@ const planSecondDevice = m.resolveUnreadReleasePlan({
 
 // 6. Silent maintenance patch (notable: false) -> NO popup, marks read silently
 const customCatalog = [
-  { version: '0.1.88', date: '2026-12-09', notable: false, title: '底层安全小修', highlights: [] },
+  { version: '0.1.89', date: '2026-12-10', notable: false, title: '底层安全小修', highlights: [] },
   ...m.RELEASE_NOTES,
 ];
 const planSilentPatch = m.resolveUnreadReleasePlan({
-  currentVersion: '0.1.88',
-  serverLastSeen: '0.1.87',
-  localLastSeen: '0.1.87',
+  currentVersion: '0.1.89',
+  serverLastSeen: '0.1.88',
+  localLastSeen: '0.1.88',
   isFirstRunNewUser: false,
   catalog: customCatalog,
 });
@@ -153,13 +153,13 @@ console.log(JSON.stringify({
     assert res["planNewUser"]["markSilentlyAs"] == "0.1.86"
 
     assert res["legacyShouldOpen"] is True
-    assert res["legacyCount"] == 2
+    assert res["legacyCount"] == 3
 
     assert res["singleVersions"] == ["0.1.86"]
     assert res["secondDeviceOpen"] is False
 
     assert res["silentOpen"] is False
-    assert res["silentMark"] == "0.1.88"
+    assert res["silentMark"] == "0.1.89"
 
     assert res["newerTrue"] is True
     assert res["newerSame"] is False

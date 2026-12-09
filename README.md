@@ -1,6 +1,6 @@
 # PicGen Console
 
-> **当前版本：`v0.1.87`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
+> **当前版本：`v0.1.88`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
 
 **PicGen Console** 是一套面向企业与高定旅行视觉创作团队的本地/私有云 AI 图像工作台与可观测网关。它将 OpenAI 兼容的 `/v1/images/generations`、`/v1/images/edits`、`/v1/responses`（含 `image_generation` 工具）与 `/v1/files` 接口封装为具备**账号组织权限、防许愿提示词编译、品牌规范自动叠标、1280×720 推广图实时图层合成、真 GIS 行程路线地图重绘、AI 版权/文字双检、部门群协作与全链路审计**的生产级平台。
 
@@ -47,6 +47,7 @@
 - **封面首图 `1200×1600`（`3:4` 标准竖版产品首图，位于「推广图」左侧）**：
   - **双入口底图与自由取景**：支持一句话生成纯净无字 `3:4` 摄影底图（`POST /api/cover/generate-background`）或本地上传/拖拽/`Ctrl+V` 粘贴，默认点击空白处 1:1 直拖平移、滚轮/双指 `50%–300%` 焦点缩放（缩小自动配高斯模糊氛围衬底）。
   - **一键双母版 + 模块化自由编排**：内置 **「秘境杂志款」**（宋刻大字 + 1–4 行动态增删小标题 + 底部描边胶囊与竖线分隔亮点条）与 **「爆款商城款」**（双拼胶囊卖点条 `[1v1定制 | 核心卖点]` + 可选大字价格块 `不含机票/4人出行 · 31800元 起/人` + 底部 2–4 张并排白帽描边背书卡）；左上角自动落位带 `®` 标官方 6人游 Logo，右上角自动对齐规范化 `ID: xxxxxx`（留空自动隐藏），所有文案/价格/亮点块均支持安全区内鼠标拖放与中轴磁吸，一键下载高清 JPG / 无损 PNG 或归档入库（`POST /api/cover/save`）。
+  - **傻瓜化 PS 级明暗、局部渐变与自由色彩系统（`canvas-effects.mjs`，封面首图与推广图双工作台共享）**：内置 `✦ 压暗衬白字`、`☀ 柔雾衬黑字`、`◐ 电影暗调`、`❖ 柔焦去杂` 一键预设，支持整体明暗/对比/饱和三滑杆，支持上下双区独立深浅、左右/上下单向、中心聚光及**自动跟随文字位置移动的局部柔光垫（`text-cushion`）**（可选深邃压暗、柔白晨雾局部提亮、森绿/深蓝/暖棕或自定义渐变色），并配备 **12 款设计师高定色卡 + 系统自由拾色器 + `✦ 智能配字色`** 及反差描边/立体托字重影/疏朗字距调节。
 - **推广图 `1280×720`（`16:9` 标准化横版投放物料）**：
 
 - **双底图入口**：
@@ -128,6 +129,7 @@ flowchart LR
 | `src/picgen/upstream/` | `httpx.AsyncClient` 封装、增量 SSE 解析、`/v1/files` 连接隔离、非幂等计费请求前置建连恢复 |
 | `src/picgen/notifications.py` / `redaction.py` | Telegram 分级通知、阿里云/企业邮箱 SMTP 自助重置密码、企业微信/Server酱 Webhook 与全链路敏感字段脱敏 |
 | `static/app.js` / `index.html` / `styles.css` | 零构建双模式前端主控、Arco Design `--ux-*` 设计令牌体系与三视口响应式布局 |
+| `static/canvas-effects.mjs` | 封面首图与推广图共享的傻瓜化 PS 照片调色、分区/文字跟随局部羽化渐变、12 色高定色板、自由拾色器、智能配字色与反差描边护字引擎 |
 | `static/cover-composer.mjs` | `1200×1600` 封面首图实时 Canvas 合成引擎（秘境杂志款 / 爆款商城款双母版、多行小标题、双拼卖点胶囊、大字报价与双版式底部亮点） |
 | `static/promo-composer.mjs` | `1280×720` 推广图实时 Canvas 合成引擎、四周红框防越界钳制、磁吸辅助线与浏览器 `<500KB` JPG 导出 |
 | `static/global-templates.mjs` / `brand-designer.mjs` | 全球 20 套高定大片母版库（三轴组合编译）与海报排版规则前端编译辅助 |
@@ -194,14 +196,14 @@ docker compose up -d
 或使用单容器运行：
 
 ```bash
-docker build -t minorli/picgen:0.1.87 .
+docker build -t minorli/picgen:0.1.88 .
 docker run -d --name picgen \
   -p 8000:8000 \
   -e PICGEN_ADMIN_PASSWORD="your-strong-admin-password" \
   -e PICGEN_DEFAULT_API_KEY="sk-your-upstream-key" \
   -v picgen-data:/app/data \
   --restart unless-stopped \
-  minorli/picgen:0.1.87
+  minorli/picgen:0.1.88
 ```
 
 构建并推送多标签镜像到镜像仓库：
@@ -209,7 +211,7 @@ docker run -d --name picgen \
 ```bash
 ./scripts/docker-build-push.sh --tag minorli/picgen:latest
 # 或覆盖参数：
-IMAGE=minorli/picgen VERSION=0.1.87 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
+IMAGE=minorli/picgen VERSION=0.1.88 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
 ```
 
 容器镜像设计要点：
@@ -472,7 +474,7 @@ data/
 
 ### 8.1 提交前必测门禁
 
-每次提交代码或发版前必须完整通过以下静态、类型、前端模块与单测门禁（当前包含 **28 个后端源码文件 Mypy 严格类型检查、11 个前端 JS/MJS 模块 `node --check` 语法检查与 724+ 项 Pytest 自动化测试**）：
+每次提交代码或发版前必须完整通过以下静态、类型、前端模块与单测门禁（当前包含 **28 个后端源码文件 Mypy 严格类型检查、12 个前端 JS/MJS 模块 `node --check` 语法检查与 725+ 项 Pytest 自动化测试**）：
 
 ```bash
 ./scripts/check.sh && uv lock --check && git diff --check
@@ -508,6 +510,7 @@ data/
 
 ### 近期核心里程碑
 
+- **`v0.1.88`**：为「封面首图」与「推广图」同步上线 **傻瓜化 PS 级明暗、局部渐变与自由色彩系统（`canvas-effects.mjs`）**——内置一键护字调色预设（压暗衬白字 / 柔雾衬黑字 / 电影暗调 / 柔焦去杂）、整体明暗/对比/饱和三滑杆、分区及**跟随文字自动移动的局部渐变遮罩**（支持局部压暗与柔白晨雾提亮）、**12 款高定色卡 + 自由拾色器 + `✦ 智能配字色`**，以及反差描边、立体托字重影与字距疏朗调节。
 - **`v0.1.87`**：在专业模式「推广图」左侧上线 **「封面首图」`1200×1600`（`3:4`）图层合成工作台**——支持 AI 无字摄影底图生成与本地上传/粘贴、`50%–300%` 滚轮焦点缩放与默认 1:1 直拖取景；内置 **「秘境杂志款」**（宋刻大字 + 多行动态增删小标题 + 底部描边胶囊与竖线分隔亮点）与 **「爆款商城款」**（双拼胶囊卖点条 + 可选大字报价块 + 底部并排白帽描边背书卡）双母版，自动锁定左上角 6人游® Logo 与右上角 `ID: xxxxxx`。
 - **`v0.1.86`**：上线 **智能版本更新亮点通知、多端已读同步与常驻「更新日志」**——仅对有感知的新功能升级（`notable: true`）向老用户弹出一次精简汇总卡并一键直达新功能（底层小修静默已读、零历史新账号首登免打扰）；`user_preferences.last_seen_version` 随账号多设备同步；右上角账号菜单新增常驻「更新日志」入口，长挂未刷新的旧标签页在空闲态提供非阻断右下角温和刷新横幅。
 - **`v0.1.85`**：推广图画布交互体验升级——移除“拖动底图”勾选开关，改为**空白背景默认 1:1 直拖平移**；新增**鼠标滚轮 / 触控板与移动端双指焦点中心缩放（`50%–300%`）**、画布上方快捷缩放胶囊条（`− / 滑杆 / ＋ / 100%`）、缩小 `<100%` 时的同源高斯模糊无黑边氛围衬底，以及双击空白一键复位。
@@ -520,7 +523,7 @@ data/
 
 ### 项目文档导航
 
-- 📜 **完整版本演进历史（`0.1.55` – `0.1.87`）**：[`CHANGELOG.md`](CHANGELOG.md)
+- 📜 **完整版本演进历史（`0.1.55` – `0.1.88`）**：[`CHANGELOG.md`](CHANGELOG.md)
 - ✅ **历次双模式实测与工程验收记录**：[`ACCEPTANCE-REPORT.md`](ACCEPTANCE-REPORT.md)
 - 🎨 **Arco Design 设计令牌与视觉规范映射说明**：[`ARCO-STYLE-NOTES.md`](ARCO-STYLE-NOTES.md)
 - 🛡️ **仓库常驻工程纪律与生产运维守则**：[`AGENTS.md`](AGENTS.md)

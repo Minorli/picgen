@@ -1,8 +1,8 @@
-export const CURRENT_CLIENT_VERSION = "0.1.87"
+export const CURRENT_CLIENT_VERSION = "0.1.88"
 
 // Existing active users upgrading from versions before `last_seen_version` was tracked
-// receive a single consolidated summary starting after 0.1.84 (i.e. the 0.1.85–0.1.87 upgrades).
-export const LEGACY_EXISTING_USER_BASELINE = "0.1.84"
+// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.88 upgrades).
+export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
 
 /**
  * Curated user-facing release notes written in plain consultant language.
@@ -11,6 +11,28 @@ export const LEGACY_EXISTING_USER_BASELINE = "0.1.84"
  *   but remains browsable anytime in the Account Menu's "更新日志".
  */
 export const RELEASE_NOTES = Object.freeze([
+  Object.freeze({
+    version: "0.1.88",
+    date: "2026-12-09",
+    notable: true,
+    badge: "PS 护字调色包",
+    title: "封面首图 & 推广图新增「局部明暗渐变 + 12色板自由取色」",
+    cta: Object.freeze({
+      label: "去体验一键调色护字 →",
+      uiMode: "professional",
+      mode: "cover",
+    }),
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "局部渐变防撞色",
+        text: "一键套用「✦ 压暗衬白字 / ☀ 柔雾衬黑字 / ◐ 电影暗调」，也可精细调节整体明暗对比，或单独控制顶部天空、底部、左右及跟随文字移动的局部渐变深浅与羽化范围。",
+      }),
+      Object.freeze({
+        tag: "自由取色+描边",
+        text: "升级 12 款高定色卡圆点 + 自由拾色器（主副标题、价格与按钮可独立配色），新增「✦ 智能配字色」、反差描边/立体托字重影及字距疏朗调节，任何花背景都能清晰看清字。",
+      }),
+    ]),
+  }),
   Object.freeze({
     version: "0.1.87",
     date: "2026-12-08",

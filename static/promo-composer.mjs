@@ -1,3 +1,12 @@
+import {
+  buildCanvasToneFilter,
+  createDefaultImageAdjustments,
+  drawStyledTextLine,
+  measureStyledTextWidth,
+  normalizeHexColor,
+  renderLocalGradientAndVignette,
+} from "./canvas-effects.mjs?v=0.1.88"
+
 export const PROMO_SPEC = Object.freeze({
   width: 1280,
   height: 720,
@@ -115,13 +124,19 @@ export function createDefaultPromoState() {
     bgZoom: 1,
     bgPanX: 0,
     bgPanY: 0,
-    scrimMode: "left", // "none" | "left" | "right" | "bottom"
+    scrimMode: "left", // legacy compatibility
+    adjustments: createDefaultImageAdjustments({
+      defaultMaskMode: "left",
+      defaultStrength: 42,
+      defaultSecondaryStrength: 44,
+      defaultReach: 62,
+    }),
     showGuides: true,
     linkCopyGroup: false,
     selectedLayer: "title", // "title" | "subtitle" | "cta" | "bg"
     logo: {
       position: "top-left", // "top-left" | "top-center" | "top-right"
-      variant: "badge-white", // "auto" | "badge-white" | "badge-dark" | "plain-white" | "plain-dark"
+      variant: "auto", // "auto" | "badge-white" | "badge-dark" | "plain-white" | "plain-dark"
     },
     title: {
       text: "定制旅行这件事\n我们做了13年",
@@ -132,6 +147,8 @@ export function createDefaultPromoState() {
       color: "#FFFFFF",
       align: "left",
       shadow: true,
+      effect: "soft-shadow", // "soft-shadow" | "strong-shadow" | "outline" | "none"
+      letterSpacing: "normal", // "tight" | "normal" | "wide"
     },
     subtitle: {
       text: "IATA认证 · Virtuoso全球奢华旅游联盟成员",
@@ -140,8 +157,11 @@ export function createDefaultPromoState() {
       fontSize: 34,
       fontFamily: "sans",
       color: "#FFFFFF",
+      followTitleColor: true,
       align: "left",
       shadow: true,
+      effect: "soft-shadow",
+      letterSpacing: "normal",
     },
     cta: {
       enabled: true,
@@ -338,6 +358,7 @@ export function measurePromoLayers(ctx, promoState) {
   const titleFontSize = clampTitleFontSize(promoState.title?.fontSize)
   const titleFontKey = normalizePromoFontKey(promoState.title?.fontFamily)
   const titleWeight = titleFontKey === "serif" ? "700" : "700"
+  const titleSpacing = promoState.title?.letterSpacing || "normal"
   const titleLines = String(promoState.title?.text || "")
     .split(/\r?\n/)
     .map((l) => l.trimEnd())
@@ -345,7 +366,9 @@ export function measurePromoLayers(ctx, promoState) {
   ctx.save()
   ctx.font = `${titleWeight} ${titleFontSize}px ${PROMO_FONT_FAMILIES[titleFontKey]}`
   const titleLineHeight = Math.round(titleFontSize * 1.22)
-  const titleWidths = titleLines.map((line) => Math.ceil(ctx.measureText(line || " ").width))
+  const titleWidths = titleLines.map((line) =>
+    measureStyledTextWidth(ctx, line || " ", titleFontSize, titleSpacing),
+  )
   const titleW = Math.min(PROMO_SPEC.safeBox.width, Math.max(40, ...titleWidths))
   const titleH = Math.max(titleFontSize, (titleLines.length - 1) * titleLineHeight + Math.round(titleFontSize * 1.06))
   const clampedTitle = clampBoxToSafeArea(promoState.title?.x ?? 88, promoState.title?.y ?? 208, titleW, titleH)
@@ -357,6 +380,7 @@ export function measurePromoLayers(ctx, promoState) {
     fontSize: titleFontSize,
     fontKey: titleFontKey,
     fontWeight: titleWeight,
+    letterSpacing: titleSpacing,
     lineHeight: titleLineHeight,
     lines: titleLines,
   }
@@ -367,13 +391,14 @@ export function measurePromoLayers(ctx, promoState) {
   if (subText) {
     const subFontSize = clampSubtitleFontSize(promoState.subtitle?.fontSize)
     const subFontKey = normalizePromoFontKey(promoState.subtitle?.fontFamily)
+    const subSpacing = promoState.subtitle?.letterSpacing || "normal"
     const subLines = subText.split(/\r?\n/).filter(Boolean)
     ctx.save()
     ctx.font = `500 ${subFontSize}px ${PROMO_FONT_FAMILIES[subFontKey]}`
     const subLineHeight = Math.round(subFontSize * 1.32)
     const subW = Math.min(
       PROMO_SPEC.safeBox.width,
-      Math.max(40, ...subLines.map((l) => Math.ceil(ctx.measureText(l).width))),
+      Math.max(40, ...subLines.map((l) => measureStyledTextWidth(ctx, l, subFontSize, subSpacing))),
     )
     const subH = (subLines.length - 1) * subLineHeight + Math.round(subFontSize * 1.12)
     const clampedSub = clampBoxToSafeArea(promoState.subtitle?.x ?? 90, promoState.subtitle?.y ?? 430, subW, subH)
@@ -384,6 +409,7 @@ export function measurePromoLayers(ctx, promoState) {
       height: subH,
       fontSize: subFontSize,
       fontKey: subFontKey,
+      letterSpacing: subSpacing,
       lineHeight: subLineHeight,
       lines: subLines,
     }
@@ -469,8 +495,22 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
   ctx.save()
   ctx.clearRect(0, 0, cw, ch)
 
-  // 1. Background Layer (AI / Uploaded image OR refined dark aurora placeholder)
+  const adj =
+    promoState.adjustments ||
+    createDefaultImageAdjustments({
+      defaultMaskMode: promoState.scrimMode || "left",
+      defaultStrength: 40,
+      defaultReach: 64,
+    })
+  const toneFilter = buildCanvasToneFilter(adj)
+  const blurOverscan = Math.ceil((Number(adj.bgBlur) || 0) * 2.5)
+
+  // 1. Background Layer (AI / Uploaded image OR refined dark aurora placeholder) + Global Photo Tone Filter
   const bgImg = assets.backgroundImage
+  ctx.save()
+  if (toneFilter !== "none" && "filter" in ctx) {
+    ctx.filter = toneFilter
+  }
   if (bgImg && (bgImg.naturalWidth || bgImg.width)) {
     const iw = bgImg.naturalWidth || bgImg.width
     const ih = bgImg.naturalHeight || bgImg.height
@@ -484,7 +524,6 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = "high"
     if (needsBackdrop) {
-      // Soft atmospheric Gaussian-blurred full-bleed backdrop when zoomed out (< 100%)
       const backdropRect = computeCoverImageDrawRect(iw, ih, 1.08, 0, 0)
       ctx.save()
       ctx.fillStyle = "#0b1526"
@@ -495,7 +534,13 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
       ctx.drawImage(bgImg, backdropRect.dx, backdropRect.dy, backdropRect.dw, backdropRect.dh)
       ctx.restore()
     }
-    ctx.drawImage(bgImg, dx, dy, dw, dh)
+    ctx.drawImage(
+      bgImg,
+      dx - blurOverscan,
+      dy - blurOverscan,
+      dw + blurOverscan * 2,
+      dh + blurOverscan * 2,
+    )
   } else {
     const z = clampBgZoom(promoState.bgZoom)
     const cxGlow = cw * 0.68 + clampNumber(promoState.bgPanX, -1, 1, 0) * 180
@@ -505,44 +550,28 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
     grad.addColorStop(0.48, "#103c4a")
     grad.addColorStop(1, "#1d2536")
     ctx.fillStyle = grad
-    ctx.fillRect(0, 0, cw, ch)
+    ctx.fillRect(-blurOverscan, -blurOverscan, cw + blurOverscan * 2, ch + blurOverscan * 2)
     const aurora = ctx.createRadialGradient(cxGlow, cyGlow, 28, cxGlow, cyGlow, Math.round(520 * z))
     aurora.addColorStop(0, "rgba(38, 224, 166, 0.34)")
     aurora.addColorStop(0.6, "rgba(56, 132, 214, 0.14)")
     aurora.addColorStop(1, "rgba(16, 28, 48, 0)")
     ctx.fillStyle = aurora
-    ctx.fillRect(0, 0, cw, ch)
+    ctx.fillRect(-blurOverscan, -blurOverscan, cw + blurOverscan * 2, ch + blurOverscan * 2)
   }
+  ctx.restore()
 
-  // 2. Subtle Scrim for Typography Legibility
-  if (promoState.scrimMode === "left") {
-    const scrim = ctx.createLinearGradient(0, 0, cw * 0.68, 0)
-    scrim.addColorStop(0, "rgba(8, 14, 24, 0.38)")
-    scrim.addColorStop(0.65, "rgba(8, 14, 24, 0.14)")
-    scrim.addColorStop(1, "rgba(8, 14, 24, 0)")
-    ctx.fillStyle = scrim
-    ctx.fillRect(0, 0, cw, ch)
-  } else if (promoState.scrimMode === "right") {
-    const scrim = ctx.createLinearGradient(cw, 0, cw * 0.32, 0)
-    scrim.addColorStop(0, "rgba(8, 14, 24, 0.38)")
-    scrim.addColorStop(0.65, "rgba(8, 14, 24, 0.14)")
-    scrim.addColorStop(1, "rgba(8, 14, 24, 0)")
-    ctx.fillStyle = scrim
-    ctx.fillRect(0, 0, cw, ch)
-  } else if (promoState.scrimMode === "bottom") {
-    const scrim = ctx.createLinearGradient(0, ch * 0.35, 0, ch)
-    scrim.addColorStop(0, "rgba(8, 14, 24, 0)")
-    scrim.addColorStop(1, "rgba(8, 14, 24, 0.44)")
-    ctx.fillStyle = scrim
-    ctx.fillRect(0, 0, cw, ch)
-  }
+  // Measure copy layers ahead of gradient mask so "text-cushion" auto-follows text!
+  const boxes = measurePromoLayers(ctx, promoState)
+
+  // 2. Fine-Grained Local Gradient Mask & Vignette
+  renderLocalGradientAndVignette(ctx, cw, ch, adj, [boxes.title, boxes.subtitle, boxes.cta])
 
   // 3. Official 6renyou® Top Logo (Top-Left / Top-Center / Top-Right)
-  let resolvedVariantKey = promoState.logo?.variant || "badge-white"
+  let resolvedVariantKey = promoState.logo?.variant || "auto"
   if (resolvedVariantKey === "auto") {
     const probeRect = computeLogoPlacementRect(promoState.logo?.position, "badge-white")
     const lum = sampleRegionAverageLuminance(ctx, probeRect.x, probeRect.y, probeRect.width, probeRect.height)
-    resolvedVariantKey = lum > 0.72 ? "badge-dark" : "badge-white"
+    resolvedVariantKey = lum > 0.62 ? "badge-dark" : "badge-white"
   }
   const logoRect = computeLogoPlacementRect(promoState.logo?.position, resolvedVariantKey)
   const logoImg = assets.logoImages?.[logoRect.variantId]
@@ -551,33 +580,32 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
     ctx.imageSmoothingQuality = "high"
     ctx.drawImage(logoImg, logoRect.x, logoRect.y, logoRect.width, logoRect.height)
   }
-
-  // 4. Measure & Draw Draggable Copy Layers (clamped strictly inside Safe Box!)
-  const boxes = measurePromoLayers(ctx, promoState)
   boxes.logo = logoRect
 
-  // Main Title
+  // 4. Draw Draggable Copy Layers with PS Anti-Clash Effects & Custom Colors
+  const titleEffect =
+    promoState.title?.shadow === false ? "none" : promoState.title?.effect || "soft-shadow"
   if (boxes.title) {
     const t = boxes.title
     const align = promoState.title?.align || "left"
+    const tColor = normalizeHexColor(promoState.title?.color, "#FFFFFF")
     ctx.save()
     ctx.font = `${t.fontWeight} ${t.fontSize}px ${PROMO_FONT_FAMILIES[t.fontKey]}`
-    ctx.fillStyle = promoState.title?.color || "#FFFFFF"
     ctx.textBaseline = "top"
-    if (promoState.title?.shadow !== false) {
-      ctx.shadowColor = "rgba(6, 12, 22, 0.42)"
-      ctx.shadowBlur = 14
-      ctx.shadowOffsetX = 0
-      ctx.shadowOffsetY = 3
-    }
     t.lines.forEach((line, idx) => {
+      const lw = measureStyledTextWidth(ctx, line, t.fontSize, t.letterSpacing)
       let drawX = t.x
       if (align === "center") {
-        drawX = t.x + Math.round((t.width - ctx.measureText(line).width) / 2)
+        drawX = t.x + Math.round((t.width - lw) / 2)
       } else if (align === "right") {
-        drawX = t.x + Math.round(t.width - ctx.measureText(line).width)
+        drawX = t.x + Math.round(t.width - lw)
       }
-      ctx.fillText(line, drawX, t.y + idx * t.lineHeight)
+      drawStyledTextLine(ctx, line, drawX, t.y + idx * t.lineHeight, {
+        color: tColor,
+        fontSize: t.fontSize,
+        effect: titleEffect,
+        letterSpacing: t.letterSpacing,
+      })
     })
     ctx.restore()
   }
@@ -586,24 +614,28 @@ export function renderPromoCanvas(ctx, promoState, assets = {}, options = {}) {
   if (boxes.subtitle) {
     const s = boxes.subtitle
     const align = promoState.subtitle?.align || "left"
+    const sColor = normalizeHexColor(promoState.subtitle?.color, "#FFFFFF")
+    const subEffect =
+      promoState.subtitle?.shadow === false
+        ? "none"
+        : promoState.subtitle?.effect || titleEffect
     ctx.save()
     ctx.font = `500 ${s.fontSize}px ${PROMO_FONT_FAMILIES[s.fontKey]}`
-    ctx.fillStyle = promoState.subtitle?.color || "#FFFFFF"
     ctx.textBaseline = "top"
-    if (promoState.subtitle?.shadow !== false) {
-      ctx.shadowColor = "rgba(6, 12, 22, 0.42)"
-      ctx.shadowBlur = 10
-      ctx.shadowOffsetX = 0
-      ctx.shadowOffsetY = 2
-    }
     s.lines.forEach((line, idx) => {
+      const lw = measureStyledTextWidth(ctx, line, s.fontSize, s.letterSpacing)
       let drawX = s.x
       if (align === "center") {
-        drawX = s.x + Math.round((s.width - ctx.measureText(line).width) / 2)
+        drawX = s.x + Math.round((s.width - lw) / 2)
       } else if (align === "right") {
-        drawX = s.x + Math.round(s.width - ctx.measureText(line).width)
+        drawX = s.x + Math.round(s.width - lw)
       }
-      ctx.fillText(line, drawX, s.y + idx * s.lineHeight)
+      drawStyledTextLine(ctx, line, drawX, s.y + idx * s.lineHeight, {
+        color: sColor,
+        fontSize: s.fontSize,
+        effect: subEffect,
+        letterSpacing: s.letterSpacing,
+      })
     })
     ctx.restore()
   }
