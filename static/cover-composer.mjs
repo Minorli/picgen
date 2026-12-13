@@ -12,14 +12,14 @@ import {
   normalizeHexColor,
   renderLocalGradientAndVignette,
   splitStyledTextLines,
-} from "./canvas-effects.mjs?v=0.1.90"
+} from "./canvas-effects.mjs?v=0.1.91"
 import {
   MULTI_SPEC_PRESETS,
   renderCollageBackground,
   renderCustomSticker,
   renderMarketingBadge,
-} from "./composer-enhancements.mjs?v=0.1.90"
-import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.90"
+} from "./composer-enhancements.mjs?v=0.1.91"
+import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.91"
 
 const DEFAULT_SANS_STACK =
   '"Source Han Sans SC", "Source Han Sans CN", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'

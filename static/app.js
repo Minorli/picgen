@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.90"
+} from "./logo-placement.mjs?v=0.1.91"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.90"
+} from "./brand-designer.mjs?v=0.1.91"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.90"
+} from "./responses-settings.mjs?v=0.1.91"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.90"
+} from "./url-safety.mjs?v=0.1.91"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.90"
+} from "./simple-preview.mjs?v=0.1.91"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.90"
+} from "./admin-console.mjs?v=0.1.91"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,7 +48,7 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.90"
+} from "./global-templates.mjs?v=0.1.91"
 import {
   CHAR_DECO_PRESETS,
   CHAR_SCALE_PRESETS,
@@ -72,7 +72,7 @@ import {
   reconcileCharColorsOnTextEdit,
   toCodePointChars,
   utf16SelectionToCodePointIndices,
-} from "./canvas-effects.mjs?v=0.1.90"
+} from "./canvas-effects.mjs?v=0.1.91"
 import {
   COLLAGE_LAYOUTS,
   MARKETING_BADGES,
@@ -86,7 +86,7 @@ import {
   createComposerHistoryStack,
   parseTravelCopyToFields,
   scanTravelCompliance,
-} from "./composer-enhancements.mjs?v=0.1.90"
+} from "./composer-enhancements.mjs?v=0.1.91"
 import {
   PROMO_BG_ZOOM,
   PROMO_FONT_FAMILIES,
@@ -108,7 +108,7 @@ import {
   measurePromoLayers,
   normalizePromoFontKey,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.90"
+} from "./promo-composer.mjs?v=0.1.91"
 import {
   COVER_BG_ZOOM,
   COVER_FONT_FAMILIES,
@@ -133,14 +133,14 @@ import {
   normalizeCoverFontKey,
   renderCoverCanvas,
   resolveCoverHighlightsColor,
-} from "./cover-composer.mjs?v=0.1.90"
+} from "./cover-composer.mjs?v=0.1.91"
 import {
   CURRENT_CLIENT_VERSION,
   RELEASE_NOTES,
   detectNewerServerVersion,
   normalizeVersion,
   resolveUnreadReleasePlan,
-} from "./release-notes.mjs?v=0.1.90"
+} from "./release-notes.mjs?v=0.1.91"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -7836,9 +7836,10 @@ function parsePriceSuffixPair(raw) {
   if (!cleaned) {
     return { top: "", bottom: "" }
   }
-  const parts = cleaned.split(/[/／|｜\s]+/).filter(Boolean)
-  if (parts.length >= 2) {
-    return { top: parts[0].slice(0, 4), bottom: parts[1].slice(0, 4) }
+  // "起/人" -> 起 + 人; "/人" -> (no 起) + 人; "起" -> 起 only. Keeps a missing "起" missing.
+  const pair = /^([^/／|｜\s]*)\s*[/／|｜\s]\s*([^/／|｜\s]*)/.exec(cleaned)
+  if (pair) {
+    return { top: pair[1].slice(0, 4), bottom: pair[2].slice(0, 4) }
   }
   return { top: cleaned.slice(0, 4), bottom: "" }
 }
@@ -7976,7 +7977,9 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
     refs.coverPriceUnitInput.value = c.price?.unit || "元"
   }
   if (refs.coverPriceSuffixInput && document.activeElement !== refs.coverPriceSuffixInput) {
-    const suf = [c.price?.suffixTop, c.price?.suffixBottom].filter(Boolean).join("/")
+    const suf = c.price?.suffixBottom
+      ? `${c.price?.suffixTop || ""}/${c.price.suffixBottom}`
+      : c.price?.suffixTop || ""
     refs.coverPriceSuffixInput.value = suf
   }
   if (refs.coverPriceSizeNumber && document.activeElement !== refs.coverPriceSizeNumber) {
@@ -9305,7 +9308,7 @@ function applySmartTravelCopyToComposer(kind) {
 
   if (kind === "cover") {
     const c = state.cover
-    if (parsed.price?.enabled && parsed.price.amount) {
+    if ((parsed.price?.enabled && parsed.price.amount) || parsed.price?.needsReview) {
       applyCoverTemplatePreset(c, "showcase")
     }
     if (parsed.productId) {
@@ -9335,11 +9338,21 @@ function applySmartTravelCopyToComposer(kind) {
       c.price.enabled = true
       c.price.amount = parsed.price.amount
       c.price.unit = parsed.price.unit || "元"
-      c.price.suffixTop = parsed.price.suffixTop || "起"
-      c.price.suffixBottom = parsed.price.suffixBottom || "人"
+      // Never invent "起" / "/人": only show what the pasted copy actually states.
+      c.price.suffixTop = parsed.price.suffixTop || ""
+      c.price.suffixBottom = parsed.price.suffixBottom || ""
       if (parsed.price.topTag) c.price.topTag = parsed.price.topTag
       if (parsed.price.bottomTag) c.price.bottomTag = parsed.price.bottomTag
       delete c.price.x
+    } else if (parsed.price?.needsReview) {
+      // Multiple tiers / non-headline fee / unclear billing unit: leave the amount blank for the
+      // consultant instead of guessing, and drop any stale amount so it can't leak into the export.
+      c.price.enabled = true
+      c.price.amount = ""
+      c.price.suffixTop = ""
+      c.price.suffixBottom = ""
+      if (parsed.price.topTag) c.price.topTag = parsed.price.topTag
+      if (parsed.price.bottomTag) c.price.bottomTag = parsed.price.bottomTag
     }
     if (Array.isArray(parsed.highlights) && parsed.highlights.length >= 2) {
       c.highlights.style = "divider"
@@ -9352,8 +9365,31 @@ function applySmartTravelCopyToComposer(kind) {
     state.coverCharSel.indices.clear()
     syncCoverControlsFromState({ rebuildLists: true })
     redrawCoverStage()
+    if (parsed.price?.needsReview) {
+      const reasonText = {
+        "multi-amount": "文案中有多个价格",
+        "secondary-label": "价格属于儿童价 / 单房差 / 定金等附加项",
+        "unclear-unit": "计价单位不是「/人」（如 /团、/车）",
+        "missing-unit": "原文未写明计价单位（如 /人）",
+      }[parsed.price.reviewReason] || "价格信息不明确"
+      const amounts = (parsed.price.detectedAmounts || [])
+        .slice(0, 4)
+        .map((a) => `¥${Number(a).toLocaleString("en-US")}`)
+        .join(" / ")
+      flashCoverCanvasHud("⚠ 价格已留空，请手动确认")
+      setStatusMessage(
+        `已填入标题、产品 ID、卖点与亮点；${reasonText}${amounts ? `（识别到 ${amounts}）` : ""}，为避免错价已将价格留空，请对照原文手动填写金额与「起/人」。`,
+      )
+      refs.coverPriceAmountInput?.focus()
+      scheduleWorkspacePersist()
+      return
+    }
     flashCoverCanvasHud(`✦ 已智能拆解填入 ${parsed.matchedFieldsCount || 4} 组信息`)
-    setStatusMessage("已从粘贴文案自动拆解并填入标题、产品 ID、卖点、价格与亮点！")
+    setStatusMessage(
+      parsed.price?.enabled
+        ? "已从粘贴文案自动拆解并填入标题、产品 ID、卖点、价格与亮点，导出前请再核对一遍价格！"
+        : "已从粘贴文案自动拆解并填入标题、产品 ID、卖点与亮点！",
+    )
     scheduleWorkspacePersist()
     return
   }

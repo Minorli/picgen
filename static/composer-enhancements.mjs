@@ -260,68 +260,134 @@ function extractPriceFromCopy(text) {
     bottomTag = "独立成团"
   }
 
-  // 1) "2.98万起" / "¥2.98万/人起" / "3.18w元/人" / "¥2.98万" / "2.98万元"
-  const wanPatterns = [
-    /(?:[¥￥]|RMB\s*)?\s*(\d+(?:\.\d+)?)\s*(?:万|w|W)\s*元?\s*(?:(起)\s*(?:[/／每]\s*(人|晚|套|份))?|(?:[/／每]\s*(人|晚|套|份))\s*(起)?)/i,
-    /(?:[¥￥]|RMB\s*)\s*(\d+(?:\.\d+)?)\s*(?:万|w|W)\s*元?\s*(起)?/i,
-    /(\d+(?:\.\d+)?)\s*(?:万|w|W)\s*元\s*(起)?/i,
-  ]
-  for (let i = 0; i < wanPatterns.length; i += 1) {
-    const mWan = wanPatterns[i].exec(text)
-    if (mWan) {
-      const val = Number.parseFloat(mWan[1])
-      if (Number.isFinite(val) && val > 0 && val < 500) {
-        const amount = String(Math.round(val * 10000))
-        const hasQi =
-          i === 0 ? Boolean(mWan[2] || mWan[5] || /起/.test(mWan[0])) : Boolean(mWan[2] || /起/.test(mWan[0]))
-        const unitTarget = i === 0 ? mWan[3] || mWan[4] || "人" : "人"
-        return {
-          enabled: true,
-          amount,
-          unit: "元",
-          suffixTop: hasQi ? "起" : "",
-          suffixBottom: unitTarget,
-          topTag,
-          bottomTag,
-          matchedSpan: [mWan.index, mWan.index + mWan[0].length],
-        }
-      }
-    }
+  // Price is the one field where a wrong guess ends up on a customer-facing poster.
+  // Collect EVERY price mention first, then only auto-fill when the copy states exactly
+  // one headline amount with an explicit per-unit basis. Never invent "起" or "/人".
+  const candidates = collectPriceCandidates(text)
+  const base = {
+    ...def,
+    suffixTop: "",
+    suffixBottom: "",
+    topTag,
+    bottomTag,
+    needsReview: false,
+    reviewReason: "",
+    detectedAmounts: [],
+    priceSpans: candidates.map((c) => c.span),
+  }
+  if (!candidates.length) {
+    return base
   }
 
-  // 2) "31800元起/人" / "¥29800/人起" / "¥29,800起" / "29800/人起"
-  const yuanPatterns = [
-    /(?:[¥￥]|RMB\s*)\s*(\d{1,3}(?:,\d{3})+|\d{3,7})\s*元?\s*(?:(起)?\s*(?:[/／每]\s*(人|晚|套|份))?\s*(起)?)/i,
-    /(\d{1,3}(?:,\d{3})+|\d{3,7})\s*元\s*(?:(起)?\s*(?:[/／每]\s*(人|晚|套|份))?\s*(起)?)/,
-    /(\d{1,3}(?:,\d{3})+|\d{3,7})\s*[/／]\s*(人|晚|套|份)\s*(起)?/,
-  ]
+  const distinctAmounts = [...new Set(candidates.map((c) => c.amount))]
+  const review = (reviewReason) => ({
+    ...base,
+    needsReview: true,
+    reviewReason,
+    detectedAmounts: distinctAmounts,
+  })
 
-  for (let i = 0; i < yuanPatterns.length; i += 1) {
-    const m = yuanPatterns[i].exec(text)
-    if (m) {
-      const digits = m[1].replace(/,/g, "")
-      const numeric = Number.parseInt(digits, 10)
-      if (Number.isFinite(numeric) && numeric >= 199 && numeric <= 9_999_999) {
-        const hasQi = i === 2 ? Boolean(m[3] || /起/.test(m[0])) : Boolean(m[2] || m[4] || /起/.test(m[0]))
-        const unitTarget = i === 2 ? m[2] || "人" : m[3] || "人"
-        return {
-          enabled: true,
-          amount: String(numeric),
-          unit: "元",
-          suffixTop: hasQi ? "起" : "",
-          suffixBottom: unitTarget,
-          topTag,
-          bottomTag,
-          matchedSpan: [m.index, m.index + m[0].length],
-        }
-      }
-    }
+  if (distinctAmounts.length > 1) {
+    return review("multi-amount")
   }
-
-  return def
+  if (candidates.some((c) => c.secondaryLabel)) {
+    return review("secondary-label")
+  }
+  const units = [...new Set(candidates.map((c) => c.unit).filter(Boolean))]
+  const rawUnits = [...new Set(candidates.map((c) => c.rawUnit).filter(Boolean))]
+  if (rawUnits.length > 0 && units.length !== rawUnits.length) {
+    // e.g. "/团" "/车" "/天": billing basis isn't per person -> consultant decides
+    return review("unclear-unit")
+  }
+  if (units.length > 1) {
+    return review("unclear-unit")
+  }
+  const unitTarget = units[0] || (candidates.some((c) => c.perCapitaPrefix) ? "人" : "")
+  if (!unitTarget) {
+    return review("missing-unit")
+  }
+  const first = candidates[0]
+  return {
+    ...base,
+    enabled: true,
+    amount: first.amount,
+    unit: "元",
+    suffixTop: candidates.some((c) => c.hasQi) ? "起" : "",
+    suffixBottom: unitTarget,
+    matchedSpan: first.span,
+    detectedAmounts: distinctAmounts,
+  }
 }
 
-function extractProductIdFromCopy(text, priceSpan) {
+const PRICE_UNIT_NORMALIZATION = Object.freeze({
+  人: "人",
+  位: "人",
+  成人: "人",
+  晚: "晚",
+  间夜: "晚",
+  套: "套",
+  份: "份",
+})
+
+// Per-unit tokens we recognise after "/" or "每". Anything not in PRICE_UNIT_NORMALIZATION
+// (团/单/车/台/家庭/户/组/间/天/日) is a real but non-per-person basis -> needs review.
+const PRICE_TAIL_RE =
+  /^\s*(起)?\s*(?:[/／每]\s*(成人|间夜|家庭|人|位|晚|套|份|团|单|车|台|户|组|间|天|日))?\s*(起)?/
+const PRICE_NUMBER_RE =
+  /(?:([¥￥]|RMB)\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(万|w|W)?\s*(元)?/g
+// A bare number (no ¥/元/unit) still counts as a price when it directly follows a price label,
+// so "团费3980元，单房差1200" is recognised as two amounts instead of silently picking one.
+const PRICE_LABEL_BEFORE_RE =
+  /(?:价格?|费用?|房差|差价|定金|订金|押金|尾款|成人|儿童|小童|婴儿|老人|长者|学生)\s*[:：]?\s*(?:为|是|约|仅|只要|低至)?\s*$/
+const SECONDARY_PRICE_LABEL_RE =
+  /(?:儿童|小童|童价|婴儿|单房差|房差|补差|差价|定金|订金|押金|尾款|小费|签证费?|附加费?|自费|升级)[^\d¥￥]{0,6}$/
+
+function collectPriceCandidates(text) {
+  const out = []
+  PRICE_NUMBER_RE.lastIndex = 0
+  let m = PRICE_NUMBER_RE.exec(text)
+  while (m) {
+    const [whole, currency, numRaw, wan, yuan] = m
+    const start = m.index
+    const prevChar = start > 0 ? text[start - 1] : ""
+    const end = start + whole.length
+    const tail = PRICE_TAIL_RE.exec(text.slice(end)) || ["", undefined, undefined, undefined]
+    const before = text.slice(Math.max(0, start - 10), start)
+    const rawUnit = tail[2] || ""
+    const hasQi = Boolean(tail[1] || tail[3] || /起价\s*[:：]?\s*$/.test(before))
+    const labelled = PRICE_LABEL_BEFORE_RE.test(before)
+    // Skip digits glued to letters/IDs (e.g. "ICE-7788", "1v1") unless explicitly priced.
+    const gluedToToken = /[A-Za-z0-9#_-]/.test(prevChar) && !currency
+
+    let amount = 0
+    let isMoney = false
+    const num = Number.parseFloat(numRaw.replace(/,/g, ""))
+    if (wan) {
+      isMoney = Boolean(currency || yuan || hasQi || rawUnit)
+      amount = Number.isFinite(num) && num > 0 && num < 500 ? Math.round(num * 10000) : 0
+    } else {
+      isMoney = Boolean(currency || yuan || rawUnit || labelled)
+      amount = Number.isFinite(num) ? Math.round(num) : 0
+    }
+
+    if (isMoney && !gluedToToken && amount >= 199 && amount <= 9_999_999) {
+      const tailLen = tail[0] ? tail[0].length : 0
+      out.push({
+        amount: String(amount),
+        rawUnit,
+        unit: PRICE_UNIT_NORMALIZATION[rawUnit] || "",
+        hasQi,
+        perCapitaPrefix: /人均\s*[:：]?\s*$/.test(before),
+        secondaryLabel: SECONDARY_PRICE_LABEL_RE.test(before),
+        span: [start, end + tailLen],
+      })
+    }
+    m = PRICE_NUMBER_RE.exec(text)
+  }
+  return out
+}
+
+function extractProductIdFromCopy(text, priceSpans) {
   const explicitRe =
     /(?:^|[^A-Za-z0-9])(?:产品编号|线路编号|编号|产品ID|ID)\s*[:：#]\s*([A-Za-z0-9_-]{3,20})|(?:^|[^A-Za-z0-9])ID\s*([0-9][A-Za-z0-9_-]{2,19})/i
   const mExplicit = explicitRe.exec(text)
@@ -330,11 +396,11 @@ function extractProductIdFromCopy(text, priceSpan) {
   }
 
   let masked = text
-  if (Array.isArray(priceSpan) && priceSpan.length === 2) {
-    masked =
-      text.slice(0, priceSpan[0]) +
-      " ".repeat(Math.max(1, priceSpan[1] - priceSpan[0])) +
-      text.slice(priceSpan[1])
+  for (const span of Array.isArray(priceSpans) ? priceSpans : []) {
+    if (Array.isArray(span) && span.length === 2) {
+      masked =
+        masked.slice(0, span[0]) + " ".repeat(Math.max(1, span[1] - span[0])) + masked.slice(span[1])
+    }
   }
 
   const standaloneRe = /(?:^|[^\d¥￥$€.-])(\d{5,8})(?![\d.元人天晚日万折年月+%a-zA-Z]|km|公里)/gi
@@ -401,10 +467,13 @@ export function parseTravelCopyToFields(rawText) {
         enabled: false,
         amount: "",
         unit: "元",
-        suffixTop: "起",
-        suffixBottom: "人",
+        suffixTop: "",
+        suffixBottom: "",
         topTag: "",
         bottomTag: "",
+        needsReview: false,
+        reviewReason: "",
+        detectedAmounts: [],
       },
       highlights: [],
       promoCtaText: "找 6 人游定制  →",
@@ -414,7 +483,7 @@ export function parseTravelCopyToFields(rawText) {
   }
 
   const priceInfo = extractPriceFromCopy(raw)
-  const productId = extractProductIdFromCopy(raw, priceInfo.matchedSpan)
+  const productId = extractProductIdFromCopy(raw, priceInfo.priceSpans)
 
   // 1. Title: prefer 【...】 / 《...》 / 「...」, else first clean headline clause
   let title = ""
@@ -635,6 +704,9 @@ export function parseTravelCopyToFields(rawText) {
     suffixBottom: priceInfo.suffixBottom,
     topTag: priceInfo.topTag,
     bottomTag: priceInfo.bottomTag,
+    needsReview: Boolean(priceInfo.needsReview),
+    reviewReason: priceInfo.reviewReason || "",
+    detectedAmounts: priceInfo.detectedAmounts || [],
   }
 
   let matchedFieldsCount = 0

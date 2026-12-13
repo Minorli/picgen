@@ -7,14 +7,14 @@ import {
   normalizeHexColor,
   renderLocalGradientAndVignette,
   splitStyledTextLines,
-} from "./canvas-effects.mjs?v=0.1.90"
+} from "./canvas-effects.mjs?v=0.1.91"
 import {
   computeCustomStickerRect,
   computeMarketingBadgeRect,
   renderCollageBackground,
   renderCustomSticker,
   renderMarketingBadge,
-} from "./composer-enhancements.mjs?v=0.1.90"
+} from "./composer-enhancements.mjs?v=0.1.91"
 
 export const PROMO_SPEC = Object.freeze({
   width: 1280,
