@@ -12,14 +12,14 @@ import {
   normalizeHexColor,
   renderLocalGradientAndVignette,
   splitStyledTextLines,
-} from "./canvas-effects.mjs?v=0.1.91"
+} from "./canvas-effects.mjs?v=0.1.92"
 import {
   MULTI_SPEC_PRESETS,
   renderCollageBackground,
   renderCustomSticker,
   renderMarketingBadge,
-} from "./composer-enhancements.mjs?v=0.1.91"
-import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.91"
+} from "./composer-enhancements.mjs?v=0.1.92"
+import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.92"
 
 const DEFAULT_SANS_STACK =
   '"Source Han Sans SC", "Source Han Sans CN", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'
@@ -247,6 +247,123 @@ export function createDefaultCoverState(preset = "editorial") {
     applyCoverTemplatePreset(base, "showcase")
   }
   return base
+}
+
+/**
+ * Apply one "✦ 懒人一键填表" parse result onto the cover state.
+ *
+ * Every paste describes ONE product. Product-specific fields that the new copy does not contain
+ * are cleared instead of silently keeping the previous paste's (or the demo template's) ID, selling
+ * points, price, "不含机票 / 4人出行" tags or highlights — those would otherwise be exported as facts
+ * about the wrong product. Brand-level endorsement cards ("13年累计服务30w+家庭" etc.) are kept.
+ *
+ * Returns `cleared`: labels of fields that previously had visible content and were emptied.
+ */
+export function applySmartCopyToCoverState(coverState, parsed) {
+  const c = coverState
+  const src = parsed || {}
+  const price = src.price || {}
+  const hasPrice = Boolean(price.enabled && price.amount)
+  const needsReview = Boolean(price.needsReview)
+  const cleared = []
+  const text = (v) => String(v ?? "").trim()
+
+  if (hasPrice || needsReview) {
+    applyCoverTemplatePreset(c, "showcase")
+  }
+
+  // Snapshot what is currently visible AFTER the preset (the preset may inject demo copy).
+  const before = {
+    productId: text(c.productId?.text),
+    title: text(c.title?.text),
+    dualPill: Boolean(c.dualPill?.enabled && (text(c.dualPill?.leftText) || text(c.dualPill?.rightText))),
+    subtitles: getNonEmptySubtitleTexts(c.subtitles?.rows).length > 0,
+    price: Boolean(c.price?.enabled && text(c.price?.amount)),
+    priceTags: Boolean(c.price?.enabled && (text(c.price?.topTag) || text(c.price?.bottomTag))),
+    highlightItems:
+      c.highlights?.style !== "cards" &&
+      (Array.isArray(c.highlights?.items) ? c.highlights.items : []).some((it) => text(it)),
+  }
+
+  // 1. Product ID
+  c.productId = { ...c.productId, text: text(src.productId) }
+  if (!c.productId.text && before.productId) cleared.push("产品 ID")
+
+  // 2. Title (reset per-char styling: indices belong to the old text)
+  c.title = { ...c.title, text: text(src.title), charColors: [], charScales: [], charDecos: [] }
+  delete c.title.x
+  if (!c.title.text && before.title) cleared.push("大标题")
+
+  // 3. Dual selling-point pill
+  if (src.dualPill?.enabled) {
+    c.dualPill = {
+      ...c.dualPill,
+      enabled: true,
+      leftText: text(src.dualPill.leftText),
+      rightText: text(src.dualPill.rightText),
+    }
+    delete c.dualPill.x
+  } else {
+    c.dualPill = { ...c.dualPill, enabled: false, leftText: "", rightText: "" }
+    if (before.dualPill) cleared.push("卖点胶囊")
+  }
+
+  // 4. Subtitle rows
+  const subs = Array.isArray(src.subtitles) ? src.subtitles.map(text).filter(Boolean).slice(0, 3) : []
+  c.subtitles = {
+    ...c.subtitles,
+    rows: subs.map((t, idx) => ({ text: t, fontSize: idx === 0 ? 48 : 38 })),
+  }
+  delete c.subtitles.x
+  if (!subs.length && before.subtitles) cleared.push("小标题")
+
+  // 5. Price — never guessed, never inherited. Tags only as stated in the copy.
+  const topTag = text(price.topTag)
+  const bottomTag = text(price.bottomTag)
+  if (hasPrice) {
+    c.price = {
+      ...c.price,
+      enabled: true,
+      amount: text(price.amount),
+      unit: text(price.unit) || "元",
+      suffixTop: text(price.suffixTop),
+      suffixBottom: text(price.suffixBottom),
+      topTag,
+      bottomTag,
+    }
+    delete c.price.x
+  } else {
+    // needsReview: keep the block enabled so the consultant fills the amount by hand.
+    // No price at all: keep the consultant's enabled/disabled choice; empty amount renders nothing.
+    c.price = {
+      ...c.price,
+      enabled: needsReview ? true : Boolean(c.price?.enabled),
+      amount: "",
+      suffixTop: "",
+      suffixBottom: "",
+      topTag,
+      bottomTag,
+    }
+    if (!needsReview && before.price) cleared.push("价格")
+  }
+  if (!topTag && !bottomTag && before.priceTags) cleared.push("价格旁标签（如 不含机票 / 4人出行）")
+
+  // 6. Highlights (divider items are product-specific; endorsement cards are brand-level)
+  const hl = Array.isArray(src.highlights) ? src.highlights.map(text).filter(Boolean) : []
+  if (hl.length >= 2) {
+    c.highlights = { ...c.highlights, style: "divider", items: hl.slice(0, 5) }
+    delete c.highlights.x
+  } else if (c.highlights?.style !== "cards") {
+    c.highlights = { ...c.highlights, items: [] }
+    if (before.highlightItems) cleared.push("底部亮点")
+  }
+
+  // 7. Background prompt suggestion
+  if (text(src.suggestedBgPrompt)) {
+    c.bgPrompt = text(src.suggestedBgPrompt)
+  }
+
+  return { cleared, hasPrice, needsReview }
 }
 
 export function applyCoverTemplatePreset(coverState, presetKey) {
@@ -1134,7 +1251,8 @@ export function measureCoverLayers(ctx, coverState, spec = COVER_SPEC) {
       .slice(0, 8)
     const badgeText = coverState.highlights?.badgeEnabled !== false ? String(coverState.highlights?.badgeText || "").trim() : ""
 
-    if (items.length > 0 || badgeText) {
+    // The "特别体验" badge is a header for the items below it; never render it orphaned.
+    if (items.length > 0) {
       const hFontKey = normalizeCoverFontKey(coverState.highlights?.fontFamily)
       const fontFamily = COVER_FONT_FAMILIES[hFontKey]
       const requestedSize = clampCoverHighlightSize(coverState.highlights?.fontSize)

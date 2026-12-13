@@ -1,7 +1,7 @@
-export const CURRENT_CLIENT_VERSION = "0.1.91"
+export const CURRENT_CLIENT_VERSION = "0.1.92"
 
 // Existing active users upgrading from versions before `last_seen_version` was tracked
-// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.91 upgrades).
+// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.92 upgrades).
 export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
 
 /**
@@ -11,6 +11,19 @@ export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
  *   but remains browsable anytime in the Account Menu's "更新日志".
  */
 export const RELEASE_NOTES = Object.freeze([
+  Object.freeze({
+    version: "0.1.92",
+    date: "2026-12-13",
+    notable: false,
+    badge: "填表防串",
+    title: "「一键填表」不再沿用上一条文案的内容",
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "一次粘贴一个产品",
+        text: "新文案里没有的产品 ID、卖点胶囊、价格、「不含机票 / 4人出行」标签和底部亮点会被清空，不再沿用上一条文案或模板示例；状态栏会列出被清空的项目，可 Ctrl+Z 撤回。",
+      }),
+    ]),
+  }),
   Object.freeze({
     version: "0.1.91",
     date: "2026-12-13",

@@ -7,14 +7,14 @@ import {
   normalizeHexColor,
   renderLocalGradientAndVignette,
   splitStyledTextLines,
-} from "./canvas-effects.mjs?v=0.1.91"
+} from "./canvas-effects.mjs?v=0.1.92"
 import {
   computeCustomStickerRect,
   computeMarketingBadgeRect,
   renderCollageBackground,
   renderCustomSticker,
   renderMarketingBadge,
-} from "./composer-enhancements.mjs?v=0.1.91"
+} from "./composer-enhancements.mjs?v=0.1.92"
 
 export const PROMO_SPEC = Object.freeze({
   width: 1280,
@@ -214,6 +214,39 @@ export function createDefaultPromoState() {
       caption: "扫码咨询定制师",
     },
   }
+}
+
+/**
+ * Apply one "✦ 懒人一键填表" parse result onto the promo (1280x720) state.
+ * Title / subtitle not found in the new copy are cleared rather than inherited from the previous
+ * paste. Returns `cleared` labels for the status message.
+ */
+export function applySmartCopyToPromoState(promoState, parsed) {
+  const p = promoState
+  const src = parsed || {}
+  const text = (v) => String(v ?? "").trim()
+  const cleared = []
+  const hadTitle = Boolean(text(p.title?.text))
+  const hadSubtitle = Boolean(text(p.subtitle?.text))
+
+  p.title = { ...p.title, text: text(src.title), charColors: [], charScales: [], charDecos: [] }
+  if (!p.title.text && hadTitle) cleared.push("大标题")
+
+  let subtitle = ""
+  if (text(src.dualPill?.rightText)) {
+    subtitle = [text(src.dualPill.leftText), text(src.dualPill.rightText)].filter(Boolean).join(" · ")
+  } else if (Array.isArray(src.subtitles) && src.subtitles.some((s) => text(s))) {
+    subtitle = src.subtitles.map(text).filter(Boolean).join(" · ").slice(0, 96)
+  } else if (Array.isArray(src.highlights) && src.highlights.some((s) => text(s))) {
+    subtitle = src.highlights.map(text).filter(Boolean).slice(0, 3).join(" · ").slice(0, 96)
+  }
+  p.subtitle = { ...p.subtitle, text: subtitle }
+  if (!subtitle && hadSubtitle) cleared.push("副标题")
+
+  if (text(src.suggestedBgPrompt)) {
+    p.bgPrompt = text(src.suggestedBgPrompt)
+  }
+  return { cleared }
 }
 
 export function computeLogoPlacementRect(position, variantKey = "badge-white") {
