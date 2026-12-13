@@ -209,8 +209,10 @@ def test_app_never_backfills_price_qi_or_per_person() -> None:
     body = app_js[start : app_js.index("function syncCoverToPromoWorkbench")]
     assert 'parsed.price.suffixTop || "起"' not in body
     assert 'parsed.price.suffixBottom || "人"' not in body
-    assert "parsed.price?.needsReview" in body
-    assert 'c.price.amount = ""' in body
+    # Field mapping lives in pure, unit-tested functions (no inline fallbacks to stale values)
+    assert "applySmartCopyToCoverState(state.cover, parsed)" in body
+    assert "applySmartCopyToPromoState(state.promo, parsed)" in body
+    assert "c.dualPill.rightText = parsed.dualPill.rightText || c.dualPill.rightText" not in body
 
     script = """
 import fs from 'node:fs';
@@ -834,3 +836,135 @@ console.log(JSON.stringify({
     assert res["renderedQr"] is not None
     assert "扫码咨询定制师" in res["texts"]
     assert len(res["drawnStickers"]) == 1
+
+
+def test_smart_paste_never_inherits_previous_or_demo_fields() -> None:
+    script = """
+import { parseTravelCopyToFields } from './static/composer-enhancements.mjs';
+import { createDefaultCoverState, applySmartCopyToCoverState } from './static/cover-composer.mjs';
+import { createDefaultPromoState, applySmartCopyToPromoState } from './static/promo-composer.mjs';
+
+const pick = (c) => ({
+  id: c.productId.text,
+  title: c.title.text,
+  pill: { on: c.dualPill.enabled, l: c.dualPill.leftText, r: c.dualPill.rightText },
+  subs: c.subtitles.rows.map((r) => r.text),
+  price: {
+    on: c.price.enabled, amt: c.price.amount, top: c.price.suffixTop, bot: c.price.suffixBottom,
+    tTag: c.price.topTag, bTag: c.price.bottomTag,
+  },
+  hlStyle: c.highlights.style,
+  hl: c.highlights.items,
+});
+
+// 1) Full paste A, then sparse paste B (no ID / pill / price / tags / highlights)
+const ITALY = '【初见意大利10日】ID:232945 4人私家团不含机票31800元起/人 1v1定制｜0鸡肋经典全含'
+  + ' 比萨斜塔+托斯卡纳庄园+五渔村+罗马深度';
+const c = createDefaultCoverState('editorial');
+const a = applySmartCopyToCoverState(c, parseTravelCopyToFields(ITALY));
+const afterA = pick(c);
+// switch to divider so highlight items are visible before paste B
+c.highlights.style = 'divider';
+c.highlights.items = ['比萨斜塔', '托斯卡纳庄园', '五渔村'];
+const b = applySmartCopyToCoverState(c, parseTravelCopyToFields('【京都红叶5日】古寺巡礼 岚山小火车'));
+const afterB = pick(c);
+
+// 2) Paste A, then tiered price C -> amount blank, tags only as stated in C
+const c2 = createDefaultCoverState('editorial');
+applySmartCopyToCoverState(c2, parseTravelCopyToFields(ITALY));
+const r2 = applySmartCopyToCoverState(c2, parseTravelCopyToFields('【瑞士10日】ID:556600 成人31,800元，儿童¥26,800'));
+const afterC = pick(c2);
+
+// 3) Fresh showcase template (demo pill / demo tags / demo price) + minimal copy -> no demo leakage
+const c3 = createDefaultCoverState('showcase');
+const demoBefore = pick(c3);
+const r3 = applySmartCopyToCoverState(c3, parseTravelCopyToFields('【北欧极光8日】ID:778811 29800元/人'));
+const afterDemo = pick(c3);
+
+// 4) Consultant-disabled price block stays disabled when copy has no price
+const c4 = createDefaultCoverState('editorial');
+c4.price.enabled = false;
+applySmartCopyToCoverState(c4, parseTravelCopyToFields('【京都红叶5日】古寺巡礼'));
+
+// 5) Promo: previous subtitle not inherited when new copy has none
+const p = createDefaultPromoState();
+applySmartCopyToPromoState(p, parseTravelCopyToFields('【初见意大利10日】1v1定制｜0鸡肋经典全含 比萨斜塔+五渔村'));
+const promoA = { t: p.title.text, s: p.subtitle.text };
+const pr = applySmartCopyToPromoState(p, { title: '京都红叶5日', subtitles: [], highlights: [], dualPill: {} });
+const promoB = { t: p.title.text, s: p.subtitle.text };
+
+console.log(JSON.stringify({
+  afterA, aCleared: a.cleared, afterB, bCleared: b.cleared,
+  afterC, cCleared: r2.cleared, cReview: r2.needsReview,
+  demoBefore, afterDemo, demoCleared: r3.cleared,
+  c4PriceOn: c4.price.enabled, c4Amt: c4.price.amount,
+  promoA, promoB, promoCleared: pr.cleared,
+}));
+"""
+    res = _run_node_json(script)
+
+    a = res["afterA"]
+    assert a["id"] == "232945" and a["title"] == "初见意大利10日"
+    assert a["pill"] == {"on": True, "l": "1v1定制", "r": "0鸡肋经典全含"}
+    assert a["price"] == {
+        "on": True, "amt": "31800", "top": "起", "bot": "人", "tTag": "不含机票", "bTag": "4人出行",
+    }
+
+    b = res["afterB"]
+    assert b["title"] == "京都红叶5日"
+    assert b["id"] == ""
+    assert b["pill"] == {"on": False, "l": "", "r": ""}
+    assert b["price"]["amt"] == "" and b["price"]["top"] == "" and b["price"]["bot"] == ""
+    assert b["price"]["tTag"] == "" and b["price"]["bTag"] == ""
+    assert b["hlStyle"] == "divider" and b["hl"] == []
+    assert all("意大利" not in s and "鸡肋" not in s for s in b["subs"])
+    for label in ("产品 ID", "卖点胶囊", "价格", "价格旁标签（如 不含机票 / 4人出行）", "底部亮点"):
+        assert label in res["bCleared"], label
+
+    c = res["afterC"]
+    assert res["cReview"] is True
+    assert c["id"] == "556600"
+    assert c["price"]["on"] is True and c["price"]["amt"] == ""
+    assert c["price"]["tTag"] == "" and c["price"]["bTag"] == ""
+    assert c["pill"]["on"] is False
+    assert "价格" not in res["cCleared"]  # review path explains itself; not reported as "cleared"
+
+    demo_before, demo = res["demoBefore"], res["afterDemo"]
+    assert demo_before["pill"]["on"] is True and demo_before["price"]["tTag"] == "不含机票"
+    assert demo["price"] == {"on": True, "amt": "29800", "top": "", "bot": "人", "tTag": "", "bTag": ""}
+    assert demo["pill"] == {"on": False, "l": "", "r": ""}
+    assert all("意大利" not in s for s in demo["subs"])
+    assert demo["id"] == "778811" and demo["title"] == "北欧极光8日"
+    assert demo["hlStyle"] == "cards"  # brand endorsement cards are kept on purpose
+
+    assert res["c4PriceOn"] is False and res["c4Amt"] == ""
+
+    assert res["promoA"]["t"] == "初见意大利10日" and "0鸡肋经典全含" in res["promoA"]["s"]
+    assert res["promoB"] == {"t": "京都红叶5日", "s": ""}
+    assert res["promoCleared"] == ["副标题"]
+
+
+def test_divider_highlights_badge_never_renders_orphaned() -> None:
+    script = """
+import { createDefaultCoverState, measureCoverLayers } from './static/cover-composer.mjs';
+const ctx = new Proxy({}, {
+  get(target, key) {
+    if (key === 'measureText') return (t) => ({ width: Array.from(String(t || '')).length * 30 });
+    if (key in target) return target[key];
+    return () => {};
+  },
+  set(target, key, value) { target[key] = value; return true; },
+});
+const s = createDefaultCoverState('editorial');
+s.highlights.style = 'divider';
+s.highlights.badgeEnabled = true;
+s.highlights.badgeText = '特别体验';
+s.highlights.items = ['', '  '];
+const empty = measureCoverLayers(ctx, s).highlights;
+s.highlights.items = ['古寺巡礼', '岚山小火车'];
+const filled = measureCoverLayers(ctx, s).highlights;
+console.log(JSON.stringify({ empty, filledOk: Boolean(filled && filled.width > 0) }));
+"""
+    res = _run_node_json(script)
+    assert res["empty"] is None
+    assert res["filledOk"] is True

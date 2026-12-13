@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.91"
+} from "./logo-placement.mjs?v=0.1.92"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.91"
+} from "./brand-designer.mjs?v=0.1.92"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.91"
+} from "./responses-settings.mjs?v=0.1.92"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.91"
+} from "./url-safety.mjs?v=0.1.92"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.91"
+} from "./simple-preview.mjs?v=0.1.92"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.91"
+} from "./admin-console.mjs?v=0.1.92"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,7 +48,7 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.91"
+} from "./global-templates.mjs?v=0.1.92"
 import {
   CHAR_DECO_PRESETS,
   CHAR_SCALE_PRESETS,
@@ -72,7 +72,7 @@ import {
   reconcileCharColorsOnTextEdit,
   toCodePointChars,
   utf16SelectionToCodePointIndices,
-} from "./canvas-effects.mjs?v=0.1.91"
+} from "./canvas-effects.mjs?v=0.1.92"
 import {
   COLLAGE_LAYOUTS,
   MARKETING_BADGES,
@@ -86,12 +86,13 @@ import {
   createComposerHistoryStack,
   parseTravelCopyToFields,
   scanTravelCompliance,
-} from "./composer-enhancements.mjs?v=0.1.91"
+} from "./composer-enhancements.mjs?v=0.1.92"
 import {
   PROMO_BG_ZOOM,
   PROMO_FONT_FAMILIES,
   PROMO_LOGO_VARIANTS,
   PROMO_SPEC,
+  applySmartCopyToPromoState,
   clampBgZoom,
   clampBoxToSafeArea,
   clampCtaFontSize,
@@ -108,12 +109,13 @@ import {
   measurePromoLayers,
   normalizePromoFontKey,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.91"
+} from "./promo-composer.mjs?v=0.1.92"
 import {
   COVER_BG_ZOOM,
   COVER_FONT_FAMILIES,
   COVER_SPEC,
   applyCoverTemplatePreset,
+  applySmartCopyToCoverState,
   clampCoverBgZoom,
   clampCoverBoxToSafeArea,
   clampCoverHighlightSize,
@@ -133,14 +135,14 @@ import {
   normalizeCoverFontKey,
   renderCoverCanvas,
   resolveCoverHighlightsColor,
-} from "./cover-composer.mjs?v=0.1.91"
+} from "./cover-composer.mjs?v=0.1.92"
 import {
   CURRENT_CLIENT_VERSION,
   RELEASE_NOTES,
   detectNewerServerVersion,
   normalizeVersion,
   resolveUnreadReleasePlan,
-} from "./release-notes.mjs?v=0.1.91"
+} from "./release-notes.mjs?v=0.1.92"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -9307,65 +9309,16 @@ function applySmartTravelCopyToComposer(kind) {
   setError("")
 
   if (kind === "cover") {
-    const c = state.cover
-    if ((parsed.price?.enabled && parsed.price.amount) || parsed.price?.needsReview) {
-      applyCoverTemplatePreset(c, "showcase")
-    }
-    if (parsed.productId) {
-      c.productId.text = parsed.productId
-    }
-    if (parsed.title) {
-      c.title.text = parsed.title
-      c.title.charColors = []
-      c.title.charScales = []
-      c.title.charDecos = []
-      delete c.title.x
-    }
-    if (parsed.dualPill?.enabled) {
-      c.dualPill.enabled = true
-      c.dualPill.leftText = parsed.dualPill.leftText || "1v1定制"
-      c.dualPill.rightText = parsed.dualPill.rightText || c.dualPill.rightText
-      delete c.dualPill.x
-    }
-    if (Array.isArray(parsed.subtitles) && parsed.subtitles.length > 0) {
-      c.subtitles.rows = parsed.subtitles.slice(0, 3).map((t, idx) => ({
-        text: t,
-        fontSize: idx === 0 ? 48 : 38,
-      }))
-      delete c.subtitles.x
-    }
-    if (parsed.price?.enabled && parsed.price.amount) {
-      c.price.enabled = true
-      c.price.amount = parsed.price.amount
-      c.price.unit = parsed.price.unit || "元"
-      // Never invent "起" / "/人": only show what the pasted copy actually states.
-      c.price.suffixTop = parsed.price.suffixTop || ""
-      c.price.suffixBottom = parsed.price.suffixBottom || ""
-      if (parsed.price.topTag) c.price.topTag = parsed.price.topTag
-      if (parsed.price.bottomTag) c.price.bottomTag = parsed.price.bottomTag
-      delete c.price.x
-    } else if (parsed.price?.needsReview) {
-      // Multiple tiers / non-headline fee / unclear billing unit: leave the amount blank for the
-      // consultant instead of guessing, and drop any stale amount so it can't leak into the export.
-      c.price.enabled = true
-      c.price.amount = ""
-      c.price.suffixTop = ""
-      c.price.suffixBottom = ""
-      if (parsed.price.topTag) c.price.topTag = parsed.price.topTag
-      if (parsed.price.bottomTag) c.price.bottomTag = parsed.price.bottomTag
-    }
-    if (Array.isArray(parsed.highlights) && parsed.highlights.length >= 2) {
-      c.highlights.style = "divider"
-      c.highlights.items = parsed.highlights.slice(0, 5)
-      delete c.highlights.x
-    }
-    if (parsed.suggestedBgPrompt) {
-      c.bgPrompt = parsed.suggestedBgPrompt
-    }
+    // One paste = one product: fields missing from the new copy are cleared, never inherited
+    // from the previous paste or the demo template (see applySmartCopyToCoverState).
+    const { cleared, needsReview } = applySmartCopyToCoverState(state.cover, parsed)
+    const clearedNote = cleared.length
+      ? `；原文未包含${cleared.join("、")}，已清空上一条内容（可 Ctrl+Z 撤回）`
+      : ""
     state.coverCharSel.indices.clear()
     syncCoverControlsFromState({ rebuildLists: true })
     redrawCoverStage()
-    if (parsed.price?.needsReview) {
+    if (needsReview) {
       const reasonText = {
         "multi-amount": "文案中有多个价格",
         "secondary-label": "价格属于儿童价 / 单房差 / 定金等附加项",
@@ -9378,7 +9331,7 @@ function applySmartTravelCopyToComposer(kind) {
         .join(" / ")
       flashCoverCanvasHud("⚠ 价格已留空，请手动确认")
       setStatusMessage(
-        `已填入标题、产品 ID、卖点与亮点；${reasonText}${amounts ? `（识别到 ${amounts}）` : ""}，为避免错价已将价格留空，请对照原文手动填写金额与「起/人」。`,
+        `已填入识别到的标题、卖点等信息；${reasonText}${amounts ? `（识别到 ${amounts}）` : ""}，为避免错价已将价格留空，请对照原文手动填写金额与「起/人」${clearedNote}。`,
       )
       refs.coverPriceAmountInput?.focus()
       scheduleWorkspacePersist()
@@ -9386,36 +9339,27 @@ function applySmartTravelCopyToComposer(kind) {
     }
     flashCoverCanvasHud(`✦ 已智能拆解填入 ${parsed.matchedFieldsCount || 4} 组信息`)
     setStatusMessage(
-      parsed.price?.enabled
-        ? "已从粘贴文案自动拆解并填入标题、产品 ID、卖点、价格与亮点，导出前请再核对一遍价格！"
-        : "已从粘贴文案自动拆解并填入标题、产品 ID、卖点与亮点！",
+      (cleared.length
+        ? "已从粘贴文案填入识别到的信息"
+        : parsed.price?.enabled
+          ? "已从粘贴文案自动拆解并填入标题、产品 ID、卖点、价格与亮点"
+          : "已从粘贴文案自动拆解并填入标题、产品 ID、卖点与亮点") +
+        `${clearedNote}${parsed.price?.enabled ? "，导出前请再核对一遍价格" : ""}！`,
     )
     scheduleWorkspacePersist()
     return
   }
 
-  const p = state.promo
-  if (parsed.title) {
-    p.title.text = parsed.title
-    p.title.charColors = []
-    p.title.charScales = []
-    p.title.charDecos = []
-  }
-  if (parsed.dualPill?.rightText) {
-    p.subtitle.text = [parsed.dualPill.leftText, parsed.dualPill.rightText].filter(Boolean).join(" · ")
-  } else if (Array.isArray(parsed.subtitles) && parsed.subtitles.length > 0) {
-    p.subtitle.text = parsed.subtitles.join(" · ").slice(0, 96)
-  } else if (Array.isArray(parsed.highlights) && parsed.highlights.length > 0) {
-    p.subtitle.text = parsed.highlights.slice(0, 3).join(" · ").slice(0, 96)
-  }
-  if (parsed.suggestedBgPrompt) {
-    p.bgPrompt = parsed.suggestedBgPrompt
-  }
+  const { cleared: promoCleared } = applySmartCopyToPromoState(state.promo, parsed)
   state.promoCharSel.indices.clear()
   syncPromoControlsFromState()
   redrawPromoStage()
   flashPromoCanvasHud("✦ 已自动提炼标题与卖点")
-  setStatusMessage("已从粘贴文案自动提炼推广图标题、卖点副标题与画面提示词！")
+  setStatusMessage(
+    `已从粘贴文案自动提炼推广图标题、卖点副标题与画面提示词${
+      promoCleared.length ? `；原文未包含${promoCleared.join("、")}，已清空上一条内容（可 Ctrl+Z 撤回）` : ""
+    }！`,
+  )
   scheduleWorkspacePersist()
 }
 
