@@ -1,6 +1,6 @@
 services:
   picgen:
-    image: minorli/picgen:0.1.90
+    image: minorli/picgen:0.1.91
     build:
       context: .
     ports:

@@ -1,7 +1,7 @@
-export const CURRENT_CLIENT_VERSION = "0.1.90"
+export const CURRENT_CLIENT_VERSION = "0.1.91"
 
 // Existing active users upgrading from versions before `last_seen_version` was tracked
-// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.90 upgrades).
+// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.91 upgrades).
 export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
 
 /**
@@ -11,6 +11,23 @@ export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
  *   but remains browsable anytime in the Account Menu's "更新日志".
  */
 export const RELEASE_NOTES = Object.freeze([
+  Object.freeze({
+    version: "0.1.91",
+    date: "2026-12-13",
+    notable: false,
+    badge: "价格防错",
+    title: "封面「一键填表」不再猜价格",
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "多档价留空",
+        text: "文案里同时有成人/儿童价、团费+单房差、原价/现价，或按「/团」等非按人计价、未写明计价单位时，价格会留空并列出识别到的金额，请顾问对照原文手动填写；标题、ID、卖点与亮点仍自动填入。",
+      }),
+      Object.freeze({
+        tag: "不再补「起」",
+        text: "原文没写「起」就不显示「起」，计价单位只按原文填写，不再默认补成「/人」。",
+      }),
+    ]),
+  }),
   Object.freeze({
     version: "0.1.90",
     date: "2026-12-09",

@@ -85,6 +85,9 @@ console.log(JSON.stringify({
         "suffixBottom": "人",
         "topTag": "不含机票",
         "bottomTag": "4人出行",
+        "needsReview": False,
+        "reviewReason": "",
+        "detectedAmounts": ["31800"],
     }
     assert italy["dualPill"] == {
         "enabled": True,
@@ -118,9 +121,117 @@ console.log(JSON.stringify({
     assert iceland["price"]["bottomTag"] == "6人出行"
     assert iceland["highlights"] == ["冰川徒步", "蓝冰洞探秘", "杰古沙龙冰河湖", "黑沙滩极光"]
 
-    assert res["wanShort"]["price"]["amount"] == "29800"
+    # "2.98万起" states no billing unit (/人?/团?) -> left blank for the consultant, never guessed as "/人"
+    assert res["wanShort"]["price"]["enabled"] is False
+    assert res["wanShort"]["price"]["amount"] == ""
+    assert res["wanShort"]["price"]["needsReview"] is True
+    assert res["wanShort"]["price"]["reviewReason"] == "missing-unit"
+    assert res["wanShort"]["price"]["detectedAmounts"] == ["29800"]
+    assert res["wanShort"]["title"] == "南法庄园9日"
     assert res["emptyParsed"]["matchedFieldsCount"] == 0
     assert res["emptyParsed"]["price"]["enabled"] is False
+    assert res["emptyParsed"]["price"]["needsReview"] is False
+
+
+def test_smart_copy_price_never_guesses_tier_unit_or_qi() -> None:
+    script = """
+import { parseTravelCopyToFields } from './static/composer-enhancements.mjs';
+const cases = {
+  adultChildYen: '【瑞士10日】ID:232945 成人 ¥31,800、儿童 ¥26,800 1v1定制',
+  adultChildMixed: '【瑞士10日】ID:232945 成人31,800元，儿童¥26,800 1v1定制',
+  adultChildColon: '【瑞士10日】ID:232945 成人价：31800元/人；儿童价：¥26800/人',
+  feeSingleSupp: '【冰岛8日】ID:100654 团费 ¥3,980 单房差 ¥1,200 4人成团',
+  feeSuppBareNumber: '【冰岛8日】ID:100654 团费3980元，单房差1200',
+  perGroup: '【北海道6日】ID:888001 ¥4,980/团 私家小团',
+  perGroupWord: '【北海道6日】ID:888001 包团价4980元/团',
+  wasNow: '【京都5日】ID:556677 原价¥12,800 现价¥9,800/人起',
+  childOnly: '【京都5日】ID:556677 儿童价¥6,800/人',
+  noQi: '【初见意大利10日】ID:232945 31800元/人 1v1定制',
+  withQi: '【初见意大利10日】ID:232945 31800元起/人 1v1定制',
+  perCapita: '【大理4日】ID:778899 人均 ¥5,980 私家小团',
+  repeatedSame: '【瑞士10日】31800元/人 ID:232945 早鸟价同为31800元/人起',
+  perNight: '【马代5晚】ID:445566 水屋¥6,800/晚',
+};
+const out = {};
+for (const [k, t] of Object.entries(cases)) {
+  const r = parseTravelCopyToFields(t);
+  out[k] = { price: r.price, productId: r.productId, title: r.title };
+}
+console.log(JSON.stringify(out));
+"""
+    res = _run_node_json(script)
+
+    def blank(key: str, reason: str, amounts: list[str]) -> None:
+        p = res[key]["price"]
+        assert p["enabled"] is False, key
+        assert p["amount"] == "", key
+        assert p["suffixTop"] == "" and p["suffixBottom"] == "", key
+        assert p["needsReview"] is True, key
+        assert p["reviewReason"] == reason, key
+        assert p["detectedAmounts"] == amounts, key
+
+    # Multi-tier / fee + supplement / was-now -> blank, every detected amount reported
+    blank("adultChildYen", "multi-amount", ["31800", "26800"])
+    blank("adultChildMixed", "multi-amount", ["31800", "26800"])
+    blank("adultChildColon", "multi-amount", ["31800", "26800"])
+    blank("feeSingleSupp", "multi-amount", ["3980", "1200"])
+    blank("feeSuppBareNumber", "multi-amount", ["3980", "1200"])
+    blank("wasNow", "multi-amount", ["12800", "9800"])
+    # Lone child / supplement price is not a headline "from" price
+    blank("childOnly", "secondary-label", ["6800"])
+    # "/团" is a real but non-per-person basis -> never rewritten to "/人"
+    blank("perGroup", "unclear-unit", ["4980"])
+    blank("perGroupWord", "unclear-unit", ["4980"])
+
+    # Other fields still auto-fill when price is left blank
+    assert res["adultChildYen"]["productId"] == "232945"
+    assert res["adultChildYen"]["title"] == "瑞士10日"
+    assert res["feeSingleSupp"]["productId"] == "100654"
+    assert res["perGroup"]["productId"] == "888001"
+
+    # Unambiguous prices fill exactly what the copy says; "起" only when written
+    no_qi = res["noQi"]["price"]
+    assert (no_qi["enabled"], no_qi["amount"], no_qi["suffixTop"], no_qi["suffixBottom"]) == (True, "31800", "", "人")
+    assert no_qi["needsReview"] is False
+    with_qi = res["withQi"]["price"]
+    assert (with_qi["amount"], with_qi["suffixTop"], with_qi["suffixBottom"]) == ("31800", "起", "人")
+    per_capita = res["perCapita"]["price"]
+    assert (per_capita["amount"], per_capita["suffixTop"], per_capita["suffixBottom"]) == ("5980", "", "人")
+    repeated = res["repeatedSame"]["price"]
+    assert (repeated["enabled"], repeated["amount"], repeated["suffixBottom"]) == (True, "31800", "人")
+    per_night = res["perNight"]["price"]
+    assert (per_night["amount"], per_night["suffixTop"], per_night["suffixBottom"]) == ("6800", "", "晚")
+
+
+def test_app_never_backfills_price_qi_or_per_person() -> None:
+    app_js = (ROOT_DIR / "static" / "app.js").read_text(encoding="utf-8")
+    start = app_js.index("function applySmartTravelCopyToComposer")
+    body = app_js[start : app_js.index("function syncCoverToPromoWorkbench")]
+    assert 'parsed.price.suffixTop || "起"' not in body
+    assert 'parsed.price.suffixBottom || "人"' not in body
+    assert "parsed.price?.needsReview" in body
+    assert 'c.price.amount = ""' in body
+
+    script = """
+import fs from 'node:fs';
+const src = fs.readFileSync('./static/app.js', 'utf8');
+const start = src.indexOf('function parsePriceSuffixPair');
+const end = src.indexOf('\\n}\\n', start) + 3;
+const parsePriceSuffixPair = new Function(src.slice(start, end) + '; return parsePriceSuffixPair;')();
+console.log(JSON.stringify({
+  qiPerson: parsePriceSuffixPair('起/人'),
+  personOnly: parsePriceSuffixPair('/人'),
+  qiOnly: parsePriceSuffixPair('起'),
+  spaced: parsePriceSuffixPair('起 人'),
+  empty: parsePriceSuffixPair(''),
+}));
+"""
+    res = _run_node_json(script)
+    assert res["qiPerson"] == {"top": "起", "bottom": "人"}
+    assert res["personOnly"] == {"top": "", "bottom": "人"}
+    assert res["qiOnly"] == {"top": "起", "bottom": ""}
+    assert res["spaced"] == {"top": "起", "bottom": "人"}
+    assert res["empty"] == {"top": "", "bottom": ""}
 
 
 def test_travel_compliance_restricted_destinations_parity_and_ad_law_replacements() -> None:
