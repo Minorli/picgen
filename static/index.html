@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PicGen Console</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23009568'/%3E%3Cpath d='M32 13l16 9v20l-16 9-16-9V22l16-9z' fill='%23ecfdf5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23009568'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=0.1.92">
+    <link rel="stylesheet" href="styles.css?v=0.1.93">
   </head>
   <body class="auth-gate">
     <div id="authOverlay" class="auth-page" aria-hidden="false">
@@ -117,7 +117,7 @@
               <button id="openReleaseNotesButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-history"></use></svg>
                 <span>更新日志</span>
-                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.92</span>
+                <span id="accountReleaseVersionBadge" class="account-version-pill">v0.1.93</span>
               </button>
               <button id="bugReportButton" class="account-menu-item" type="button" role="menuitem">
                 <svg class="ux-icon" aria-hidden="true"><use href="icons.svg#icon-exclamation-circle"></use></svg>
@@ -1281,31 +1281,42 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
 
               <section class="promo-layer-card">
                 <div class="promo-card-header">
-                  <strong>⑥ 高定营销角标 / 朱砂印章与企微二维码（选填）</strong>
+                  <strong>⑥ 高定企业角标 / 朱砂印章与企微二维码（选填）</strong>
                   <span class="promo-safe-tag">可拖放</span>
                 </div>
-                <div class="promo-grid-2">
-                  <label>
-                    <span>官方矢量角标 / 东方闲章</span>
-                    <select id="coverMarketingBadgeSelect">
-                      <option value="none" selected>不显示角标</option>
-                      <option value="private-group">私家小团 · 2人成行</option>
-                      <option value="all-inclusive">一价全包 · 0自费</option>
-                      <option value="early-bird">早鸟立减 · 限时特惠</option>
-                      <option value="visa-free">免签直飞 · 说走就走</option>
-                      <option value="cinnabar-seal">东方朱砂印章「秘境私享」</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span>角标位置 / 自定义字</span>
-                    <div class="promo-inline-selects">
+                <label>
+                  <span>企业矢量角标 / 东方闲章</span>
+                  <select id="coverMarketingBadgeSelect">
+                    <option value="none" selected>不显示角标</option>
+                    <option value="custom">自定义企业角标内容</option>
+                    <option value="private-group">私家小团 · 2人成行</option>
+                    <option value="all-inclusive">一价全包 · 0自费</option>
+                    <option value="early-bird">早鸟立减 · 限时特惠</option>
+                    <option value="visa-free">免签直飞 · 说走就走</option>
+                    <option value="cinnabar-seal">东方朱砂印章「秘境私享」</option>
+                  </select>
+                </label>
+                <div id="coverMarketingBadgeFields" class="cover-dual-pill-fields hidden">
+                  <div class="promo-grid-2">
+                    <label>
+                      <span>角标位置</span>
                       <select id="coverMarketingBadgePosSelect" aria-label="封面角标位置">
                         <option value="top-right" selected>右上</option>
                         <option value="top-left">左上</option>
                         <option value="bottom-right">右下</option>
                         <option value="bottom-left">左下</option>
                       </select>
-                      <input id="coverMarketingBadgeTextInput" type="text" maxlength="16" placeholder="选填改字">
+                    </label>
+                    <label>
+                      <span>自定义角标内容</span>
+                      <input id="coverMarketingBadgeTextInput" type="text" maxlength="20" placeholder="输入自定义角标文案">
+                    </label>
+                  </div>
+                  <label id="coverMarketingBadgeSizeField">
+                    <span>角标字号 (18px – 56px)</span>
+                    <div class="promo-num-pair">
+                      <input id="coverMarketingBadgeSizeRange" type="range" min="18" max="56" step="1" value="28" aria-label="封面角标字号滑杆">
+                      <input id="coverMarketingBadgeSizeNumber" type="number" min="18" max="56" step="1" value="28" aria-label="封面角标字号">
                     </div>
                   </label>
                 </div>
@@ -1734,30 +1745,41 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
 
               <section class="promo-layer-card">
                 <div class="promo-card-header">
-                  <strong>⑤ 高定营销角标 / 朱砂印章与企微二维码（选填）</strong>
+                  <strong>⑤ 高定企业角标 / 朱砂印章与企微二维码（选填）</strong>
                   <span class="promo-safe-tag">可拖放</span>
                 </div>
-                <div class="promo-grid-2">
-                  <label>
-                    <span>官方矢量角标 / 东方闲章</span>
-                    <select id="promoMarketingBadgeSelect">
-                      <option value="none" selected>不显示角标</option>
-                      <option value="private-group">私家小团 · 2人成行</option>
-                      <option value="all-inclusive">一价全包 · 0自费</option>
-                      <option value="early-bird">早鸟立减 · 限时特惠</option>
-                      <option value="visa-free">免签直飞 · 说走就走</option>
-                      <option value="cinnabar-seal">东方朱砂印章「秘境私享」</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span>角标位置 / 自定义字</span>
-                    <div class="promo-inline-selects">
+                <label>
+                  <span>企业矢量角标 / 东方闲章</span>
+                  <select id="promoMarketingBadgeSelect">
+                    <option value="none" selected>不显示角标</option>
+                    <option value="custom">自定义企业角标内容</option>
+                    <option value="private-group">私家小团 · 2人成行</option>
+                    <option value="all-inclusive">一价全包 · 0自费</option>
+                    <option value="early-bird">早鸟立减 · 限时特惠</option>
+                    <option value="visa-free">免签直飞 · 说走就走</option>
+                    <option value="cinnabar-seal">东方朱砂印章「秘境私享」</option>
+                  </select>
+                </label>
+                <div id="promoMarketingBadgeFields" class="cover-dual-pill-fields hidden">
+                  <div class="promo-grid-2">
+                    <label>
+                      <span>角标位置</span>
                       <select id="promoMarketingBadgePosSelect" aria-label="推广图角标位置">
                         <option value="top-right" selected>右上</option>
                         <option value="top-left">左上</option>
                         <option value="bottom-right">右下</option>
                       </select>
-                      <input id="promoMarketingBadgeTextInput" type="text" maxlength="16" placeholder="选填改字">
+                    </label>
+                    <label>
+                      <span>自定义角标内容</span>
+                      <input id="promoMarketingBadgeTextInput" type="text" maxlength="20" placeholder="输入自定义角标文案">
+                    </label>
+                  </div>
+                  <label id="promoMarketingBadgeSizeField">
+                    <span>角标字号 (18px – 56px)</span>
+                    <div class="promo-num-pair">
+                      <input id="promoMarketingBadgeSizeRange" type="range" min="18" max="56" step="1" value="26" aria-label="推广图角标字号滑杆">
+                      <input id="promoMarketingBadgeSizeNumber" type="number" min="18" max="56" step="1" value="26" aria-label="推广图角标字号">
                     </div>
                   </label>
                 </div>
@@ -2574,7 +2596,7 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
           <div>
             <div class="release-notes-eyebrow-row">
               <span id="releaseNotesKicker" class="release-notes-kicker">新版本已就绪</span>
-              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.92</span>
+              <span id="releaseNotesVersionChip" class="release-notes-version-chip">v0.1.93</span>
             </div>
             <h2 id="releaseNotesTitle">本次更新亮点</h2>
             <p id="releaseNotesSubtitle" class="helper-text">仅在上线实用新功能时提醒一次，随时可在右上角账号菜单回看。</p>
@@ -2832,6 +2854,6 @@ D6：爱丁堡 → 苏格兰高地 → 天空岛；交通：高地越野包车�
       <span id="toastMessageText"></span>
     </div>
 
-    <script src="app.js?v=0.1.92" type="module"></script>
+    <script src="app.js?v=0.1.93" type="module"></script>
   </body>
 </html>

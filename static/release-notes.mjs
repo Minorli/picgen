@@ -1,7 +1,7 @@
-export const CURRENT_CLIENT_VERSION = "0.1.92"
+export const CURRENT_CLIENT_VERSION = "0.1.93"
 
 // Existing active users upgrading from versions before `last_seen_version` was tracked
-// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.92 upgrades).
+// receive a single consolidated summary starting after 0.1.85 (i.e. the 0.1.86–0.1.93 upgrades).
 export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
 
 /**
@@ -11,6 +11,23 @@ export const LEGACY_EXISTING_USER_BASELINE = "0.1.85"
  *   but remains browsable anytime in the Account Menu's "更新日志".
  */
 export const RELEASE_NOTES = Object.freeze([
+  Object.freeze({
+    version: "0.1.93",
+    date: "2026-12-22",
+    notable: false,
+    badge: "角标精调",
+    title: "推广图 & 封面图「高定企业角标」支持自定义项展开与字号自由调节",
+    highlights: Object.freeze([
+      Object.freeze({
+        tag: "按需展开与自定义项",
+        text: "角标下拉新增「自定义企业角标内容」选项；选择「不显示角标」时自动收起位置、文案与字号设置，界面更清爽。",
+      }),
+      Object.freeze({
+        tag: "字号 18–56px 精调",
+        text: "支持滑杆与数字框同步调节角标字号（18px–56px），并结合画布安全区自动缩放防越界，朱砂印章同步联动外框尺寸。",
+      }),
+    ]),
+  }),
   Object.freeze({
     version: "0.1.92",
     date: "2026-12-13",

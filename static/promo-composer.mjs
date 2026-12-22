@@ -7,14 +7,14 @@ import {
   normalizeHexColor,
   renderLocalGradientAndVignette,
   splitStyledTextLines,
-} from "./canvas-effects.mjs?v=0.1.92"
+} from "./canvas-effects.mjs?v=0.1.93"
 import {
   computeCustomStickerRect,
   computeMarketingBadgeRect,
   renderCollageBackground,
   renderCustomSticker,
   renderMarketingBadge,
-} from "./composer-enhancements.mjs?v=0.1.92"
+} from "./composer-enhancements.mjs?v=0.1.93"
 
 export const PROMO_SPEC = Object.freeze({
   width: 1280,
@@ -205,6 +205,7 @@ export function createDefaultPromoState() {
       position: "top-right",
       customText: "",
       scale: 1,
+      fontSize: null,
     },
     sticker: {
       enabled: false,

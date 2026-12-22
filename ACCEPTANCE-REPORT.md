@@ -626,3 +626,9 @@
 
 - **问题与修复**：旧逻辑只覆盖新文案中识别到的字段，连续粘贴时上一段的产品 ID、卖点胶囊、价格、「不含机票 / 4人出行」标签与底部亮点会残留到新封面；使用「爆款商城款」模板时原文没写的示例标签与示例卖点也会进入成品。新增纯函数 `applySmartCopyToCoverState` / `applySmartCopyToPromoState`：新文案未包含的产品相关字段一律清空，状态栏列出被清空项目并可 `Ctrl+Z` 一步撤回；品牌背书卡片保留，顾问手动关闭的价格块不被重新打开；亮点条目为空时不再单独渲染「特别体验」标题胶囊。
 - **验证**：全量 Pytest（新增连续粘贴 / 模板示例残留 / 多档价后标签 / 价格块开关 / 推广图副标题 / 孤立标题胶囊 6 类断言）、Ruff、Mypy、13 模块 `node --check`；真实 Chrome `1440×900` 与 `375×812` 验证完整文案 → 简短文案后画布图层与输入框无任何上一条内容、撤销一步恢复、爆款商城款模板无示例标签、推广图副标题不沿用。
+
+
+## 0.1.93 推广图与封面图「高定企业角标」自定义项展开与字号调节（2026-12-22）
+
+- **优化内容**：推广图第 ⑤ 节与封面图第 ⑥ 节统一为「高定企业角标」，下拉新增「自定义企业角标内容」(`custom`) 选项并支持最多 20 字自定义文案；选「不显示角标」时渐进式收起位置、文案与字号控件；新增 `18px–56px` 滑杆/数字框字号调节并结合安全区自动收缩防越界（朱砂印章联动边长）；`createDefaultCoverState()` 补齐 `badge.fontSize: null`，推广图 `dataset.promoBoxes` 补充 `badge` 诊断输出。
+- **验证**：已通过 `uv run ruff check .`、`uv run mypy src`（28 源文件）、全量 `static/*.js` 与 `static/*.mjs` `node --check`、`uv lock --check`、`git diff --check`，以及 `pytest` 目标套件（`test_composer_enhancements.py`、`test_promo.py`、`test_cover.py`、`test_release_notes.py`、`test_static_assets.py`、`test_frontend_lifecycle.py`）135 passed。

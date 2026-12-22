@@ -808,6 +808,7 @@ console.log(JSON.stringify({
         "early-bird",
         "visa-free",
         "cinnabar-seal",
+        "custom",
     ]
     assert res["cinnabarBg"] == "#A62B2B"
     assert res["noneRect"] is None
@@ -968,3 +969,177 @@ console.log(JSON.stringify({ empty, filledOk: Boolean(filled && filled.width > 0
     res = _run_node_json(script)
     assert res["empty"] is None
     assert res["filledOk"] is True
+
+
+def test_marketing_badge_custom_preset_and_adjustable_font_size() -> None:
+    script = """
+import {
+  BADGE_FONT_SIZE,
+  MARKETING_BADGES,
+  clampBadgeFontSize,
+  computeMarketingBadgeRect,
+  convertCoverToPromoState,
+  convertPromoToCoverState,
+  renderMarketingBadge,
+} from './static/composer-enhancements.mjs';
+import { createDefaultCoverState } from './static/cover-composer.mjs';
+import { createDefaultPromoState } from './static/promo-composer.mjs';
+
+const coverSafe = { x0: 48, y0: 48, x1: 1152, y1: 1552, width: 1104, height: 1504 };
+const promoSafe = { x0: 48, y0: 40, x1: 1232, y1: 680, width: 1184, height: 640 };
+
+const clampChecks = {
+  low: clampBadgeFontSize(10),
+  mid: clampBadgeFontSize(34),
+  high: clampBadgeFontSize(99),
+  nullVal: clampBadgeFontSize(null),
+  undefVal: clampBadgeFontSize(undefined),
+  emptyStr: clampBadgeFontSize(''),
+};
+
+const customDefault = computeMarketingBadgeRect(1200, 1600, coverSafe, {
+  key: 'custom',
+  position: 'top-right',
+});
+const customOverride = computeMarketingBadgeRect(1200, 1600, coverSafe, {
+  key: 'custom',
+  position: 'top-right',
+  customText: '周年庆典 · 专属高定',
+});
+
+const smallRect = computeMarketingBadgeRect(1200, 1600, coverSafe, {
+  key: 'custom',
+  position: 'top-right',
+  fontSize: 18,
+});
+const largeRect = computeMarketingBadgeRect(1200, 1600, coverSafe, {
+  key: 'custom',
+  position: 'top-right',
+  fontSize: 42,
+});
+
+const recordedFonts = [];
+const mockCtx = {
+  fillStyle: '',
+  strokeStyle: '',
+  shadowColor: 'transparent',
+  shadowBlur: 0,
+  shadowOffsetX: 0,
+  shadowOffsetY: 0,
+  font: '',
+  lineWidth: 1,
+  textAlign: 'left',
+  textBaseline: 'alphabetic',
+  save() {},
+  restore() {},
+  beginPath() {},
+  closePath() {},
+  moveTo() {},
+  lineTo() {},
+  arcTo() {},
+  fill() {},
+  stroke() {},
+  fillText() { recordedFonts.push(this.font); },
+};
+
+renderMarketingBadge(mockCtx, 1200, 1600, coverSafe, {
+  key: 'custom',
+  position: 'top-right',
+  fontSize: 18,
+});
+renderMarketingBadge(mockCtx, 1200, 1600, coverSafe, {
+  key: 'custom',
+  position: 'top-right',
+  fontSize: 42,
+});
+
+// 16-char custom text at max fontSize on 1280x720 safeBox must auto-fit cleanly
+const autoFitText = '尊享企业周年庆典专属定制线路甄选';
+const autoFitRect = computeMarketingBadgeRect(1280, 720, promoSafe, {
+  key: 'custom',
+  position: 'top-right',
+  customText: autoFitText,
+  fontSize: 56,
+});
+
+const sealSmall = computeMarketingBadgeRect(1200, 1600, coverSafe, {
+  key: 'cinnabar-seal',
+  position: 'top-left',
+  fontSize: 20,
+});
+const sealLarge = computeMarketingBadgeRect(1200, 1600, coverSafe, {
+  key: 'cinnabar-seal',
+  position: 'top-left',
+  fontSize: 44,
+});
+
+const cover = createDefaultCoverState('editorial');
+cover.badge = {
+  key: 'custom',
+  position: 'top-right',
+  customText: '周年庆典 · 专属高定',
+  fontSize: 36,
+};
+const promo = convertCoverToPromoState(cover, createDefaultPromoState());
+const backToCover = convertPromoToCoverState(promo, createDefaultCoverState('editorial'));
+
+console.log(JSON.stringify({
+  bounds: BADGE_FONT_SIZE,
+  customPresetText: MARKETING_BADGES.custom.text,
+  clampChecks,
+  customDefault,
+  customOverride,
+  smallRect,
+  largeRect,
+  recordedFonts,
+  autoFitRect,
+  autoFitSafeW: promoSafe.width,
+  sealSmall,
+  sealLarge,
+  promoBadge: promo.badge,
+  roundTripBadge: backToCover.badge,
+}));
+"""
+    res = _run_node_json(script)
+
+    assert res["bounds"] == {"min": 18, "max": 56, "default": 26}
+    assert res["customPresetText"] == "6人游高定 · 专属定制"
+    assert res["clampChecks"] == {
+        "low": 18,
+        "mid": 34,
+        "high": 56,
+        "nullVal": 26,
+        "undefVal": 26,
+        "emptyStr": 26,
+    }
+
+    assert res["customDefault"]["text"] == "6人游高定 · 专属定制"
+    assert res["customOverride"]["text"] == "周年庆典 · 专属高定"
+
+    small, large = res["smallRect"], res["largeRect"]
+    assert small["fontSize"] == 18
+    assert large["fontSize"] == 42
+    assert large["width"] > small["width"]
+    assert large["height"] > small["height"]
+    assert small["x"] >= 48 and small["x"] + small["width"] <= 1152
+    assert large["x"] >= 48 and large["x"] + large["width"] <= 1152
+    assert res["recordedFonts"][0].startswith("600 18px ")
+    assert res["recordedFonts"][1].startswith("600 42px ")
+
+    auto_fit = res["autoFitRect"]
+    assert auto_fit["width"] <= res["autoFitSafeW"]
+    assert auto_fit["x"] >= 48 and auto_fit["x"] + auto_fit["width"] <= 1232
+    assert auto_fit["fontSize"] <= 56
+
+    seal_s, seal_l = res["sealSmall"], res["sealLarge"]
+    assert seal_s["width"] == seal_s["height"]
+    assert seal_l["width"] == seal_l["height"]
+    assert seal_l["width"] > seal_s["width"]
+    assert seal_l["fontSize"] > seal_s["fontSize"]
+    assert seal_s["fontSize"] == 20
+    assert seal_l["fontSize"] == 44
+
+    assert res["promoBadge"]["key"] == "custom"
+    assert res["promoBadge"]["fontSize"] == 36
+    assert res["roundTripBadge"]["key"] == "custom"
+    assert res["roundTripBadge"]["fontSize"] == 36
