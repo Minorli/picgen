@@ -9,12 +9,12 @@ import {
   scaleLogoDetectionPlacements,
   selectOfficialLogoVariant,
   validateLogoHalfHeightClearance,
-} from "./logo-placement.mjs?v=0.1.92"
+} from "./logo-placement.mjs?v=0.1.93"
 import {
   compileBrandScenarioPrompt,
   resolveEffectiveScenarioSize,
   validateBrandScenarioValues,
-} from "./brand-designer.mjs?v=0.1.92"
+} from "./brand-designer.mjs?v=0.1.93"
 import {
   DEFAULT_RESPONSES_MODEL,
   migrateStoredImageModel,
@@ -22,21 +22,21 @@ import {
   RESPONSES_REASONING_STORAGE_VERSION,
   migrateStoredResponsesReasoningSettings,
   migrateStoredResponsesSettings,
-} from "./responses-settings.mjs?v=0.1.92"
+} from "./responses-settings.mjs?v=0.1.93"
 import {
   classifyReviewPanelTone,
   formatHumanDurationMs,
   sanitizeDownloadHref,
-} from "./url-safety.mjs?v=0.1.92"
+} from "./url-safety.mjs?v=0.1.93"
 import {
   extractSimpleVisibleTextItems,
   resolveSimpleScenarioBadge,
-} from "./simple-preview.mjs?v=0.1.92"
+} from "./simple-preview.mjs?v=0.1.93"
 import {
   countPendingPasswordResets,
   filterAdminUsers,
   formatAdminUserOptionLabel,
-} from "./admin-console.mjs?v=0.1.92"
+} from "./admin-console.mjs?v=0.1.93"
 import {
   GLOBAL_POSTER_TEMPLATES,
   GLOBAL_TEMPLATE_CATEGORIES,
@@ -48,7 +48,7 @@ import {
   getGlobalTemplateById,
   pickRandomVisualCombination,
   upgradeWishfulPromptText,
-} from "./global-templates.mjs?v=0.1.92"
+} from "./global-templates.mjs?v=0.1.93"
 import {
   CHAR_DECO_PRESETS,
   CHAR_SCALE_PRESETS,
@@ -72,7 +72,7 @@ import {
   reconcileCharColorsOnTextEdit,
   toCodePointChars,
   utf16SelectionToCodePointIndices,
-} from "./canvas-effects.mjs?v=0.1.92"
+} from "./canvas-effects.mjs?v=0.1.93"
 import {
   COLLAGE_LAYOUTS,
   MARKETING_BADGES,
@@ -80,13 +80,14 @@ import {
   RESTRICTED_DESTINATION_ERROR,
   applyComplianceReplacement,
   auditTextLayersContrast,
+  computeMarketingBadgeRect,
   computeWcagContrastRatio,
   convertCoverToPromoState,
   convertPromoToCoverState,
   createComposerHistoryStack,
   parseTravelCopyToFields,
   scanTravelCompliance,
-} from "./composer-enhancements.mjs?v=0.1.92"
+} from "./composer-enhancements.mjs?v=0.1.93"
 import {
   PROMO_BG_ZOOM,
   PROMO_FONT_FAMILIES,
@@ -109,7 +110,7 @@ import {
   measurePromoLayers,
   normalizePromoFontKey,
   renderPromoCanvas,
-} from "./promo-composer.mjs?v=0.1.92"
+} from "./promo-composer.mjs?v=0.1.93"
 import {
   COVER_BG_ZOOM,
   COVER_FONT_FAMILIES,
@@ -135,14 +136,14 @@ import {
   normalizeCoverFontKey,
   renderCoverCanvas,
   resolveCoverHighlightsColor,
-} from "./cover-composer.mjs?v=0.1.92"
+} from "./cover-composer.mjs?v=0.1.93"
 import {
   CURRENT_CLIENT_VERSION,
   RELEASE_NOTES,
   detectNewerServerVersion,
   normalizeVersion,
   resolveUnreadReleasePlan,
-} from "./release-notes.mjs?v=0.1.92"
+} from "./release-notes.mjs?v=0.1.93"
 
 const RESPONSES_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra"])
 const DEFAULT_RESPONSES_REASONING_EFFORT = "xhigh"
@@ -1207,8 +1208,12 @@ const refs = {
   coverAddHighlightCardBtn: document.querySelector("#coverAddHighlightCardBtn"),
   coverHighlightCardsList: document.querySelector("#coverHighlightCardsList"),
   coverMarketingBadgeSelect: document.querySelector("#coverMarketingBadgeSelect"),
+  coverMarketingBadgeFields: document.querySelector("#coverMarketingBadgeFields"),
   coverMarketingBadgePosSelect: document.querySelector("#coverMarketingBadgePosSelect"),
   coverMarketingBadgeTextInput: document.querySelector("#coverMarketingBadgeTextInput"),
+  coverMarketingBadgeSizeField: document.querySelector("#coverMarketingBadgeSizeField"),
+  coverMarketingBadgeSizeRange: document.querySelector("#coverMarketingBadgeSizeRange"),
+  coverMarketingBadgeSizeNumber: document.querySelector("#coverMarketingBadgeSizeNumber"),
   coverStickerEnabled: document.querySelector("#coverStickerEnabled"),
   coverStickerInput: document.querySelector("#coverStickerInput"),
   coverStickerUploadBtn: document.querySelector("#coverStickerUploadBtn"),
@@ -1331,8 +1336,12 @@ const refs = {
   promoLicensePosSelect: document.querySelector("#promoLicensePosSelect"),
   promoLicenseToneSelect: document.querySelector("#promoLicenseToneSelect"),
   promoMarketingBadgeSelect: document.querySelector("#promoMarketingBadgeSelect"),
+  promoMarketingBadgeFields: document.querySelector("#promoMarketingBadgeFields"),
   promoMarketingBadgePosSelect: document.querySelector("#promoMarketingBadgePosSelect"),
   promoMarketingBadgeTextInput: document.querySelector("#promoMarketingBadgeTextInput"),
+  promoMarketingBadgeSizeField: document.querySelector("#promoMarketingBadgeSizeField"),
+  promoMarketingBadgeSizeRange: document.querySelector("#promoMarketingBadgeSizeRange"),
+  promoMarketingBadgeSizeNumber: document.querySelector("#promoMarketingBadgeSizeNumber"),
   promoStickerEnabled: document.querySelector("#promoStickerEnabled"),
   promoStickerInput: document.querySelector("#promoStickerInput"),
   promoStickerUploadBtn: document.querySelector("#promoStickerUploadBtn"),
@@ -5915,6 +5924,7 @@ function redrawPromoStage({ skipHistory = false } = {}) {
     cta: state.promoBoxes.cta ? { x: state.promoBoxes.cta.x, y: state.promoBoxes.cta.y, width: state.promoBoxes.cta.width, height: state.promoBoxes.cta.height, fontSize: state.promoBoxes.cta.fontSize } : null,
     logo: state.promoBoxes.logo || null,
     license: state.promoBoxes.license || null,
+    badge: state.promoBoxes.badge || null,
     bg: {
       zoom: clampBgZoom(state.promo.bgZoom),
       panX: Number(state.promo.bgPanX || 0),
@@ -6681,6 +6691,13 @@ function runSmartTextColorRescue(targetKind) {
   scheduleWorkspacePersist()
 }
 
+function clampMarketingBadgeFontSize(val, fallback = 26) {
+  if (val === null || val === undefined || val === "") {
+    return Math.round(clampNumber(fallback, 18, 56, 26))
+  }
+  return Math.round(clampNumber(val, 18, 56, fallback))
+}
+
 function syncPromoControlsFromState() {
   const p = state.promo
   if (!p.adjustments) {
@@ -6805,13 +6822,35 @@ function syncPromoControlsFromState() {
   refs.promoCollageSlotsBox?.classList.toggle("hidden", promoCollageKey === "single")
   refs.promoCollageSlot3Card?.classList.toggle("hidden", promoCollageKey === "split-2")
 
-  if (!p.badge) p.badge = { key: "none", position: "top-right", customText: "", scale: 1 }
-  if (refs.promoMarketingBadgeSelect) refs.promoMarketingBadgeSelect.value = p.badge.key || "none"
+  if (!p.badge) p.badge = { key: "none", position: "top-right", customText: "", scale: 1, fontSize: null }
+  const promoBadgeKey = p.badge.key || "none"
+  if (refs.promoMarketingBadgeSelect) refs.promoMarketingBadgeSelect.value = promoBadgeKey
+  refs.promoMarketingBadgeFields?.classList.toggle("hidden", promoBadgeKey === "none")
   if (refs.promoMarketingBadgePosSelect && p.badge.position !== "custom") {
     refs.promoMarketingBadgePosSelect.value = p.badge.position || "top-right"
   }
-  if (refs.promoMarketingBadgeTextInput && document.activeElement !== refs.promoMarketingBadgeTextInput) {
-    refs.promoMarketingBadgeTextInput.value = p.badge.customText || ""
+  if (refs.promoMarketingBadgeTextInput) {
+    refs.promoMarketingBadgeTextInput.placeholder =
+      promoBadgeKey === "custom" ? "输入企业角标内容，如：6人游高定 · 企业专享" : "选填自定义文案（留空用预设）"
+    if (document.activeElement !== refs.promoMarketingBadgeTextInput) {
+      refs.promoMarketingBadgeTextInput.value = p.badge.customText || ""
+    }
+  }
+  const hasExplicitPromoBadgeSize =
+    p.badge.fontSize !== null &&
+    p.badge.fontSize !== undefined &&
+    p.badge.fontSize !== "" &&
+    Number.isFinite(Number(p.badge.fontSize)) &&
+    Number(p.badge.fontSize) > 0
+  const promoBadgeFontSize = hasExplicitPromoBadgeSize
+    ? clampMarketingBadgeFontSize(p.badge.fontSize, 26)
+    : clampMarketingBadgeFontSize(
+        computeMarketingBadgeRect(PROMO_SPEC.width, PROMO_SPEC.height, PROMO_SPEC.safeBox, p.badge)?.fontSize,
+        26,
+      )
+  if (refs.promoMarketingBadgeSizeRange) refs.promoMarketingBadgeSizeRange.value = String(promoBadgeFontSize)
+  if (refs.promoMarketingBadgeSizeNumber && document.activeElement !== refs.promoMarketingBadgeSizeNumber) {
+    refs.promoMarketingBadgeSizeNumber.value = String(promoBadgeFontSize)
   }
 
   if (!p.sticker) {
@@ -6955,8 +6994,19 @@ function syncPromoStateFromControls(event) {
   p.license.position = refs.promoLicensePosSelect?.value || "bottom-left"
   p.license.tone = refs.promoLicenseToneSelect?.value || "auto"
 
-  if (!p.badge) p.badge = { key: "none", position: "top-right", customText: "", scale: 1 }
+  if (!p.badge) p.badge = { key: "none", position: "top-right", customText: "", scale: 1, fontSize: null }
+  const prevPromoBadgeKey = p.badge.key || "none"
   p.badge.key = refs.promoMarketingBadgeSelect?.value || "none"
+  if (
+    event?.target === refs.promoMarketingBadgeSelect &&
+    p.badge.key === "custom" &&
+    prevPromoBadgeKey !== "custom"
+  ) {
+    if (!Number.isFinite(Number(p.badge.fontSize)) || Number(p.badge.fontSize) <= 0) {
+      p.badge.fontSize = 26
+    }
+    window.setTimeout(() => refs.promoMarketingBadgeTextInput?.focus(), 0)
+  }
   if (event?.target === refs.promoMarketingBadgePosSelect) {
     p.badge.position = refs.promoMarketingBadgePosSelect.value || "top-right"
     delete p.badge.x
@@ -6965,6 +7015,13 @@ function syncPromoStateFromControls(event) {
     p.badge.position = refs.promoMarketingBadgePosSelect?.value || "top-right"
   }
   p.badge.customText = refs.promoMarketingBadgeTextInput?.value ?? ""
+  if (event?.target === refs.promoMarketingBadgeSizeRange) {
+    const sz = clampMarketingBadgeFontSize(refs.promoMarketingBadgeSizeRange.value, 26)
+    if (refs.promoMarketingBadgeSizeNumber) refs.promoMarketingBadgeSizeNumber.value = String(sz)
+    p.badge.fontSize = sz
+  } else if (event?.target === refs.promoMarketingBadgeSizeNumber) {
+    p.badge.fontSize = clampMarketingBadgeFontSize(refs.promoMarketingBadgeSizeNumber.value, 26)
+  }
 
   if (!p.sticker) {
     p.sticker = { enabled: false, position: "bottom-right", size: 128, qrFrame: true, caption: "扫码咨询定制师" }
@@ -7444,7 +7501,7 @@ function bindPromoCanvasInteractions() {
         activeBox.height,
       )
       if (activeKey === "badge") {
-        if (!state.promo.badge) state.promo.badge = { key: "none", position: "custom", customText: "", scale: 1 }
+        if (!state.promo.badge) state.promo.badge = { key: "none", position: "custom", customText: "", scale: 1, fontSize: null }
         state.promo.badge.position = "custom"
         state.promo.badge.x = snapped.x
         state.promo.badge.y = snapped.y
@@ -8038,13 +8095,35 @@ function syncCoverControlsFromState({ rebuildLists = false } = {}) {
   refs.coverCollageSlotsBox?.classList.toggle("hidden", coverCollageKey === "single")
   refs.coverCollageSlot3Card?.classList.toggle("hidden", coverCollageKey === "split-2")
 
-  if (!c.badge) c.badge = { key: "none", position: "top-right", customText: "", scale: 1 }
-  if (refs.coverMarketingBadgeSelect) refs.coverMarketingBadgeSelect.value = c.badge.key || "none"
+  if (!c.badge) c.badge = { key: "none", position: "top-right", customText: "", scale: 1, fontSize: null }
+  const coverBadgeKey = c.badge.key || "none"
+  if (refs.coverMarketingBadgeSelect) refs.coverMarketingBadgeSelect.value = coverBadgeKey
+  refs.coverMarketingBadgeFields?.classList.toggle("hidden", coverBadgeKey === "none")
   if (refs.coverMarketingBadgePosSelect && c.badge.position !== "custom") {
     refs.coverMarketingBadgePosSelect.value = c.badge.position || "top-right"
   }
-  if (refs.coverMarketingBadgeTextInput && document.activeElement !== refs.coverMarketingBadgeTextInput) {
-    refs.coverMarketingBadgeTextInput.value = c.badge.customText || ""
+  if (refs.coverMarketingBadgeTextInput) {
+    refs.coverMarketingBadgeTextInput.placeholder =
+      coverBadgeKey === "custom" ? "输入企业角标内容，如：6人游高定 · 企业专享" : "选填自定义文案（留空用预设）"
+    if (document.activeElement !== refs.coverMarketingBadgeTextInput) {
+      refs.coverMarketingBadgeTextInput.value = c.badge.customText || ""
+    }
+  }
+  const hasExplicitCoverBadgeSize =
+    c.badge.fontSize !== null &&
+    c.badge.fontSize !== undefined &&
+    c.badge.fontSize !== "" &&
+    Number.isFinite(Number(c.badge.fontSize)) &&
+    Number(c.badge.fontSize) > 0
+  const coverBadgeFontSize = hasExplicitCoverBadgeSize
+    ? clampMarketingBadgeFontSize(c.badge.fontSize, 28)
+    : clampMarketingBadgeFontSize(
+        computeMarketingBadgeRect(COVER_SPEC.width, COVER_SPEC.height, COVER_SPEC.safeBox, c.badge)?.fontSize,
+        28,
+      )
+  if (refs.coverMarketingBadgeSizeRange) refs.coverMarketingBadgeSizeRange.value = String(coverBadgeFontSize)
+  if (refs.coverMarketingBadgeSizeNumber && document.activeElement !== refs.coverMarketingBadgeSizeNumber) {
+    refs.coverMarketingBadgeSizeNumber.value = String(coverBadgeFontSize)
   }
 
   if (!c.sticker) {
@@ -8238,8 +8317,19 @@ function syncCoverStateFromControls(event) {
     delete c.highlights.x
   }
 
-  if (!c.badge) c.badge = { key: "none", position: "top-right", customText: "", scale: 1 }
+  if (!c.badge) c.badge = { key: "none", position: "top-right", customText: "", scale: 1, fontSize: null }
+  const prevCoverBadgeKey = c.badge.key || "none"
   c.badge.key = refs.coverMarketingBadgeSelect?.value || "none"
+  if (
+    event?.target === refs.coverMarketingBadgeSelect &&
+    c.badge.key === "custom" &&
+    prevCoverBadgeKey !== "custom"
+  ) {
+    if (!Number.isFinite(Number(c.badge.fontSize)) || Number(c.badge.fontSize) <= 0) {
+      c.badge.fontSize = 28
+    }
+    window.setTimeout(() => refs.coverMarketingBadgeTextInput?.focus(), 0)
+  }
   if (event?.target === refs.coverMarketingBadgePosSelect) {
     c.badge.position = refs.coverMarketingBadgePosSelect.value || "top-right"
     delete c.badge.x
@@ -8248,6 +8338,13 @@ function syncCoverStateFromControls(event) {
     c.badge.position = refs.coverMarketingBadgePosSelect?.value || "top-right"
   }
   c.badge.customText = refs.coverMarketingBadgeTextInput?.value ?? ""
+  if (event?.target === refs.coverMarketingBadgeSizeRange) {
+    const sz = clampMarketingBadgeFontSize(refs.coverMarketingBadgeSizeRange.value, 28)
+    if (refs.coverMarketingBadgeSizeNumber) refs.coverMarketingBadgeSizeNumber.value = String(sz)
+    c.badge.fontSize = sz
+  } else if (event?.target === refs.coverMarketingBadgeSizeNumber) {
+    c.badge.fontSize = clampMarketingBadgeFontSize(refs.coverMarketingBadgeSizeNumber.value, 28)
+  }
 
   if (!c.sticker) {
     c.sticker = { enabled: false, position: "bottom-right", size: 152, qrFrame: true, caption: "扫码咨询定制师" }
@@ -8764,7 +8861,7 @@ function bindCoverCanvasInteractions() {
       const initPos = state.coverDrag.initPositions[activeKey]
       const snapped = computeCoverSnapPosition(initPos.x + dx, initPos.y + dy, activeBox.width, activeBox.height)
       if (activeKey === "badge") {
-        if (!state.cover.badge) state.cover.badge = { key: "none", position: "custom", customText: "", scale: 1 }
+        if (!state.cover.badge) state.cover.badge = { key: "none", position: "custom", customText: "", scale: 1, fontSize: null }
         state.cover.badge.position = "custom"
         state.cover.badge.x = snapped.x
         state.cover.badge.y = snapped.y
@@ -18924,6 +19021,12 @@ function bindEvents() {
     if (refs.promoSubtitleSizeNumber) refs.promoSubtitleSizeNumber.value = refs.promoSubtitleSizeRange.value
     syncPromoStateFromControls()
   })
+  refs.promoMarketingBadgeSizeRange?.addEventListener("input", () => {
+    if (refs.promoMarketingBadgeSizeNumber) {
+      refs.promoMarketingBadgeSizeNumber.value = refs.promoMarketingBadgeSizeRange.value
+    }
+    syncPromoStateFromControls({ target: refs.promoMarketingBadgeSizeRange })
+  })
   refs.promoToneResetBtn?.addEventListener("click", () => {
     applyFoolproofTonePreset(state.promo.adjustments, "original", { defaultMaskMode: "left" })
     state.promo.title.effect = "soft-shadow"
@@ -19006,6 +19109,7 @@ function bindEvents() {
     refs.promoMarketingBadgeSelect,
     refs.promoMarketingBadgePosSelect,
     refs.promoMarketingBadgeTextInput,
+    refs.promoMarketingBadgeSizeNumber,
     refs.promoStickerEnabled,
     refs.promoStickerSizeRange,
     refs.promoStickerQrFrameCheck,
@@ -19030,11 +19134,12 @@ function bindEvents() {
     [refs.promoTitleSizeNumber, clampTitleFontSize],
     [refs.promoSubtitleSizeNumber, clampSubtitleFontSize],
     [refs.promoCtaSizeNumber, clampCtaFontSize],
+    [refs.promoMarketingBadgeSizeNumber, (v) => clampMarketingBadgeFontSize(v, 26)],
   ].forEach(([el, clampFn]) => {
     ;["change", "blur"].forEach((evName) => {
       el?.addEventListener(evName, () => {
         el.value = String(clampFn(el.value))
-        syncPromoStateFromControls()
+        syncPromoStateFromControls({ target: el })
       })
     })
   })
@@ -19176,6 +19281,12 @@ function bindEvents() {
     if (refs.coverTitleSizeNumber) refs.coverTitleSizeNumber.value = refs.coverTitleSizeRange.value
     syncCoverStateFromControls()
   })
+  refs.coverMarketingBadgeSizeRange?.addEventListener("input", () => {
+    if (refs.coverMarketingBadgeSizeNumber) {
+      refs.coverMarketingBadgeSizeNumber.value = refs.coverMarketingBadgeSizeRange.value
+    }
+    syncCoverStateFromControls({ target: refs.coverMarketingBadgeSizeRange })
+  })
   refs.coverAddSubtitleButton?.addEventListener("click", () => {
     if (state.cover.subtitles.rows.length < 4) {
       state.cover.subtitles.rows.push({ text: "", fontSize: 38 })
@@ -19300,6 +19411,7 @@ function bindEvents() {
     refs.coverMarketingBadgeSelect,
     refs.coverMarketingBadgePosSelect,
     refs.coverMarketingBadgeTextInput,
+    refs.coverMarketingBadgeSizeNumber,
     refs.coverStickerEnabled,
     refs.coverStickerSizeRange,
     refs.coverStickerQrFrameCheck,
@@ -19309,6 +19421,14 @@ function bindEvents() {
   ].forEach((el) => {
     el?.addEventListener("input", syncCoverStateFromControls)
     el?.addEventListener("change", syncCoverStateFromControls)
+  })
+  ;["change", "blur"].forEach((evName) => {
+    refs.coverMarketingBadgeSizeNumber?.addEventListener(evName, () => {
+      refs.coverMarketingBadgeSizeNumber.value = String(
+        clampMarketingBadgeFontSize(refs.coverMarketingBadgeSizeNumber.value, 28),
+      )
+      syncCoverStateFromControls({ target: refs.coverMarketingBadgeSizeNumber })
+    })
   })
   syncPromoControlsFromState()
   syncCoverControlsFromState({ rebuildLists: true })

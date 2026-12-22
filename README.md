@@ -1,6 +1,6 @@
 # PicGen Console
 
-> **当前版本：`v0.1.92`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
+> **当前版本：`v0.1.93`** ｜ Python 3.12 + FastAPI + SQLite WAL + 零构建原生 ES Modules ｜ MIT License
 
 **PicGen Console** 是一套面向企业与高定旅行视觉创作团队的本地/私有云 AI 图像工作台与可观测网关。它将 OpenAI 兼容的 `/v1/images/generations`、`/v1/images/edits`、`/v1/responses`（含 `image_generation` 工具）与 `/v1/files` 接口封装为具备**账号组织权限、防许愿提示词编译、品牌规范自动叠标、1280×720 推广图实时图层合成、真 GIS 行程路线地图重绘、AI 版权/文字双检、部门群协作与全链路审计**的生产级平台。
 
@@ -196,14 +196,14 @@ docker compose up -d
 或使用单容器运行：
 
 ```bash
-docker build -t minorli/picgen:0.1.92 .
+docker build -t minorli/picgen:0.1.93 .
 docker run -d --name picgen \
   -p 8000:8000 \
   -e PICGEN_ADMIN_PASSWORD="your-strong-admin-password" \
   -e PICGEN_DEFAULT_API_KEY="sk-your-upstream-key" \
   -v picgen-data:/app/data \
   --restart unless-stopped \
-  minorli/picgen:0.1.92
+  minorli/picgen:0.1.93
 ```
 
 构建并推送多标签镜像到镜像仓库：
@@ -211,7 +211,7 @@ docker run -d --name picgen \
 ```bash
 ./scripts/docker-build-push.sh --tag minorli/picgen:latest
 # 或覆盖参数：
-IMAGE=minorli/picgen VERSION=0.1.92 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
+IMAGE=minorli/picgen VERSION=0.1.93 PLATFORM=linux/amd64 ./scripts/docker-build-push.sh
 ```
 
 容器镜像设计要点：
@@ -510,6 +510,7 @@ data/
 
 ### 近期核心里程碑
 
+- **`v0.1.93`**：推广图与封面图「高定企业角标」新增「自定义企业角标内容」独立选项、选「不显示角标」自动收起附属控件，并支持 `18px–56px` 滑杆/数字框字号自由调节与安全区自动缩放。
 - **`v0.1.92`**：「一键填表」每次粘贴视为一个产品，新文案未包含的产品 ID、卖点、价格、价格旁标签与亮点会被清空，不再沿用上一条文案或模板示例内容。
 - **`v0.1.91`**：修复封面「一键填表」错价风险——多档报价、团费+单房差、按团计价或未写明计价单位时价格留空交由顾问确认，原文未写「起」不再补「起 / 人」。
 - **`v0.1.90`**：上线 **旅行营销全能傻瓜化合成套件（12 大高频场景全量落地）**——① IndexedDB 跨刷新草稿持久化 + 30 步 `Ctrl+Z` / `Ctrl+Y` 撤销重做；② 作品库历史封面/推广图保存完整图层配方与纯净无字底图，支持 `✎ 重新编辑文字/改价` 0 成本秒改；③ `封面首图 (3:4)` ⇄ `推广图 (16:9)` 一键双向互转 + 一键智能重排导出 `1:1 朋友圈方图 (1080×1080)` 与 `9:16 视频号封面 (1080×1920)`；④ 简洁模式直通卡片 + 作品库选底图弹窗 + 底图切换胶片条；⑤ 微信/携程线路文案「✦ 懒人一键填表」；⑥ 上中下三区独立智能配字色 + 底部亮点独立选色 + WCAG 低反差护字提醒；⑦ 大标题选字局部字号放大（`1.25×` / `1.42×`）与鎏金/翡翠荧光笔及实心胶囊底纹（PS 三通道无串色合成）；⑧ 内置思源宋体/黑体、站酷小薇、站酷庆科、东方行楷 5 款 SIL OFL 免费商用 WebFont；⑨ 酒店/专车实拍多图拼版（上主下双/左主右双/双景拼图）；⑩ 东方朱砂印章「秘境私享」等矢量角标与可拖动顾问微信二维码贴纸；⑪ 网页画笔交互式涂抹去路人/杂物（自动生成透明蒙版联动局部编辑）；⑫ 《广告法》极限词柔光黄牌提醒一键合规替换与涉敏目的地导出硬拦截对齐。
@@ -527,7 +528,7 @@ data/
 
 ### 项目文档导航
 
-- 📜 **完整版本演进历史（`0.1.55` – `0.1.92`）**：[`CHANGELOG.md`](CHANGELOG.md)
+- 📜 **完整版本演进历史（`0.1.55` – `0.1.93`）**：[`CHANGELOG.md`](CHANGELOG.md)
 - ✅ **历次双模式实测与工程验收记录**：[`ACCEPTANCE-REPORT.md`](ACCEPTANCE-REPORT.md)
 - 🎨 **Arco Design 设计令牌与视觉规范映射说明**：[`ARCO-STYLE-NOTES.md`](ARCO-STYLE-NOTES.md)
 - 🛡️ **仓库常驻工程纪律与生产运维守则**：[`AGENTS.md`](AGENTS.md)

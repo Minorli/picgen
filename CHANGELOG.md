@@ -4,6 +4,16 @@
 
 ---
 
+## [0.1.93] - 2026-12-22
+
+### 新增与优化（Added & Improved）
+- **推广图 & 封面图「高定企业角标」渐进式展开、自定义项与字号调节（`static/composer-enhancements.mjs` + `static/cover-composer.mjs` + `static/promo-composer.mjs` + `static/index.html` + `static/app.js`）**：
+  - 第 ⑤/⑥ 步角标卡片标题统一升级为「高定企业角标」，下拉菜单新增「自定义企业角标内容」(`custom`) 专属选项（默认文案 `6人游高定 · 专属定制`，支持最多 20 字自定义输入）。
+  - 渐进式展开交互：当角标选择「不显示角标」(`none`) 时自动隐藏位置、自定义文案与字号控件，选中任一预设或自定义项后展开，降低表单视觉噪音。
+  - 新增角标字号滑杆与数字框联动调节（`18px–56px`），通过 `BADGE_FONT_SIZE` / `clampBadgeFontSize()` 约束边界，并在 `computeMarketingBadgeRect()` 中按安全区宽度自动收缩防越界（朱砂印章同步联动外框边长）；`createDefaultCoverState()` 补齐 `badge.fontSize: null`，推广图 `dataset.promoBoxes` 补充 `badge` 诊断字段。
+
+---
+
 ## [0.1.92] - 2026-12-13
 
 ### 修复（Fixed）

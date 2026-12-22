@@ -1834,6 +1834,19 @@ export function renderCollageBackground(
 // 7. 6renyou Vector Marketing Corner Badges & Custom Sticker / WeChat QR Layer
 // ============================================================================
 
+export const BADGE_FONT_SIZE = Object.freeze({
+  min: 18,
+  max: 56,
+  default: 26,
+})
+
+export function clampBadgeFontSize(size, fallback = BADGE_FONT_SIZE.default) {
+  if (size === null || size === undefined || size === "") {
+    return Math.round(clamp(fallback, BADGE_FONT_SIZE.min, BADGE_FONT_SIZE.max, BADGE_FONT_SIZE.default))
+  }
+  return Math.round(clamp(size, BADGE_FONT_SIZE.min, BADGE_FONT_SIZE.max, fallback))
+}
+
 export const MARKETING_BADGES = Object.freeze({
   none: Object.freeze({
     id: "none",
@@ -1895,6 +1908,16 @@ export const MARKETING_BADGES = Object.freeze({
     textColor: "#FAF4E4",
     accentColor: "#A62B2B",
   }),
+  custom: Object.freeze({
+    id: "custom",
+    label: "自定义企业角标",
+    text: "6人游高定 · 专属定制",
+    shape: "plaque",
+    bgColor: "#142620",
+    borderColor: "#F0B94B",
+    textColor: "#FAF4E4",
+    accentColor: "#F0B94B",
+  }),
 })
 
 function resolveBadgeKey(badge) {
@@ -1917,16 +1940,43 @@ export function computeMarketingBadgeRect(cw, ch, safeBox, badge) {
 
   const overrideText = String(badge?.customText ?? "").trim()
   const displayText = overrideText || spec.text
+  const rawExplicitSize = badge?.fontSize
+  const hasExplicitFontSize =
+    rawExplicitSize !== null &&
+    rawExplicitSize !== undefined &&
+    rawExplicitSize !== "" &&
+    Number.isFinite(Number(rawExplicitSize)) &&
+    Number(rawExplicitSize) > 0
 
   let width = 0
   let height = 0
   let fontSize = 26
 
   if (spec.shape === "seal") {
-    const side = Math.min(box.width, box.height, Math.round(112 * baseScale))
-    width = Math.max(64, side)
-    height = width
-    fontSize = Math.round(width * 0.34)
+    if (hasExplicitFontSize) {
+      const requestedSize = clampBadgeFontSize(rawExplicitSize)
+      const targetSide = Math.round(requestedSize / 0.34)
+      const side = Math.min(box.width, box.height, Math.max(52, targetSide))
+      width = side
+      height = side
+      fontSize = Math.min(requestedSize, Math.max(16, Math.round(width * 0.34)))
+    } else {
+      const side = Math.min(box.width, box.height, Math.round(112 * baseScale))
+      width = Math.max(64, side)
+      height = width
+      fontSize = Math.round(width * 0.34)
+    }
+  } else if (hasExplicitFontSize) {
+    fontSize = clampBadgeFontSize(rawExplicitSize)
+    while (
+      fontSize > 16 &&
+      measureTextApprox(null, displayText, fontSize) + Math.round(fontSize * 2.5) > box.width
+    ) {
+      fontSize -= 1
+    }
+    const textW = measureTextApprox(null, displayText, fontSize)
+    height = Math.max(36, Math.round(fontSize * 2.05))
+    width = Math.min(box.width, Math.max(120, textW + Math.round(fontSize * 2.5)))
   } else {
     fontSize = Math.max(18, Math.round(26 * baseScale))
     const textW = measureTextApprox(null, displayText, fontSize)

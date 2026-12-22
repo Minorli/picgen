@@ -12,14 +12,15 @@ import {
   normalizeHexColor,
   renderLocalGradientAndVignette,
   splitStyledTextLines,
-} from "./canvas-effects.mjs?v=0.1.92"
+} from "./canvas-effects.mjs?v=0.1.93"
 import {
   MULTI_SPEC_PRESETS,
+  computeMarketingBadgeRect,
   renderCollageBackground,
   renderCustomSticker,
   renderMarketingBadge,
-} from "./composer-enhancements.mjs?v=0.1.92"
-import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.92"
+} from "./composer-enhancements.mjs?v=0.1.93"
+import { PROMO_FONT_FAMILIES, PROMO_LOGO_VARIANTS, clampNumber } from "./promo-composer.mjs?v=0.1.93"
 
 const DEFAULT_SANS_STACK =
   '"Source Han Sans SC", "Source Han Sans CN", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'
@@ -239,7 +240,7 @@ export function createDefaultCoverState(preset = "editorial") {
       ],
     },
     collage: { layoutKey: "single", gapPx: 10, gapColor: "rgba(255,255,255,0.9)", slots: [] },
-    badge: { key: "none", position: "top-right", customText: "", scale: 1 },
+    badge: { key: "none", position: "top-right", customText: "", scale: 1, fontSize: null },
     sticker: { enabled: false, position: "bottom-right", size: 152, qrFrame: true, caption: "扫码咨询定制师" },
   }
 
@@ -1938,9 +1939,14 @@ export function renderCoverCanvas(ctx, coverState, assets = {}, options = {}) {
     isNonCustomTopBadge && (badgePos === logoPos || (Boolean(idRect) && badgePos !== logoPos))
   let badgeTopY = collidesWithTopHeader ? safeBox.y0 + 76 : safeBox.y0
   if (isNonCustomTopBadge && boxes.title && rawBadge?.key && rawBadge.key !== "none") {
-    const estBadgeW = Math.round(136 * clampNumber(rawBadge.scale, 0.65, 1.6, 1))
-    const estBadgeH = rawBadge.key === "cinnabar-seal" ? Math.round(118 * clampNumber(rawBadge.scale, 0.65, 1.6, 1)) : 60
-    const estBadgeX = badgePos === "top-left" ? safeBox.x0 : safeBox.x1 - estBadgeW
+    const estRect = computeMarketingBadgeRect(cw, ch, safeBox, { ...rawBadge, position: badgePos })
+    const estBadgeW = estRect ? estRect.width : Math.round(136 * clampNumber(rawBadge.scale, 0.65, 1.6, 1))
+    const estBadgeH = estRect
+      ? estRect.height
+      : rawBadge.key === "cinnabar-seal"
+        ? Math.round(118 * clampNumber(rawBadge.scale, 0.65, 1.6, 1))
+        : 60
+    const estBadgeX = estRect ? estRect.x : badgePos === "top-left" ? safeBox.x0 : safeBox.x1 - estBadgeW
     const horizOverlap =
       estBadgeX < boxes.title.x + boxes.title.width + 8 &&
       estBadgeX + estBadgeW > boxes.title.x - 8
